@@ -10,9 +10,15 @@ void main() {
   final parser = BibTeXDefinition().build();
 
   test('linter', () {
-    check(
-      linter(parser, excludedRules: {'Duplicate parser'}, excludedTypes: {}),
-    ).isEmpty;
+    final definition = BibTeXDefinition();
+    for (final p in [
+      parser,
+      nodeParser,
+      definition.buildFrom(definition.entry()),
+    ]) {
+      check(linter(p, excludedRules: {'Duplicate parser'}, excludedTypes: {}))
+          .isEmpty;
+    }
   });
 
   group('grammar', () {
@@ -25,7 +31,7 @@ void main() {
         '\tUrl = {http://scg.unibe.ch/archive/papers/Reng10cDynamicGrammars.pdf}}';
 
     test('raw preserves original values', () {
-      final entry = parser.parse(input).value.single;
+      final entry = parser.parse(input).value.single as BibTeXEntry;
       check(entry).matchesEntry(
         type: 'inproceedings',
         key: 'Reng10c',
@@ -63,7 +69,7 @@ void main() {
   year = 2010
 }''');
       check(result).isA<Success>();
-      final entry = result.value.single;
+      final entry = result.value.whereType<BibTeXEntry>().single;
       check(entry.key).equals('Reng10c');
       check(entry.type).equals('inproceedings');
       check(entry.fields).deepEquals([
@@ -92,43 +98,53 @@ void main() {
     });
 
     test('entry type supports uppercase and mixed case', () {
-      final entry = parser.parse('@ARTICLE{k1, title = "A"}').value.single;
+      final entry =
+          parser.parse('@ARTICLE{k1, title = "A"}').value.single as BibTeXEntry;
       check(entry.type).equals('ARTICLE');
       check(entry.key).equals('k1');
       check(entry['title']).equals('A');
+    });
+
+    test('entry type starting with directive prefix parses as entry', () {
+      final entry =
+          parser.parse('@commentary{c1, title = "Note"}').value.single
+              as BibTeXEntry;
+      check(entry.type).equals('commentary');
+      check(entry.key).equals('c1');
+      check(entry['title']).equals('Note');
     });
   });
 
   group('dashes in grammar', () {
     test('raw preserves --', () {
-      final entry = parser
-          .parse('@article{foo, pages = {10--20}}')
-          .value
-          .single;
+      final entry =
+          parser.parse('@article{foo, pages = {10--20}}').value.single
+              as BibTeXEntry;
       check(entry.getField('pages')).equals(BibTeXField('pages', '{10--20}'));
       check(entry.getField('pages')?.rawKey).equals('pages');
       check(entry.getField('pages')?.rawValue).equals('{10--20}');
     });
 
     test('raw preserves ---', () {
-      final entry = parser.parse('@article{foo, title = {A---B}}').value.single;
+      final entry =
+          parser.parse('@article{foo, title = {A---B}}').value.single
+              as BibTeXEntry;
       check(entry.getField('title')).equals(BibTeXField('title', '{A---B}'));
       check(entry.getField('title')?.rawKey).equals('title');
       check(entry.getField('title')?.rawValue).equals('{A---B}');
     });
 
     test('single hyphens are preserved', () {
-      final entry = parser
-          .parse('@article{foo, note = {well-known}}')
-          .value
-          .single;
+      final entry =
+          parser.parse('@article{foo, note = {well-known}}').value.single
+              as BibTeXEntry;
       check(entry.getField('note')).equals(BibTeXField('note', '{well-known}'));
       check(entry.getField('note')?.rawKey).equals('note');
       check(entry.getField('note')?.rawValue).equals('{well-known}');
     });
   });
 
-  group('comments and interstitial content', () {
+  group('directives, comments, and interstitial content', () {
     test('TeX-style percent comments before, between, and after entries', () {
       const input = '''
 %%%%% File Header Comment %%%%%
@@ -141,33 +157,80 @@ void main() {
 @book{b1,
   title = "Book 1",
 }
-% Trailing comment at EOF
-''';
-      final entries = parser.parse(input).value;
-      check(entries).length.equals(2);
-      check(entries[0].key).equals('a1');
-      check(entries[1].key).equals('b1');
+% Trailing comment at EOF without newline''';
+      final nodes = parser.parse(input).value;
+      check(nodes).deepEquals([
+        const BibTeXComment('%%%%% File Header Comment %%%%%'),
+        const BibTeXComment('% Another line of comment'),
+        BibTeXEntry(
+          type: 'article',
+          key: 'a1',
+          fields: [BibTeXField('title', '"Paper 1"')],
+        ),
+        const BibTeXComment('% Comment between entries'),
+        const BibTeXComment('%%%%% Section 2 %%%%%'),
+        BibTeXEntry(
+          type: 'book',
+          key: 'b1',
+          fields: [BibTeXField('title', '"Book 1"')],
+        ),
+        const BibTeXComment('% Trailing comment at EOF without newline'),
+      ]);
     });
 
-    test('freeform @comment blocks are skipped', () {
+    test('@comment, @string, and @preamble directives produce typed nodes', () {
       const input = '''
 @comment{This is an unstructured freeform comment without key}
+@string{aij = "Artificial Intelligence"}
+@STRING(tcs = {Theoretical Computer Science})
 @article{k1, title = "Title 1"}
 @comment(Another comment enclosed in parentheses)
+@preamble{"LaTeX preamble"}
+@PREAMBLE(Parens preamble)
 @COMMENT{Uppercase comment}
 @book{k2, title = "Title 2"}
 ''';
-      final entries = parser.parse(input).value;
-      check(entries).length.equals(2);
-      check(entries.map((e) => e.key)).deepEquals(['k1', 'k2']);
+      final nodes = parser.parse(input).value;
+      check(nodes).deepEquals([
+        const BibTeXComment(
+          '@comment{This is an unstructured freeform comment without key}',
+        ),
+        BibTeXString(BibTeXField('aij', '"Artificial Intelligence"')),
+        BibTeXString(BibTeXField('tcs', '{Theoretical Computer Science}')),
+        BibTeXEntry(
+          type: 'article',
+          key: 'k1',
+          fields: [BibTeXField('title', '"Title 1"')],
+        ),
+        const BibTeXComment(
+          '@comment(Another comment enclosed in parentheses)',
+        ),
+        const BibTeXPreamble('"LaTeX preamble"'),
+        const BibTeXPreamble('Parens preamble'),
+        const BibTeXComment('@COMMENT{Uppercase comment}'),
+        BibTeXEntry(
+          type: 'book',
+          key: 'k2',
+          fields: [BibTeXField('title', '"Title 2"')],
+        ),
+      ]);
     });
 
-    test('empty input and comment-only input yields empty list', () {
+    test('empty and whitespace-only input yields empty list', () {
       check(parser.parse('').value).isEmpty;
       check(parser.parse('   \n\t  \r\n  ').value).isEmpty;
-      check(parser.parse('% only comments\n% another line\n').value).isEmpty;
-      check(parser.parse('@comment{just a comment}').value).isEmpty;
-      check(parser.parse('@comment(parenthesized)').value).isEmpty;
+    });
+
+    test('comment-only input yields comment nodes', () {
+      check(parser.parse('% only comments\n% another line\n').value)
+          .deepEquals([
+            const BibTeXComment('% only comments'),
+            const BibTeXComment('% another line'),
+          ]);
+      check(parser.parse('@comment{just a comment}').value)
+          .deepEquals([const BibTeXComment('@comment{just a comment}')]);
+      check(parser.parse('@comment(parenthesized)').value)
+          .deepEquals([const BibTeXComment('@comment(parenthesized)')]);
     });
 
     test('entries with trailing commas in fields', () {
@@ -178,7 +241,7 @@ void main() {
   year = 2024,
 }
 ''';
-      final entry = parser.parse(input).value.single;
+      final entry = parser.parse(input).value.single as BibTeXEntry;
       check(entry.key).equals('trailing1');
       check(entry.fields).length.equals(3);
       check(entry['year']).equals('2024');
@@ -186,13 +249,15 @@ void main() {
     });
 
     test('entries with no fields', () {
-      check(parser.parse('@misc{empty1,}').value.single.key).equals('empty1');
-      check(parser.parse('@misc{empty2}').value.single.key).equals('empty2');
-      check(parser.parse('@misc{empty1,}').value.single.fields).isEmpty;
-      check(parser.parse('@misc{empty2}').value.single.fields).isEmpty;
+      final e1 = parser.parse('@misc{empty1,}').value.single as BibTeXEntry;
+      final e2 = parser.parse('@misc{empty2}').value.single as BibTeXEntry;
+      check(e1.key).equals('empty1');
+      check(e2.key).equals('empty2');
+      check(e1.fields).isEmpty;
+      check(e2.fields).isEmpty;
     });
 
-    test('arbitrary preamble text outside entries', () {
+    test('arbitrary preamble text outside entries becomes BibTeXComment', () {
       const input = '''
 This is some arbitrary preamble text written at the top of the file.
 BibTeX ignores all text outside entries.
@@ -205,10 +270,14 @@ And here is some text between entries explaining things.
 
 End of bibliography notes.
 ''';
-      final entries = parser.parse(input).value;
-      check(entries).length.equals(2);
-      check(entries[0].key).equals('k1');
-      check(entries[1].key).equals('k2');
+      final nodes = parser.parse(input).value;
+      check(nodes).length.equals(6);
+      check(nodes[0]).isA<BibTeXComment>();
+      check(nodes[1]).isA<BibTeXComment>();
+      check(nodes[2]).isA<BibTeXEntry>().key.equals('k1');
+      check(nodes[3]).isA<BibTeXComment>();
+      check(nodes[4]).isA<BibTeXEntry>().key.equals('k2');
+      check(nodes[5]).isA<BibTeXComment>();
     });
   });
 
@@ -232,6 +301,12 @@ End of bibliography notes.
     test('unterminated string', () {
       check(parser).isFailure('@article{foo, bar = "baz}');
       check(parser).isFailure('@article{foo, bar = {baz}');
+    });
+
+    test('invalid or incomplete directives', () {
+      check(parser).isFailure('@string{bad}');
+      check(parser).isFailure('@preamble{unclosed');
+      check(parser).isFailure('@comment{unclosed');
     });
   });
 }

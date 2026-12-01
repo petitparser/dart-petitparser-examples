@@ -3,9 +3,9 @@ import 'package:petitparser_examples/bibtex.dart';
 import 'package:test/scaffolding.dart';
 
 void main() {
-  final parser = BibTeXDefinition().build();
+  final documentParser = BibTeXDefinition().build();
 
-  group('construction', () {
+  group('BibTeXEntry', () {
     test('basic properties', () {
       final entry = BibTeXEntry(
         type: 'article',
@@ -24,14 +24,13 @@ void main() {
       check(entry.key).equals('empty');
       check(entry.fields).isEmpty;
     });
-  });
 
-  group('lookup', () {
     test('lookup methods on parsed entry', () {
-      final entry = parser
-          .parse('@article{k, Title = {My Title}, author = "Me"}')
-          .value
-          .single;
+      final entry =
+          nodeParser
+                  .parse('@article{k, Title = {My Title}, author = "Me"}')
+                  .value
+              as BibTeXEntry;
       check(entry['Title']).equals('My Title');
       check(entry['title']).equals('My Title');
       check(entry['AUTHOR']).equals('Me');
@@ -56,7 +55,7 @@ void main() {
           '\tMonth = jun,\n'
           '\tYear = 2010,\n'
           '\tUrl = {http://scg.unibe.ch/archive/papers/Reng10cDynamicGrammars.pdf}}';
-      final entry = parser.parse(input).value.single;
+      final entry = nodeParser.parse(input).value as BibTeXEntry;
       check(entry['title'])
           .equals('Practical Dynamic Grammars for Dynamic Languages');
       check(entry['author']).equals(
@@ -71,9 +70,7 @@ void main() {
           .equals('Practical Dynamic Grammars for Dynamic Languages');
       check(entry.getField('title')?.key).equals('title');
     });
-  });
 
-  group('formatting', () {
     test('toString formatting', () {
       final entry = BibTeXEntry(
         type: 'misc',
@@ -86,9 +83,7 @@ void main() {
       check(entry.toString())
           .equals('@misc{k1,\n\tauthor = John Doe,\n\tyear = 2024}');
     });
-  });
 
-  group('equality', () {
     test('equality and hashCode', () {
       final e1 = BibTeXEntry(
         type: 'article',
@@ -120,6 +115,52 @@ void main() {
       check(e1).not(Condition.it()..equals(e3));
       check(e1).not(Condition.it()..equals(e4));
       check(e1).not(Condition.it()..equals(e5));
+    });
+  });
+
+  group('BibTeXString', () {
+    test('properties, toString, equality, and round-trip', () {
+      final s1 = BibTeXString(BibTeXField('aij', '"Artificial Intelligence"'));
+      final s2 = BibTeXString(BibTeXField('aij', '"Artificial Intelligence"'));
+      final s3 = BibTeXString(
+        BibTeXField('other', '"Artificial Intelligence"'),
+      );
+      check(s1.field.key).equals('aij');
+      check(s1.field.value).equals('Artificial Intelligence');
+      check(s1.toString()).equals('@string{aij = "Artificial Intelligence"}');
+      check(s1).equals(s2);
+      check(s1.hashCode).equals(s2.hashCode);
+      check(s1).not(Condition.it()..equals(s3));
+      check(documentParser.parse(s1.toString()).value.single).equals(s1);
+    });
+  });
+
+  group('BibTeXPreamble', () {
+    test('properties, toString, equality, and round-trip', () {
+      const p1 = BibTeXPreamble('"Maintained hermetically"');
+      const p2 = BibTeXPreamble('"Maintained hermetically"');
+      const p3 = BibTeXPreamble('"Other"');
+      check(p1.value).equals('"Maintained hermetically"');
+      check(p1.toString()).equals('@preamble{"Maintained hermetically"}');
+      check(p1).equals(p2);
+      check(p1.hashCode).equals(p2.hashCode);
+      check(p1).not(Condition.it()..equals(p3));
+      check(documentParser.parse(p1.toString()).value.single).equals(p1);
+    });
+  });
+
+  group('BibTeXComment', () {
+    test('properties, toString, equality, and round-trip', () {
+      const c1 = BibTeXComment('% Hello');
+      const c2 = BibTeXComment('% Hello');
+      const c3 = BibTeXComment('@comment{Other}');
+      check(c1.text).equals('% Hello');
+      check(c1.toString()).equals('% Hello');
+      check(c1).equals(c2);
+      check(c1.hashCode).equals(c2.hashCode);
+      check(c1).not(Condition.it()..equals(c3));
+      check(documentParser.parse(c1.toString()).value.single).equals(c1);
+      check(documentParser.parse(c3.toString()).value.single).equals(c3);
     });
   });
 }

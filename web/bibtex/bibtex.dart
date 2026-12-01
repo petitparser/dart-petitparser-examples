@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:js_interop';
 
+import 'package:petitparser/stream.dart';
 import 'package:petitparser_examples/bibtex.dart';
 import 'package:web/web.dart';
 
@@ -46,7 +47,11 @@ String escapeHtml(String text) => text
     .replaceAll('"', '&quot;');
 
 int _currentRequestId = 0;
-XMLHttpRequest? _activeXhr;
+AbortController? _activeController;
+
+extension on JSUint8Array {
+  external int get byteLength;
+}
 
 void _updateActiveExample(String currentUrl) {
   final trimmed = currentUrl.trim();
@@ -58,6 +63,45 @@ void _updateActiveExample(String currentUrl) {
   }
 }
 
+Stream<String> _streamResponse(
+  Response response, {
+  required int requestId,
+  required void Function(int loadedBytes) onBytes,
+}) async* {
+  final body = response.body;
+  if (body == null) {
+    final text = (await response.text().toDart).toDart;
+    if (requestId != _currentRequestId) return;
+    onBytes(text.length);
+    if (text.isNotEmpty) yield text;
+    return;
+  }
+
+  final reader = body.getReader() as ReadableStreamDefaultReader;
+  final decoder = TextDecoder('utf-8');
+  var loadedBytes = 0;
+  try {
+    while (true) {
+      final result = await reader.read().toDart;
+      if (requestId != _currentRequestId) {
+        await reader.cancel().toDart;
+        return;
+      }
+      if (result.done) break;
+      final chunk = result.value as JSUint8Array?;
+      if (chunk == null) continue;
+      loadedBytes += chunk.byteLength;
+      onBytes(loadedBytes);
+      final text = decoder.decode(chunk, TextDecodeOptions(stream: true));
+      if (text.isNotEmpty) yield text;
+    }
+    final tail = decoder.decode();
+    if (tail.isNotEmpty) yield tail;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 Future<void> loadFromUrl(String rawUrl) async {
   final url = rawUrl.trim();
   if (url.isEmpty) return;
@@ -65,10 +109,12 @@ Future<void> loadFromUrl(String rawUrl) async {
   _updateActiveExample(url);
 
   // Cancel any existing in-flight request
-  _activeXhr?.abort();
-  _activeXhr = null;
+  _activeController?.abort();
+  _activeController = null;
 
   final requestId = ++_currentRequestId;
+  final controller = AbortController();
+  _activeController = controller;
 
   loadingIndicator.style.display = 'block';
   loadingStatus.textContent = 'Connecting to $url...';
@@ -77,111 +123,78 @@ Future<void> loadFromUrl(String rawUrl) async {
   stats.style.display = 'none';
   controls.style.display = 'none';
 
-  final downloadWatch = Stopwatch()..start();
-  final completer = Completer<String>();
-  final xhr = XMLHttpRequest();
-  _activeXhr = xhr;
-  xhr.open('GET', url);
-
-  xhr.onprogress = ((ProgressEvent event) {
-    if (requestId != _currentRequestId) return;
-    if (event.lengthComputable) {
-      final percent = ((event.loaded / event.total) * 100).round();
-      final loadedMb = (event.loaded / (1024 * 1024)).toStringAsFixed(1);
-      final totalMb = (event.total / (1024 * 1024)).toStringAsFixed(1);
-      progressBar.style.width = '$percent%';
-      loadingStatus.textContent =
-          'Downloading: $loadedMb MB / $totalMb MB ($percent%)...';
-    } else {
-      final loadedMb = (event.loaded / (1024 * 1024)).toStringAsFixed(1);
-      loadingStatus.textContent = 'Downloading: $loadedMb MB...';
-    }
-  }).toJS;
-
-  xhr.onload = ((Event _) {
-    if (requestId != _currentRequestId) return;
-    if (xhr.status >= 200 && xhr.status < 300) {
-      completer.complete(xhr.responseText);
-    } else {
-      completer.completeError(
-        Exception('HTTP error ${xhr.status}: ${xhr.statusText}'),
-      );
-    }
-  }).toJS;
-
-  xhr.onerror = ((Event _) {
-    if (requestId != _currentRequestId) return;
-    completer.completeError(Exception('Network error while requesting $url'));
-  }).toJS;
-
-  xhr.onabort = ((Event _) {
-    if (requestId != _currentRequestId) return;
-    completer.completeError(Exception('Request was aborted.'));
-  }).toJS;
-
-  xhr.send();
-
-  try {
-    final text = await completer.future;
-    if (requestId != _currentRequestId) return;
-    final downloadMs = downloadWatch.elapsedMilliseconds;
-    progressBar.style.width = '100%';
-    loadingStatus.textContent =
-        'Downloaded ${(text.length / (1024 * 1024)).toStringAsFixed(1)} MB. Parsing entries with PetitParser...';
-    // Yield to let browser render the updated status before CPU-intensive parse
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    if (requestId != _currentRequestId) return;
-    await parseBibTeX(text, downloadMs: downloadMs, requestId: requestId);
-  } catch (e) {
-    if (requestId != _currentRequestId) return;
-    loadingIndicator.style.display = 'none';
-    errorBox.style.display = 'block';
-    errorBox.textContent = 'Failed to load or parse: $e';
-  } finally {
-    if (_activeXhr == xhr) {
-      _activeXhr = null;
-    }
-  }
-}
-
-Future<void> parseBibTeX(
-  String content, {
-  required int downloadMs,
-  required int requestId,
-}) async {
-  loadingIndicator.style.display = 'block';
   final watch = Stopwatch()..start();
+
   try {
+    final response = await window
+        .fetch(url.toJS, RequestInit(signal: controller.signal))
+        .toDart;
+    if (requestId != _currentRequestId) return;
+    if (!response.ok) {
+      throw Exception('HTTP error ${response.status}: ${response.statusText}');
+    }
+
+    final totalBytes = int.tryParse(
+      response.headers.get('content-length') ?? '',
+    );
     final entries = <BibTeXEntry>[];
     allEntries = [];
     filteredEntries = [];
+    var loadedBytes = 0;
     var count = 0;
     var firstPageShown = false;
 
-    await for (final entry in parseStream(content)) {
-      if (requestId != _currentRequestId) return;
-      entries.add(entry);
-      count++;
-      if (count % 200 == 0) {
+    void updateStatus() {
+      final loadedMb = (loadedBytes / (1024 * 1024)).toStringAsFixed(1);
+      if (totalBytes != null && totalBytes > 0 && loadedBytes <= totalBytes) {
+        final percent = ((loadedBytes / totalBytes) * 100).round();
+        final totalMb = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
+        progressBar.style.width = '$percent%';
         loadingStatus.textContent =
-            'Parsing entries with PetitParser: $count loaded...';
-        if (!firstPageShown && count >= pageSize) {
-          firstPageShown = true;
-          allEntries = entries;
-          populateFilters();
-          applyFilters();
-          controls.style.display = 'block';
+            'Streaming: $loadedMb MB / $totalMb MB ($percent%), $count entries...';
+      } else {
+        if (totalBytes != null) {
+          progressBar.style.width = '100%';
         }
+        loadingStatus.textContent =
+            'Streaming: $loadedMb MB, $count entries...';
+      }
+    }
+
+    final chunks = _streamResponse(
+      response,
+      requestId: requestId,
+      onBytes: (bytes) {
+        loadedBytes = bytes;
+        updateStatus();
+      },
+    );
+
+    await for (final node in chunks.parseWith(nodeParser, onError: (_) {})) {
+      if (requestId != _currentRequestId) return;
+      if (node is! BibTeXEntry) continue;
+      entries.add(node);
+      count++;
+      if (!firstPageShown && count >= pageSize) {
+        firstPageShown = true;
+        allEntries = entries;
+        populateFilters();
+        applyFilters();
+        controls.style.display = 'block';
+      }
+      if (count % 200 == 0) {
+        updateStatus();
       }
     }
 
     if (requestId != _currentRequestId) return;
     allEntries = entries;
-    final elapsedMs = watch.elapsedMilliseconds;
+    progressBar.style.width = '100%';
     loadingIndicator.style.display = 'none';
+    final loadedMb = (loadedBytes / (1024 * 1024)).toStringAsFixed(1);
     stats.style.display = 'block';
     stats.innerHTML =
-        'Downloaded in <span>$downloadMs ms</span>, parsed <span>${allEntries.length}</span> entries in <span>$elapsedMs ms</span>.'
+        'Streamed <span>$loadedMb MB</span> and parsed <span>${allEntries.length}</span> entries in <span>${watch.elapsedMilliseconds} ms</span>.'
             .toJS;
 
     populateFilters();
@@ -191,7 +204,11 @@ Future<void> parseBibTeX(
     if (requestId != _currentRequestId) return;
     loadingIndicator.style.display = 'none';
     errorBox.style.display = 'block';
-    errorBox.textContent = 'Error parsing BibTeX data: $e';
+    errorBox.textContent = 'Failed to load or parse: $e';
+  } finally {
+    if (_activeController == controller) {
+      _activeController = null;
+    }
   }
 }
 

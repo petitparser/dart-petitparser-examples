@@ -3,6 +3,13 @@ import 'package:meta/meta.dart';
 
 import 'field.dart';
 
+/// Base class for top-level BibTeX document nodes.
+@immutable
+sealed class BibTeXNode {
+  /// Constructs a [BibTeXNode].
+  const new();
+}
+
 /// Models a single BibTeX bibliographic entry.
 ///
 /// Contains the entry [type] (e.g. `'article'`, `'book'`), citation [key],
@@ -24,7 +31,7 @@ import 'field.dart';
 /// print(entry.getField('author')?.rawValue); // 'Donald E. Knuth'
 /// ```
 @immutable
-class BibTeXEntry {
+class BibTeXEntry extends BibTeXNode {
   /// Creates a BibTeX entry with [type], citation [key], and [fields].
   const new({required this.type, required this.key, this.fields = const []});
 
@@ -77,4 +84,64 @@ class BibTeXEntry {
 
   @override
   int get hashCode => Object.hash(type, key, Object.hashAll(fields));
+}
+
+/// Models a `@string{name = value}` macro definition.
+@immutable
+class BibTeXString extends BibTeXNode {
+  /// Creates a BibTeX string definition from [field].
+  const new(this.field);
+
+  /// The macro name and value represented as a [BibTeXField].
+  final BibTeXField field;
+
+  @override
+  String toString() => '@string{$field}';
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is BibTeXString && other.field == field;
+
+  @override
+  int get hashCode => field.hashCode;
+}
+
+/// Models a `@preamble{...}` directive.
+@immutable
+class BibTeXPreamble extends BibTeXNode {
+  /// Creates a BibTeX preamble directive with [value].
+  const new(this.value);
+
+  /// The raw preamble content inside the delimiters.
+  final String value;
+
+  @override
+  String toString() => '@preamble{$value}';
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is BibTeXPreamble && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+}
+
+/// Models a BibTeX comment (`@comment{...}`, `% ...`, or interstitial text).
+@immutable
+class BibTeXComment extends BibTeXNode {
+  /// Creates a BibTeX comment with [text].
+  const new(this.text);
+
+  /// The comment text.
+  final String text;
+
+  @override
+  String toString() => text;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is BibTeXComment && other.text == text;
+
+  @override
+  int get hashCode => text.hashCode;
 }

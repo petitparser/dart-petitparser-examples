@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:petitparser/petitparser.dart';
+import 'package:petitparser/stream.dart';
 import 'package:petitparser_examples/bibtex.dart';
 import 'package:test/scaffolding.dart';
 
 import 'bibtex_checks.dart';
 
 /// Synthetic hermetic BibTeX fixture containing diverse entry types, field
-/// formats, LaTeX escapes, and nested braces.
+/// formats, directives, LaTeX escapes, and nested braces.
 const syntheticBibTeX = r'''
 @article{Knuth1984,
 	author = {Donald E. Knuth},
@@ -85,19 +86,11 @@ const syntheticBibTeX = r'''
 	year = 2023
 }
 
-@comment{Cmt2026,
-	note = "Synthetic comment entry for hermetic test verification",
-	timestamp = "2026-09-27"
-}
+@comment{Synthetic comment for hermetic test verification}
 
-@string{StrACM,
-	name = "ACM",
-	value = {Association for Computing Machinery}
-}
+@string{StrACM = {Association for Computing Machinery}}
 
-@preamble{Pre2026,
-	text = "Maintained hermetically for PetitParserExamples test suite"
-}
+@preamble{"Maintained hermetically for PetitParserExamples test suite"}
 ''';
 
 const realWorldFixture = r'''
@@ -129,11 +122,13 @@ const realWorldFixture = r'''
 ''';
 
 void main() {
-  group('entryParser', () {
+  final documentParser = BibTeXDefinition().build();
+
+  group('nodeParser', () {
     test('parses a single entry', () {
-      final result = entryParser.parse('@article{k1, title = "Hello"}');
+      final result = nodeParser.parse('@article{k1, title = "Hello"}');
       check(result).isA<Success>();
-      final entry = result.value;
+      final entry = result.value as BibTeXEntry;
       check(entry.key).equals('k1');
       check(entry['title']).equals('Hello');
     });
@@ -144,24 +139,36 @@ void main() {
 % Header
 @article{e1, title = "First"}
 % Middle
+@string{s1 = "Macro"}
 @book{e2, title = "Second"}
+@preamble{"Preamble"}
 % Tail
 @misc{e3, title = "Third"}
 ''';
 
-    test('parseStream emits all entries progressively', () async {
-      final entries = <BibTeXEntry>[];
-      await for (final entry in parseStream(input)) {
-        entries.add(entry);
+    test('parseStream emits all node types progressively', () async {
+      final nodes = <BibTeXNode>[];
+      await for (final node in nodeParser.parseStream(input)) {
+        nodes.add(node);
       }
-      check(entries).length.equals(3);
-      check(entries.map((e) => e.key)).deepEquals(['e1', 'e2', 'e3']);
+      check(nodes).length.equals(8);
+      check(nodes[0]).isA<BibTeXComment>();
+      check(nodes[1]).isA<BibTeXEntry>().key.equals('e1');
+      check(nodes[2]).isA<BibTeXComment>();
+      check(nodes[3]).isA<BibTeXString>();
+      check(nodes[4]).isA<BibTeXEntry>().key.equals('e2');
+      check(nodes[5]).isA<BibTeXPreamble>();
+      check(nodes[6]).isA<BibTeXComment>();
+      check(nodes[7]).isA<BibTeXEntry>().key.equals('e3');
+      check(nodes.whereType<BibTeXEntry>().map((e) => e.key))
+          .deepEquals(['e1', 'e2', 'e3']);
     });
 
-    test('parseEntries provides synchronous lazy iterable', () {
-      final entries = parseEntries(input).toList();
-      check(entries).length.equals(3);
-      check(entries.map((e) => e.key)).deepEquals(['e1', 'e2', 'e3']);
+    test('parseIterable provides synchronous lazy iterable of all nodes', () {
+      final nodes = nodeParser.parseIterable(input).toList();
+      check(nodes).length.equals(8);
+      check(nodes.whereType<BibTeXEntry>().map((e) => e.key))
+          .deepEquals(['e1', 'e2', 'e3']);
     });
 
     test(
@@ -174,7 +181,8 @@ void main() {
           ' Entry"}\n\n% Mid\n@book',
           '{c2, title = "Second Chunked"}\n',
         ]);
-        final entries = await parseStreamChunks(chunks).toList();
+        final nodes = await nodeParser.parseStreamChunks(chunks).toList();
+        final entries = nodes.whereType<BibTeXEntry>().toList();
         check(entries).length.equals(2);
         check(entries[0].key).equals('c1');
         check(entries[0]['title']).equals('Chunked Entry');
@@ -183,39 +191,40 @@ void main() {
       },
     );
 
-    test('parseStreamChunks emits entries progressively despite non-entry @ and comments', () async {
-      final chunks = Stream.fromIterable([
-        '% Note: author@example.com\n@article{c1, title = {First}}\n',
-        '@comment{Tool comment with no entry fields}\n',
-        '@book{c2, title = {Second}}\n',
-      ]);
-      final entries = await parseStreamChunks(chunks).toList();
-      check(entries).length.equals(2);
-      check(entries[0].key).equals('c1');
-      check(entries[0]['title']).equals('First');
-      check(entries[1].key).equals('c2');
-      check(entries[1]['title']).equals('Second');
-    });
-
     test(
-      'parseStreamChunks emits entries progressively before stream close',
+      'parseWith emits all node types progressively before stream close',
       () async {
         final controller = StreamController<String>();
-        final emitted = <BibTeXEntry>[];
-        final subscription = parseStreamChunks(controller.stream)
+        final emitted = <BibTeXNode>[];
+        final subscription = controller.stream
+            .parseWith(nodeParser)
             .listen(emitted.add);
 
         controller.add(
-          '% Header with email contact@example.com\n@article{c1, title = {First}}\n',
+          '% Header with email contact@example.com\n@string{aij = "AIJ"}\n',
         );
         await pumpEventQueue();
-        check(emitted).length.equals(1);
-        check(emitted[0].key).equals('c1');
+        check(emitted).deepEquals([
+          const BibTeXComment('% Header with email contact@example.com'),
+          BibTeXString(BibTeXField('aij', '"AIJ"')),
+        ]);
 
-        controller.add('@article{c2, title = {Second}}\n');
+        controller.add('@preamble{"P"}\n@article{c1, title = {First}}\n');
         await pumpEventQueue();
-        check(emitted).length.equals(2);
-        check(emitted[1].key).equals('c2');
+        check(emitted).length.equals(4);
+        check(emitted[2]).equals(const BibTeXPreamble('"P"'));
+        check(emitted[3]).isA<BibTeXEntry>().key.equals('c1');
+
+        controller.add('@comment');
+        await pumpEventQueue();
+        check(emitted).length.equals(4);
+
+        controller.add('{Freeform comment}\n@article{c2, title = {Second}}\n');
+        await pumpEventQueue();
+        check(emitted).length.equals(6);
+        check(emitted[4])
+            .equals(const BibTeXComment('@comment{Freeform comment}'));
+        check(emitted[5]).isA<BibTeXEntry>().key.equals('c2');
 
         await controller.close();
         await subscription.cancel();
@@ -223,19 +232,105 @@ void main() {
     );
 
     test('parseStreamChunks handles empty stream', () async {
-      final entries = await parseStreamChunks(const Stream.empty()).toList();
-      check(entries).isEmpty;
+      final nodes = await nodeParser
+          .parseStreamChunks(const Stream.empty())
+          .toList();
+      check(nodes).isEmpty;
+    });
+
+    test(
+      'parseIterable and parseStreamChunks report malformed @ via onError',
+      () async {
+        const malformed =
+            '@123{foo,}\n@article{k1, title = {Ok}}\n@article{, bad}\n';
+        final syncErrors = <Failure>[];
+        final syncEntries = nodeParser
+            .parseIterable(malformed, onError: syncErrors.add)
+            .whereType<BibTeXEntry>()
+            .toList();
+        check(syncEntries.map((e) => e.key)).deepEquals(['k1']);
+        check(syncErrors).isNotEmpty;
+
+        final chunkErrors = <Failure>[];
+        final chunkEntries =
+            await Stream.fromIterable([
+                  '@123{foo,}\n',
+                  '@article{k1, title = {Ok}}\n',
+                  '@article{, bad}\n',
+                ])
+                .parseWith(nodeParser, onError: chunkErrors.add)
+                .where((n) => n is BibTeXEntry)
+                .cast<BibTeXEntry>()
+                .toList();
+        check(chunkEntries.map((e) => e.key)).deepEquals(['k1']);
+        check(chunkErrors).isNotEmpty;
+      },
+    );
+
+    test(
+      'parseWith recovers from @string, @@, @word, and split @comment',
+      () async {
+        final chunks = Stream.fromIterable([
+          '@string{aij = "Artificial Intelligence"}\n',
+          '@@article{k0, title = {Nested @}}\n',
+          '@foo\n@article{k1, title = {First}}\n',
+          '@comment',
+          '(Parens comment)\n',
+          '@comment',
+          '{Freeform comment}\n@article{k2, title = {Second}}\n',
+        ]);
+        final entries = await chunks
+            .parseWith(nodeParser, onError: (_) {})
+            .where((n) => n is BibTeXEntry)
+            .cast<BibTeXEntry>()
+            .toList();
+        check(entries.map((e) => e.key)).deepEquals(['k0', 'k1', 'k2']);
+      },
+    );
+
+    test('parseStreamChunks handles 1-character chunk splits', () async {
+      const mixed =
+          '% Note: author@example.com\n'
+          'Some prose\n'
+          '@string{aij = "Artificial Intelligence"}\n'
+          '@preamble{"Maintained"}\n'
+          '@comment{Freeform comment}\n'
+          '@comment(Parens comment)\n'
+          '@article{k1, title = {First}}\n';
+      final chunks = Stream.fromIterable([
+        for (var i = 0; i < mixed.length; i++) mixed[i],
+      ]);
+      final nodes = await nodeParser
+          .parseStreamChunks(chunks, onError: (_) {})
+          .toList();
+      check(nodes).length.equals(7);
+      check(nodes[0]).equals(const BibTeXComment('% Note: author@example.com'));
+      check(nodes[1]).equals(const BibTeXComment('Some prose'));
+      check(
+        nodes[2],
+      ).equals(BibTeXString(BibTeXField('aij', '"Artificial Intelligence"')));
+      check(nodes[3]).equals(const BibTeXPreamble('"Maintained"'));
+      check(nodes[4]).equals(const BibTeXComment('@comment{Freeform comment}'));
+      check(nodes[5]).equals(const BibTeXComment('@comment(Parens comment)'));
+      check(nodes[6]).isA<BibTeXEntry>().key.equals('k1');
     });
   });
 
   group('hermetic synthetic bibtex', () {
+    late final List<BibTeXNode> nodes;
     late final List<BibTeXEntry> entries;
     setUpAll(() {
-      entries = parseEntries(syntheticBibTeX).toList();
+      nodes = nodeParser.parseIterable(syntheticBibTeX).toList();
+      entries = nodes.whereType<BibTeXEntry>().toList();
     });
 
-    test('parses all entry types', () {
-      check(entries).length.equals(12);
+    test('parses all node and entry types', () {
+      check(nodes).length.equals(12);
+      check(entries).length.equals(9);
+      check(nodes.whereType<BibTeXComment>()).length.equals(1);
+      check(nodes.whereType<BibTeXString>()).length.equals(1);
+      check(nodes.whereType<BibTeXPreamble>()).length.equals(1);
+
       final types = entries.map((e) => e.type).toSet();
       for (final expectedType in [
         'article',
@@ -247,9 +342,6 @@ void main() {
         'mastersthesis',
         'proceedings',
         'manual',
-        'comment',
-        'string',
-        'preamble',
       ]) {
         check(types).contains(expectedType);
       }
@@ -279,18 +371,19 @@ void main() {
     });
 
     test('round-trip via raw toString()', () {
-      for (final entry in entries) {
-        final parsed = entryParser.parse(entry.toString()).value;
-        check(
-          parsed,
-        ).matchesEntry(type: entry.type, key: entry.key, fields: entry.fields);
+      for (final node in nodes) {
+        final parsed = documentParser.parse(node.toString()).value.single;
+        check(parsed).equals(node);
       }
     });
   });
 
   group('real-world literatur.bib pattern', () {
     test('parses full fixture with comments and trailing commas', () {
-      final entries = parseEntries(realWorldFixture).toList();
+      final entries = nodeParser
+          .parseIterable(realWorldFixture)
+          .whereType<BibTeXEntry>()
+          .toList();
       check(entries).length.equals(3);
       check(entries[0].key).equals('abadi-et-al-misc2015');
       check(entries[0]['author'])
@@ -316,7 +409,11 @@ void main() {
     });
 
     test('streams real-world fixture', () async {
-      final streamed = await parseStream(realWorldFixture).toList();
+      final streamed = await nodeParser
+          .parseStream(realWorldFixture)
+          .where((n) => n is BibTeXEntry)
+          .cast<BibTeXEntry>()
+          .toList();
       check(streamed).length.equals(3);
       check(streamed[2].key).equals('aljazzar-leue-aij2011');
     });
@@ -324,7 +421,10 @@ void main() {
     test('parses full /tmp/literatur.bib if present', () {
       final file = File('/tmp/literatur.bib');
       if (!file.existsSync()) return;
-      final entries = parseEntries(file.readAsStringSync()).toList();
+      final entries = nodeParser
+          .parseIterable(file.readAsStringSync(), onError: (_) {})
+          .whereType<BibTeXEntry>()
+          .toList();
       check(entries).length.equals(2304);
     }, testOn: 'vm');
   });

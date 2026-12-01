@@ -20,7 +20,10 @@ void main() {
     test('BibTeX', () {
       final parser = BibTeXDefinition().build();
       final bibtexCondition = Condition.it<Object?>();
-      final entry = bibtexCondition.isA<List<BibTeXEntry>>().single;
+      final entry = bibtexCondition
+          .isA<List<BibTeXNode>>()
+          .single
+          .isA<BibTeXEntry>();
       entry.has('key', (e) => e.key).equals('Reng10c');
       entry.has('type', (e) => e.type).equals('inproceedings');
       entry

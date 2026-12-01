@@ -1,10 +1,11 @@
 /// A simple parser that reads a [BibTeX](https://en.wikipedia.org/wiki/BibTeX)
-/// file into a list of BibTeX entries with a list of fields.
+/// file into strongly typed BibTeX nodes (entries, string macros,
+/// preambles, and comments).
 ///
 /// For example:
 ///
 /// ```dart
-/// for (final entry in parseEntries(content)) {
+/// for (final entry in nodeParser.parseIterable(content).whereType<BibTeXEntry>()) {
 ///   print(entry.key);
 ///   print(entry['title']);
 /// }
@@ -12,7 +13,7 @@
 library;
 
 export 'src/bibtex/definition.dart';
-export 'src/bibtex/entry.dart';
 export 'src/bibtex/field.dart';
+export 'src/bibtex/node.dart';
 export 'src/bibtex/normalize.dart';
 export 'src/bibtex/parser.dart';

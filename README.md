@@ -32,7 +32,7 @@ dart pub add petitparser petitparser_examples
 
 ### BibTeX
 
-Parses [BibTeX](https://en.wikipedia.org/wiki/BibTeX) files into strongly typed entry objects with citation keys and key-value fields.
+Parses [BibTeX](https://en.wikipedia.org/wiki/BibTeX) files into strongly typed `BibTeXNode` objects (entries, string macros, preambles, and comments) with citation keys and key-value fields.
 
 ```dart
 import 'package:petitparser_examples/bibtex.dart';
@@ -46,7 +46,7 @@ void main() {
   year = 2010
 }''');
 
-  final entry = result.value.single;
+  final entry = result.value.whereType<BibTeXEntry>().single;
   print(entry.key);      // Reng10c
   print(entry.type);     // inproceedings
   print(entry['title']); // Practical Dynamic Grammars for Dynamic Languages
