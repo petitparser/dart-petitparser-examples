@@ -150,18 +150,21 @@ mixin MarkdownBlockGrammar
     ref0(fencedCodeBlockTilde),
   ].toChoiceParser();
 
-  Parser<FencedCodeBlockNode> fencedCodeBlockBacktick() =>
+  Parser<FencedCodeBlockNode> _fencedCodeBlock(
+    String fence,
+    String excludedInfoChar,
+  ) =>
       seq7(
         position(),
         ref0(nonIndentSpace),
-        string('```'),
-        noneOf('`\r\n').starString(),
+        string(fence),
+        noneOf('$excludedInfoChar\r\n').starString(),
         ref0(newlineSequence),
         any()
             .starLazy(
               seq3(
                 ref0(nonIndentSpace),
-                string('```'),
+                string(fence),
                 seq2(
                   ref0(sp),
                   [ref0(newlineSequence), endOfInput()].toChoiceParser(),
@@ -171,7 +174,7 @@ mixin MarkdownBlockGrammar
             .flatten(),
         seq4(
           ref0(nonIndentSpace),
-          string('```'),
+          string(fence),
           seq2(
             ref0(sp),
             [ref0(newlineSequence), endOfInput()].toChoiceParser(),
@@ -189,44 +192,11 @@ mixin MarkdownBlockGrammar
         );
       });
 
+  Parser<FencedCodeBlockNode> fencedCodeBlockBacktick() =>
+      _fencedCodeBlock('```', '`');
+
   Parser<FencedCodeBlockNode> fencedCodeBlockTilde() =>
-      seq7(
-        position(),
-        ref0(nonIndentSpace),
-        string('~~~'),
-        noneOf('~\r\n').starString(),
-        ref0(newlineSequence),
-        any()
-            .starLazy(
-              seq3(
-                ref0(nonIndentSpace),
-                string('~~~'),
-                seq2(
-                  ref0(sp),
-                  [ref0(newlineSequence), endOfInput()].toChoiceParser(),
-                ),
-              ),
-            )
-            .flatten(),
-        seq4(
-          ref0(nonIndentSpace),
-          string('~~~'),
-          seq2(
-            ref0(sp),
-            [ref0(newlineSequence), endOfInput()].toChoiceParser(),
-          ),
-          position(),
-        ),
-      ).map7((start, _, _, infoRaw, _, code, close) {
-        final info = infoRaw.trim();
-        final stop = close.$4;
-        return FencedCodeBlockNode(
-          code,
-          info: info.isEmpty ? null : info,
-          start: start,
-          stop: stop,
-        );
-      });
+      _fencedCodeBlock('~~~', '~');
 
   /// Indented code block (4 spaces or tab).
   Parser<IndentedCodeBlockNode> indentedCodeBlock() =>

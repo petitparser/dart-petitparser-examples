@@ -49,28 +49,21 @@ class PrologParserDefinition extends GrammarDefinition<List<Rule>> {
 
   Parser<Term> term() => seq2(
     ref0(atom),
-    seq3(
-      ref1(token, '('),
-      ref0(parameter)
-          .plusSeparated(ref1(token, ','))
-          .map((list) => list.elements),
-      ref1(token, ')'),
-    ).map3((_, params, _) => params).optional(),
+    ref0(parameters).optional(),
   ).map2((atom, params) => Term(atom.toString(), params ?? const []));
 
   Parser<Node> parameter() =>
-      seq2(
-        ref0(atom),
-        seq3(
-          ref1(token, '('),
-          ref0(parameter)
-              .plusSeparated(ref1(token, ','))
-              .map((list) => list.elements),
-          ref1(token, ')'),
-        ).map3((_, params, _) => params).optional(),
-      ).map2(
+      seq2(ref0(atom), ref0(parameters).optional()).map2(
         (atom, params) => params == null ? atom : Term(atom.toString(), params),
       );
+
+  Parser<List<Node>> parameters() => seq3(
+    ref1(token, '('),
+    ref0(parameter)
+        .plusSeparated(ref1(token, ','))
+        .map((list) => list.elements),
+    ref1(token, ')'),
+  ).map3((_, params, _) => params);
 
   Parser<Node> atom() => [ref0(variable), ref0(value)].toChoiceParser();
 

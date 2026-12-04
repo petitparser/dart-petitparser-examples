@@ -283,23 +283,47 @@ class _SpanCollector implements MarkdownVisitor<void> {
     }
   }
 
-  @override
-  void visitIndentedCodeBlock(IndentedCodeBlockNode node) {
+  void _addNodeSpan(MarkdownNode node, String className) {
     final start = node.start;
     final stop = node.stop;
     if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-code'));
+      spans.add(HighlightSpan(start, stop, className));
     }
   }
 
-  @override
-  void visitThematicBreak(ThematicBreakNode node) {
+  void _visitLinkOrImage(
+    MarkdownNode node,
+    MarkdownNode label,
+    String url,
+    int prefixLength,
+  ) {
     final start = node.start;
     final stop = node.stop;
     if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-punct'));
+      final textStart = label.start ?? start + prefixLength;
+      final textStop = label.stop ?? textStart;
+      if (textStart > start) {
+        spans.add(HighlightSpan(start, textStart, 'hl-punct'));
+      }
+      spans.add(HighlightSpan(textStart, textStop, 'hl-link'));
+
+      final destStart = source.indexOf(url, textStop);
+      if (destStart != -1 && destStart < stop) {
+        spans.add(HighlightSpan(textStop, destStart, 'hl-punct'));
+        spans.add(HighlightSpan(destStart, destStart + url.length, 'hl-url'));
+        spans.add(HighlightSpan(destStart + url.length, stop, 'hl-punct'));
+      }
     }
+    label.accept(this);
   }
+
+  @override
+  void visitIndentedCodeBlock(IndentedCodeBlockNode node) =>
+      _addNodeSpan(node, 'hl-code');
+
+  @override
+  void visitThematicBreak(ThematicBreakNode node) =>
+      _addNodeSpan(node, 'hl-punct');
 
   @override
   void visitBulletList(BulletListNode node) {
@@ -387,121 +411,46 @@ class _SpanCollector implements MarkdownVisitor<void> {
   }
 
   @override
-  void visitHtmlBlock(HtmlBlockNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-code'));
-    }
-  }
+  void visitHtmlBlock(HtmlBlockNode node) => _addNodeSpan(node, 'hl-code');
 
   @override
-  void visitLinkReferenceDefinition(LinkReferenceDefinitionNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-link'));
-    }
-  }
+  void visitLinkReferenceDefinition(LinkReferenceDefinitionNode node) =>
+      _addNodeSpan(node, 'hl-link');
 
   @override
   void visitText(TextNode node) {}
 
   @override
   void visitEmphasis(EmphasisNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-italic'));
-    }
+    _addNodeSpan(node, 'hl-italic');
     node.child.accept(this);
   }
 
   @override
   void visitStrong(StrongNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-bold'));
-    }
+    _addNodeSpan(node, 'hl-bold');
     node.child.accept(this);
   }
 
   @override
   void visitStrikethrough(StrikethroughNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-strike'));
-    }
+    _addNodeSpan(node, 'hl-strike');
     node.child.accept(this);
   }
 
   @override
-  void visitCodeSpan(CodeSpanNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-code'));
-    }
-  }
+  void visitCodeSpan(CodeSpanNode node) => _addNodeSpan(node, 'hl-code');
 
   @override
-  void visitLink(LinkNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      final textStart = node.text.start ?? start + 1;
-      final textStop = node.text.stop ?? textStart;
-      if (textStart > start) {
-        spans.add(HighlightSpan(start, textStart, 'hl-punct'));
-      }
-      spans.add(HighlightSpan(textStart, textStop, 'hl-link'));
-
-      final destStart = source.indexOf(node.url, textStop);
-      if (destStart != -1 && destStart < stop) {
-        spans.add(HighlightSpan(textStop, destStart, 'hl-punct'));
-        spans.add(
-          HighlightSpan(destStart, destStart + node.url.length, 'hl-url'),
-        );
-        spans.add(HighlightSpan(destStart + node.url.length, stop, 'hl-punct'));
-      }
-    }
-    node.text.accept(this);
-  }
+  void visitLink(LinkNode node) =>
+      _visitLinkOrImage(node, node.text, node.url, 1);
 
   @override
-  void visitImage(ImageNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      final textStart = node.alt.start ?? start + 2;
-      final textStop = node.alt.stop ?? textStart;
-      if (textStart > start) {
-        spans.add(HighlightSpan(start, textStart, 'hl-punct'));
-      }
-      spans.add(HighlightSpan(textStart, textStop, 'hl-link'));
-
-      final destStart = source.indexOf(node.url, textStop);
-      if (destStart != -1 && destStart < stop) {
-        spans.add(HighlightSpan(textStop, destStart, 'hl-punct'));
-        spans.add(
-          HighlightSpan(destStart, destStart + node.url.length, 'hl-url'),
-        );
-        spans.add(HighlightSpan(destStart + node.url.length, stop, 'hl-punct'));
-      }
-    }
-    node.alt.accept(this);
-  }
+  void visitImage(ImageNode node) =>
+      _visitLinkOrImage(node, node.alt, node.url, 2);
 
   @override
-  void visitAutolink(AutolinkNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-link'));
-    }
-  }
+  void visitAutolink(AutolinkNode node) => _addNodeSpan(node, 'hl-link');
 
   @override
   void visitLineBreak(LineBreakNode node) {}
@@ -514,11 +463,6 @@ class _SpanCollector implements MarkdownVisitor<void> {
   }
 
   @override
-  void visitRawHtmlInline(RawHtmlInlineNode node) {
-    final start = node.start;
-    final stop = node.stop;
-    if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, 'hl-code'));
-    }
-  }
+  void visitRawHtmlInline(RawHtmlInlineNode node) =>
+      _addNodeSpan(node, 'hl-code');
 }

@@ -4,6 +4,15 @@ import '../ast.dart';
 import 'expressions.dart';
 import 'lexical.dart';
 
+typedef _ParamItem = ({
+  ArgNode? arg,
+  ExpressionNode? defaultVal,
+  bool isSlash,
+  bool isBareStar,
+  bool isVararg,
+  bool isKwarg,
+});
+
 /// Mixin for Python declarations: functions, classes, type parameters, decorators.
 mixin PythonDeclarationGrammar
     on
@@ -184,10 +193,9 @@ mixin PythonDeclarationGrammar
     ref1(token, ')'),
   ).map3((_, params, _) => params ?? const ArgumentsNode());
 
-  @override
-  Parser<ArgumentsNode> parameterList() =>
+  Parser<ArgumentsNode> _parameterList(Parser<_ParamItem> itemParser) =>
       seq2(
-        ref0(paramItem).plusSeparated(ref1(token, ',')),
+        itemParser.plusSeparated(ref1(token, ',')),
         ref1(token, ',').optional(),
       ).map2((seq, _) {
         final posonly = <ArgNode>[];
@@ -236,17 +244,7 @@ mixin PythonDeclarationGrammar
         );
       });
 
-  Parser<
-    ({
-      ArgNode? arg,
-      ExpressionNode? defaultVal,
-      bool isSlash,
-      bool isBareStar,
-      bool isVararg,
-      bool isKwarg,
-    })
-  >
-  paramItem() => [
+  Parser<_ParamItem> _buildParamItem(Parser<ArgNode> argParser) => [
     ref1(token, '/').map(
       (_) => (
         arg: null,
@@ -257,7 +255,7 @@ mixin PythonDeclarationGrammar
         isKwarg: false,
       ),
     ),
-    seq2(ref1(token, '**'), ref0(paramWithAnnotation)).map2(
+    seq2(ref1(token, '**'), argParser).map2(
       (_, param) => (
         arg: param,
         defaultVal: null,
@@ -267,7 +265,7 @@ mixin PythonDeclarationGrammar
         isKwarg: true,
       ),
     ),
-    seq2(ref1(token, '*'), ref0(paramWithAnnotation)).map2(
+    seq2(ref1(token, '*'), argParser).map2(
       (_, param) => (
         arg: param,
         defaultVal: null,
@@ -288,7 +286,7 @@ mixin PythonDeclarationGrammar
       ),
     ),
     seq2(
-      ref0(paramWithAnnotation),
+      argParser,
       seq2(
         ref0(assignToken),
         ref0(singleExpression),
@@ -305,10 +303,18 @@ mixin PythonDeclarationGrammar
     ),
   ].toChoiceParser();
 
+  @override
+  Parser<ArgumentsNode> parameterList() => _parameterList(ref0(_paramItem));
+
+  Parser<_ParamItem> _paramItem() => _buildParamItem(ref0(paramWithAnnotation));
+
   Parser<ArgNode> paramWithAnnotation() => seq2(
     ref0(identifier),
     seq2(ref1(token, ':'), ref0(singleExpression)).map2((_, e) => e).optional(),
   ).map2((name, ann) => ArgNode(arg: name, annotation: ann));
+
+  Parser<ArgNode> paramWithoutAnnotation() =>
+      ref0(identifier).map((name) => ArgNode(arg: name));
 
   // ---------------------------------------------------------------------------
   // PEP 695 Type Parameters
@@ -351,123 +357,9 @@ mixin PythonDeclarationGrammar
   ].toChoiceParser();
   @override
   Parser<ArgumentsNode> lambdaParameters() =>
-      seq2(
-        ref0(lambdaParamItem).plusSeparated(ref1(token, ',')),
-        ref1(token, ',').optional(),
-      ).map2((seq, _) {
-        final posonly = <ArgNode>[];
-        final args = <ArgNode>[];
-        ArgNode? vararg;
-        final kwonly = <ArgNode>[];
-        final kwDefaults = <ExpressionNode?>[];
-        ArgNode? kwarg;
-        final defaults = <ExpressionNode>[];
+      _parameterList(ref0(_lambdaParamItem));
 
-        var seenStar = false;
-
-        for (final item in seq.elements) {
-          if (item.isSlash) {
-            posonly.addAll(args);
-            args.clear();
-          } else if (item.isBareStar) {
-            seenStar = true;
-          } else if (item.isVararg) {
-            vararg = item.arg;
-            seenStar = true;
-          } else if (item.isKwarg) {
-            kwarg = item.arg;
-          } else if (item.arg case final arg?) {
-            final defaultVal = item.defaultVal;
-            if (seenStar) {
-              kwonly.add(arg);
-              kwDefaults.add(defaultVal);
-            } else {
-              args.add(arg);
-              if (defaultVal != null) {
-                defaults.add(defaultVal);
-              }
-            }
-          }
-        }
-
-        return ArgumentsNode(
-          posonlyargs: posonly,
-          args: args,
-          vararg: vararg,
-          kwonlyargs: kwonly,
-          kwDefaults: kwDefaults,
-          kwarg: kwarg,
-          defaults: defaults,
-        );
-      });
-
-  /// Like [paramItem] but without type annotations (for lambda params).
-  Parser<
-    ({
-      ArgNode? arg,
-      ExpressionNode? defaultVal,
-      bool isSlash,
-      bool isBareStar,
-      bool isVararg,
-      bool isKwarg,
-    })
-  >
-  lambdaParamItem() => [
-    ref1(token, '/').map(
-      (_) => (
-        arg: null,
-        defaultVal: null,
-        isSlash: true,
-        isBareStar: false,
-        isVararg: false,
-        isKwarg: false,
-      ),
-    ),
-    seq2(ref1(token, '**'), ref0(identifier)).map2(
-      (_, name) => (
-        arg: ArgNode(arg: name),
-        defaultVal: null,
-        isSlash: false,
-        isBareStar: false,
-        isVararg: false,
-        isKwarg: true,
-      ),
-    ),
-    seq2(ref1(token, '*'), ref0(identifier)).map2(
-      (_, name) => (
-        arg: ArgNode(arg: name),
-        defaultVal: null,
-        isSlash: false,
-        isBareStar: false,
-        isVararg: true,
-        isKwarg: false,
-      ),
-    ),
-    ref1(token, '*').map(
-      (_) => (
-        arg: null,
-        defaultVal: null,
-        isSlash: false,
-        isBareStar: true,
-        isVararg: false,
-        isKwarg: false,
-      ),
-    ),
-    seq2(
-      ref0(identifier),
-      seq2(
-        ref0(assignToken),
-        ref0(singleExpression),
-      ).map2((_, e) => e).optional(),
-    ).map2(
-      (name, defVal) => (
-        arg: ArgNode(arg: name),
-        defaultVal: defVal,
-        isSlash: false,
-        isBareStar: false,
-        isVararg: false,
-        isKwarg: false,
-      ),
-    ),
-  ].toChoiceParser();
+  /// Like [_paramItem] but without type annotations (for lambda params).
+  Parser<_ParamItem> _lambdaParamItem() =>
+      _buildParamItem(ref0(paramWithoutAnnotation));
 }

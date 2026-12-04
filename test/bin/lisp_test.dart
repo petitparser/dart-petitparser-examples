@@ -15,7 +15,9 @@ final dartExecutable = Platform.resolvedExecutable;
 
 void main() {
   group('evalInteractive', () {
-    test('evaluates expressions and writes prompt and result', () async {
+    Future<({String out, String err})> runInteractive(
+      List<String> inputs,
+    ) async {
       final inputController = StreamController<String>();
       final outBytes = <int>[];
       final errBytes = <int>[];
@@ -35,55 +37,31 @@ void main() {
         errSink,
       );
 
-      inputController.add('(+ 2 3)');
-      inputController.add('(define x 42)');
-      inputController.add('x');
+      for (final line in inputs) {
+        inputController.add(line);
+      }
       await pumpEventQueue();
-
-      final out = utf8.decode(outBytes);
-      check(out).contains('>> ');
-      check(out).contains('=> 5');
-      check(out).contains('=> 42');
-      check(utf8.decode(errBytes)).isEmpty;
 
       await inputController.close();
       await outSink.close();
       await errSink.close();
+      return (out: utf8.decode(outBytes), err: utf8.decode(errBytes));
+    }
+
+    test('evaluates expressions and writes prompt and result', () async {
+      final result = await runInteractive(['(+ 2 3)', '(define x 42)', 'x']);
+
+      check(result.out).contains('>> ');
+      check(result.out).contains('=> 5');
+      check(result.out).contains('=> 42');
+      check(result.err).isEmpty;
     });
 
     test('handles parser and evaluation errors gracefully', () async {
-      final inputController = StreamController<String>();
-      final outBytes = <int>[];
-      final errBytes = <int>[];
-      final outController = StreamController<List<int>>();
-      outController.stream.listen(outBytes.addAll);
-      final outSink = IOSink(outController);
-      final errController = StreamController<List<int>>();
-      errController.stream.listen(errBytes.addAll);
-      final errSink = IOSink(errController);
+      final result = await runInteractive(['(+ 1 2', '(unknown_func 1)']);
 
-      final env = StandardEnvironment(NativeEnvironment()).create();
-      evalInteractive(
-        lispParser,
-        env,
-        inputController.stream,
-        outSink,
-        errSink,
-      );
-
-      // Syntax error
-      inputController.add('(+ 1 2');
-      // Unbound symbol
-      inputController.add('(unknown_func 1)');
-      await pumpEventQueue();
-
-      final err = utf8.decode(errBytes);
-      check(err).contains('Parser error:');
-      check(err).contains('Argument error:');
-
-      await inputController.close();
-      await outSink.close();
-      await errSink.close();
+      check(result.err).contains('Parser error:');
+      check(result.err).contains('Argument error:');
     });
   });
 

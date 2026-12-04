@@ -326,6 +326,44 @@ mixin DartTypeGrammar
     ref1(token, '}'),
   ).map4((_, params, _, _) => params);
 
+  ParameterNode _updateParameter(
+    ParameterNode param, {
+    List<AnnotationNode> prependMetadata = const [],
+    ExpressionNode? defaultValue,
+    bool? isNamed,
+    bool? isRequired,
+  }) {
+    final metadata = prependMetadata.isEmpty
+        ? param.metadata
+        : [...prependMetadata, ...param.metadata];
+    if (param is SimpleParameterNode) {
+      return SimpleParameterNode(
+        name: param.name,
+        type: param.type,
+        defaultValue: defaultValue ?? param.defaultValue,
+        metadata: metadata,
+        isNamed: isNamed ?? param.isNamed,
+        isRequired: isRequired ?? param.isRequired,
+        isFinal: param.isFinal,
+        isVar: param.isVar,
+        isThis: param.isThis,
+        isSuper: param.isSuper,
+      );
+    }
+    if (param is FunctionTypedParameterNode) {
+      return FunctionTypedParameterNode(
+        name: param.name,
+        type: param.type,
+        parameters: param.parameters,
+        defaultValue: defaultValue ?? param.defaultValue,
+        metadata: metadata,
+        isNamed: isNamed ?? param.isNamed,
+        isRequired: isRequired ?? param.isRequired,
+      );
+    }
+    return param;
+  }
+
   Parser<ParameterNode> normalFormalParameter() =>
       seq2(
         ref0(metadataList),
@@ -334,35 +372,11 @@ mixin DartTypeGrammar
           ref0(fieldFormalParameter),
           ref0(simpleFormalParameter),
         ].toChoiceParser(),
-      ).map2((meta, param) {
-        if (meta.isEmpty) return param;
-        if (param is SimpleParameterNode) {
-          return SimpleParameterNode(
-            name: param.name,
-            type: param.type,
-            defaultValue: param.defaultValue,
-            metadata: [...meta, ...param.metadata],
-            isNamed: param.isNamed,
-            isRequired: param.isRequired,
-            isFinal: param.isFinal,
-            isVar: param.isVar,
-            isThis: param.isThis,
-            isSuper: param.isSuper,
-          );
-        }
-        if (param is FunctionTypedParameterNode) {
-          return FunctionTypedParameterNode(
-            name: param.name,
-            type: param.type,
-            parameters: param.parameters,
-            defaultValue: param.defaultValue,
-            metadata: [...meta, ...param.metadata],
-            isNamed: param.isNamed,
-            isRequired: param.isRequired,
-          );
-        }
-        return param;
-      });
+      ).map2(
+        (meta, param) => meta.isEmpty
+            ? param
+            : _updateParameter(param, prependMetadata: meta),
+      );
 
   Parser<SimpleParameterNode> simpleFormalParameter() => [
     // Typed with name: int x
@@ -458,32 +472,11 @@ mixin DartTypeGrammar
         (ref1(token, '=') & ref0(expression))
             .map((l) => l[1] as ExpressionNode)
             .optional(),
-      ).map2((param, defaultVal) {
-        if (defaultVal != null) {
-          if (param is SimpleParameterNode) {
-            return SimpleParameterNode(
-              name: param.name,
-              type: param.type,
-              defaultValue: defaultVal,
-              metadata: param.metadata,
-              isFinal: param.isFinal,
-              isVar: param.isVar,
-              isThis: param.isThis,
-              isSuper: param.isSuper,
-            );
-          }
-          if (param is FunctionTypedParameterNode) {
-            return FunctionTypedParameterNode(
-              name: param.name,
-              type: param.type,
-              parameters: param.parameters,
-              defaultValue: defaultVal,
-              metadata: param.metadata,
-            );
-          }
-        }
-        return param;
-      });
+      ).map2(
+        (param, defaultVal) => defaultVal == null
+            ? param
+            : _updateParameter(param, defaultValue: defaultVal),
+      );
 
   Parser<ParameterNode> defaultNamedFormalParameter() =>
       seq4(
@@ -494,33 +487,13 @@ mixin DartTypeGrammar
                 ref0(expression))
             .map((l) => l[1] as ExpressionNode)
             .optional(),
-      ).map4((meta, req, param, defaultVal) {
-        final allMeta = [...meta, ...param.metadata];
-        if (param is SimpleParameterNode) {
-          return SimpleParameterNode(
-            name: param.name,
-            type: param.type,
-            defaultValue: defaultVal ?? param.defaultValue,
-            metadata: allMeta,
-            isNamed: true,
-            isRequired: req != null,
-            isFinal: param.isFinal,
-            isVar: param.isVar,
-            isThis: param.isThis,
-            isSuper: param.isSuper,
-          );
-        }
-        if (param is FunctionTypedParameterNode) {
-          return FunctionTypedParameterNode(
-            name: param.name,
-            type: param.type,
-            parameters: param.parameters,
-            defaultValue: defaultVal ?? param.defaultValue,
-            metadata: allMeta,
-            isNamed: true,
-            isRequired: req != null,
-          );
-        }
-        return param;
-      });
+      ).map4(
+        (meta, req, param, defaultVal) => _updateParameter(
+          param,
+          prependMetadata: meta,
+          defaultValue: defaultVal,
+          isNamed: true,
+          isRequired: req != null,
+        ),
+      );
 }

@@ -175,20 +175,9 @@ mixin DartDeclarationGrammar
         (ref0(extendsToken) & ref0(type))
             .map((l) => l[1] as TypeNode)
             .optional(),
-        (ref0(withToken) & ref0(typeList))
-            .map((l) => l[1] as List<TypeNode>)
-            .optionalWith(const <TypeNode>[]),
-        (ref0(implementsToken) & ref0(typeList))
-            .map((l) => l[1] as List<TypeNode>)
-            .optionalWith(const <TypeNode>[]),
-        [
-          ref1(token, ';').map((_) => const <DeclarationNode>[]),
-          seq3(
-            ref1(token, '{'),
-            ref0(classMemberDefinition).star(),
-            ref1(token, '}'),
-          ).map3((_, members, _) => members),
-        ].toChoiceParser(),
+        _optionalTypeListClause(ref0(withToken)),
+        _optionalTypeListClause(ref0(implementsToken)),
+        ref0(classBody),
       ).map8(
         (
           modifiers,
@@ -219,6 +208,21 @@ mixin DartDeclarationGrammar
     ref0(mixinToken),
   ].toChoiceParser().map((t) => t.value);
 
+  Parser<List<TypeNode>> _optionalTypeListClause(
+    Parser<Token<String>> keyword,
+  ) => (keyword & ref0(typeList))
+      .map((l) => l[1] as List<TypeNode>)
+      .optionalWith(const <TypeNode>[]);
+
+  Parser<List<DeclarationNode>> classBody() => [
+    ref1(token, ';').map((_) => const <DeclarationNode>[]),
+    seq3(
+      ref1(token, '{'),
+      ref0(classMemberDefinition).star(),
+      ref1(token, '}'),
+    ).map3((_, members, _) => members),
+  ].toChoiceParser();
+
   Parser<List<TypeNode>> typeList() =>
       ref0(type).plusSeparated(ref1(token, ',')).map((l) => l.elements);
 
@@ -232,20 +236,9 @@ mixin DartDeclarationGrammar
         ref0(mixinToken),
         ref0(identifier),
         ref0(typeParameters).optionalWith(const <TypeParameterNode>[]),
-        (ref0(onToken) & ref0(typeList))
-            .map((l) => l[1] as List<TypeNode>)
-            .optionalWith(const <TypeNode>[]),
-        (ref0(implementsToken) & ref0(typeList))
-            .map((l) => l[1] as List<TypeNode>)
-            .optionalWith(const <TypeNode>[]),
-        [
-          ref1(token, ';').map((_) => const <DeclarationNode>[]),
-          seq3(
-            ref1(token, '{'),
-            ref0(classMemberDefinition).star(),
-            ref1(token, '}'),
-          ).map3((_, members, _) => members),
-        ].toChoiceParser(),
+        _optionalTypeListClause(ref0(onToken)),
+        _optionalTypeListClause(ref0(implementsToken)),
+        ref0(classBody),
       ).map7(
         (base, _, name, typeParams, onTypes, interfaces, members) =>
             MixinDeclarationNode(
@@ -269,14 +262,7 @@ mixin DartDeclarationGrammar
         ref0(typeParameters).optionalWith(const <TypeParameterNode>[]),
         ref0(onToken),
         ref0(type),
-        [
-          ref1(token, ';').map((_) => const <DeclarationNode>[]),
-          seq3(
-            ref1(token, '{'),
-            ref0(classMemberDefinition).star(),
-            ref1(token, '}'),
-          ).map3((_, members, _) => members),
-        ].toChoiceParser(),
+        ref0(classBody),
       ).map6(
         (_, name, typeParams, _, onType, members) => ExtensionDeclarationNode(
           name: name,
@@ -308,17 +294,8 @@ mixin DartDeclarationGrammar
           seq2(ref0(type), ref0(identifier)),
           ref1(token, ')'),
         ).map4((_, _, rep, _) => rep),
-        (ref0(implementsToken) & ref0(typeList))
-            .map((l) => l[1] as List<TypeNode>)
-            .optionalWith(const <TypeNode>[]),
-        [
-          seq3(
-            ref1(token, '{'),
-            ref0(classMemberDefinition).star(),
-            ref1(token, '}'),
-          ).map3((_, members, _) => members),
-          ref1(token, ';').map((_) => const <DeclarationNode>[]),
-        ].toChoiceParser(),
+        _optionalTypeListClause(ref0(implementsToken)),
+        ref0(classBody),
         epsilon(),
       ).map8(
         (header, name, typeParams, ctorName, rep, interfaces, members, _) =>
