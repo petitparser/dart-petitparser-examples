@@ -19,14 +19,18 @@ final btnEnums = document.querySelector('#btn-enums') as HTMLButtonElement;
 final btnRecords = document.querySelector('#btn-records') as HTMLButtonElement;
 
 final grammar = DartGrammarDefinition();
+final Map<String, Parser<Object?>> _parsers = {};
 
-Parser<Object?> getParser(String prod) => switch (prod) {
-  'statement' => grammar.buildFrom(grammar.statement()),
-  'expression' => grammar.buildFrom(grammar.expression()),
-  'dartPattern' => grammar.buildFrom(grammar.dartPattern()),
-  'type' => grammar.buildFrom(grammar.type()),
-  _ => grammar.build(),
-};
+Parser<Object?> getParser(String prod) => _parsers.putIfAbsent(
+  prod,
+  () => switch (prod) {
+    'statement' => grammar.buildFrom(grammar.statement()).end(),
+    'expression' => grammar.buildFrom(grammar.expression()).end(),
+    'dartPattern' => grammar.buildFrom(grammar.dartPattern()).end(),
+    'type' => grammar.buildFrom(grammar.type()).end(),
+    _ => grammar.build(),
+  },
+);
 
 const presets = {
   'class': '''abstract class Shape<T extends num> {
@@ -63,14 +67,13 @@ extension type Pixel(int value) implements int {}''',
   @override
   int compareTo(Status other) => code.compareTo(other.code);
 }''',
-  'records':
-      '''(String, {int count, bool active}) processData(List<num> values) {
+  'records': '''(String, {int count, num total, bool active}) processData(List<num> values) {
   final (sum, avg) = switch (values) {
     [] => (0, 0.0),
     [var single] => (single, single.toDouble()),
-    _ => (values.reduce((a, b) => a + b), 0.0),
+    _ => (values.reduce((a, b) => a + b), values.reduce((a, b) => a + b) / values.length),
   };
-  return ('Processed \$sum', count: values.length, active: true);
+  return ('Processed \$sum (avg \$avg)', count: values.length, total: sum, active: true);
 }''',
 };
 
@@ -301,7 +304,7 @@ List<(String, Object?)> _nodeProperties(DartNode node) => switch (node) {
   final EnumDeclarationNode n => [
     ('name', n.name),
     if (n.typeParameters.isNotEmpty) ('typeParameters', n.typeParameters),
-    if (n.mixins.isNotEmpty) ('mixins', n.mixins),
+    if (n.mixins.isNotEmpty) ('with', n.mixins),
     if (n.interfaces.isNotEmpty) ('implements', n.interfaces),
     ('constants', n.constants),
     if (n.members.isNotEmpty) ('members', n.members),
@@ -318,6 +321,7 @@ List<(String, Object?)> _nodeProperties(DartNode node) => switch (node) {
     if (n.isSetter) ('setter', true),
     if (n.isOperator) ('operator', true),
     if (n.isStatic) ('static', true),
+    if (n.isAbstract) ('abstract', true),
     if (n.isExternal) ('external', true),
     if (n.typeParameters.isNotEmpty) ('typeParameters', n.typeParameters),
     ('parameters', n.parameters),
@@ -328,6 +332,7 @@ List<(String, Object?)> _nodeProperties(DartNode node) => switch (node) {
     if (n.constructorName != null) ('constructorName', n.constructorName),
     if (n.isConst) ('const', true),
     if (n.isFactory) ('factory', true),
+    if (n.isExternal) ('external', true),
     if (n.parameters.isNotEmpty) ('parameters', n.parameters),
     if (n.initializers.isNotEmpty) ('initializers', n.initializers),
     if (n.redirectedConstructor != null)
@@ -354,6 +359,7 @@ List<(String, Object?)> _nodeProperties(DartNode node) => switch (node) {
     if (n.isFinal) ('final', true),
     if (n.isConst) ('const', true),
     if (n.isLate) ('late', true),
+    if (n.isCovariant) ('covariant', true),
     ('variables', n.variables),
   ],
   final VariableDeclaratorNode n => [
@@ -654,8 +660,16 @@ List<(String, Object?)> _nodeProperties(DartNode node) => switch (node) {
     ('parameters', n.parameters),
     ('body', n.body),
   ],
-  final BlockFunctionBodyNode n => [('block', n.block)],
-  final ExpressionFunctionBodyNode n => [('expression', n.expression)],
+  final BlockFunctionBodyNode n => [
+    if (n.isAsync) ('async', true),
+    if (n.isGenerator) ('generator', true),
+    ('block', n.block),
+  ],
+  final ExpressionFunctionBodyNode n => [
+    if (n.isAsync) ('async', true),
+    if (n.isGenerator) ('generator', true),
+    ('expression', n.expression),
+  ],
   final EmptyFunctionBodyNode _ => const [],
   final AnnotationNode n => [
     ('name', n.name),
@@ -666,7 +680,7 @@ List<(String, Object?)> _nodeProperties(DartNode node) => switch (node) {
 void parseCode() {
   final source = input.value;
   final prod = production.value;
-  final parser = getParser(prod).end();
+  final parser = getParser(prod);
 
   final watch = Stopwatch()..start();
   final result = parser.parse(source);

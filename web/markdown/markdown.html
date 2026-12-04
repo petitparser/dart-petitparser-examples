@@ -48,7 +48,6 @@
     .editor-highlight span {
       font-family: inherit !important;
       font-size: inherit !important;
-      font-weight: inherit !important;
       line-height: inherit !important;
       letter-spacing: inherit !important;
     }
@@ -71,11 +70,11 @@
     .hl-bold { color: var(--color-primary); font-weight: 700 !important; }
     .hl-italic { color: #953800; font-style: italic; }
     .hl-strike { color: #8c959f; text-decoration: line-through; }
-    .hl-code { color: #cf222e; background-color: rgba(175, 184, 193, 0.2); padding: 0.1em 0.3em; border-radius: 3px; }
+    .hl-code { color: #cf222e; background-color: rgba(175, 184, 193, 0.2); border-radius: 3px; }
     .hl-link { color: var(--color-accent); text-decoration: underline; }
     .hl-url { color: var(--color-primary); text-decoration: underline; }
     .hl-punct { color: #8c959f; }
-    .hl-blockquote { color: #116329; border-left: 3px solid #2da44e; padding-left: 0.4rem; }
+    .hl-blockquote { color: #116329; background-color: rgba(45, 164, 78, 0.12); }
     .hl-list { color: #cf222e; font-weight: 700 !important; }
     .hl-task { color: var(--color-accent); font-weight: 700 !important; }
     .hl-table { color: var(--color-primary); font-weight: 700 !important; }
@@ -118,9 +117,9 @@
 
     <div class="card tabs">
       <div class="tab-buttons">
-        <button class="active">Rendered HTML</button>
-        <button>HTML Source</button>
-        <button>Abstract Syntax Tree</button>
+        <button type="button" class="active">Rendered HTML</button>
+        <button type="button">HTML Source</button>
+        <button type="button">Abstract Syntax Tree</button>
       </div>
 
       <div id="panel-preview" class="tab-body active markdown-body"></div>
@@ -137,9 +136,9 @@ This parser implements core **CommonMark 0.31.2** specifications and popular **G
 ### Key Parser Features
 
 - **Block & Inline Structure**: Parses document blocks (headings, blockquotes, lists, tables, code blocks) and nested inlines (emphasis, autolinks, code spans, strikethrough).
-- **GFM Extensions**: Includes support for pipe tables with alignment indicators and interactive task list checkboxes (`[x]`).
-- **AST & HTML Output**: Generates an immutable, strongly-typed AST tree that can be traversed, formatted, or rendered to HTML.
-- **Live Syntax Highlighting**: Token streams produced by the parser drive live highlighting directly in the web editor.
+- **GFM Extensions**: Includes support for pipe tables with alignment indicators and task list checkboxes (`[x]`, `[ ]`).
+- **AST & HTML Output**: Generates an immutable, strongly-typed `MarkdownNode` AST tree with `start`/`stop` source offsets that can be traversed or rendered to HTML.
+- **Live Syntax Highlighting**: `MarkdownHighlighter` traverses the parsed AST using node offsets to drive live highlighting directly in the web editor.
       </script>
     </div>
     

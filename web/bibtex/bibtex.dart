@@ -39,12 +39,22 @@ int currentPage = 1;
 const int pageSize = 25;
 
 final _yearPattern = RegExp(r'^\d{4}$');
+final _safeClassPattern = RegExp(r'[^a-z0-9_-]');
 
-String escapeHtml(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+int _compareCaseInsensitiveEmptyLast(String? a, String? b) {
+  final left = (a ?? '').trim();
+  final right = (b ?? '').trim();
+  if (left.isEmpty && right.isEmpty) return 0;
+  if (left.isEmpty) return 1;
+  if (right.isEmpty) return -1;
+  return left.toLowerCase().compareTo(right.toLowerCase());
+}
+
+void _showUrlError(String message) {
+  loadingIndicator.style.display = 'none';
+  errorBox.style.display = 'block';
+  errorBox.textContent = message;
+}
 
 int _currentRequestId = 0;
 AbortController? _activeController;
@@ -104,9 +114,13 @@ Stream<String> _streamResponse(
 
 Future<void> loadFromUrl(String rawUrl) async {
   final url = rawUrl.trim();
-  if (url.isEmpty) return;
+  if (url.isEmpty) {
+    _showUrlError('Please enter a BibTeX database URL.');
+    return;
+  }
 
   _updateActiveExample(url);
+  currentPage = 1;
 
   // Cancel any existing in-flight request
   _activeController?.abort();
@@ -142,6 +156,7 @@ Future<void> loadFromUrl(String rawUrl) async {
     filteredEntries = [];
     var loadedBytes = 0;
     var count = 0;
+    var errorCount = 0;
     var firstPageShown = false;
 
     void updateStatus() {
@@ -170,7 +185,10 @@ Future<void> loadFromUrl(String rawUrl) async {
       },
     );
 
-    await for (final node in chunks.parseWith(nodeParser, onError: (_) {})) {
+    await for (final node in chunks.parseWith(
+      nodeParser,
+      onError: (_) => errorCount++,
+    )) {
       if (requestId != _currentRequestId) return;
       if (node is! BibTeXEntry) continue;
       entries.add(node);
@@ -179,7 +197,7 @@ Future<void> loadFromUrl(String rawUrl) async {
         firstPageShown = true;
         allEntries = entries;
         populateFilters();
-        applyFilters();
+        applyFilters(resetPage: false);
         controls.style.display = 'block';
       }
       if (count % 200 == 0) {
@@ -192,19 +210,20 @@ Future<void> loadFromUrl(String rawUrl) async {
     progressBar.style.width = '100%';
     loadingIndicator.style.display = 'none';
     final loadedMb = (loadedBytes / (1024 * 1024)).toStringAsFixed(1);
+    final errorSummary = errorCount > 0
+        ? ' (<span>$errorCount</span> parse errors skipped)'
+        : '';
     stats.style.display = 'block';
     stats.innerHTML =
-        'Streamed <span>$loadedMb MB</span> and parsed <span>${allEntries.length}</span> entries in <span>${watch.elapsedMilliseconds} ms</span>.'
+        'Streamed <span>$loadedMb MB</span> and parsed <span>${allEntries.length}</span> entries in <span>${watch.elapsedMilliseconds} ms</span>$errorSummary.'
             .toJS;
 
     populateFilters();
-    applyFilters();
+    applyFilters(resetPage: false);
     controls.style.display = 'block';
   } catch (e) {
     if (requestId != _currentRequestId) return;
-    loadingIndicator.style.display = 'none';
-    errorBox.style.display = 'block';
-    errorBox.textContent = 'Failed to load or parse: $e';
+    _showUrlError('Failed to load or parse: $e');
   } finally {
     if (_activeController == controller) {
       _activeController = null;
@@ -213,6 +232,8 @@ Future<void> loadFromUrl(String rawUrl) async {
 }
 
 void populateFilters() {
+  final prevType = typeFilter.value;
+  final prevYear = yearFilter.value;
   final types = <String>{};
   final years = <String>{};
 
@@ -233,6 +254,7 @@ void populateFilters() {
     opt.textContent = '${t[0].toUpperCase()}${t.substring(1)}';
     typeFilter.appendChild(opt);
   }
+  typeFilter.value = sortedTypes.contains(prevType) ? prevType : '';
 
   // Populate years
   yearFilter.innerHTML = '<option value="">All Years</option>'.toJS;
@@ -243,6 +265,7 @@ void populateFilters() {
     opt.textContent = y;
     yearFilter.appendChild(opt);
   }
+  yearFilter.value = sortedYears.contains(prevYear) ? prevYear : '';
 }
 
 extension on JSString {
@@ -267,7 +290,7 @@ String _foldDiacritics(String text) => text.toJS
     .replaceAll(_combiningMarks, '')
     .replaceAllMapped(_specialFoldPattern, (m) => _specialFolds[m[0]] ?? m[0]!);
 
-void applyFilters() {
+void applyFilters({bool resetPage = true}) {
   final rawQuery = searchInput.value.trim();
   final normalizedQuery = normalizeFieldValue(rawQuery).toLowerCase();
   final foldedQuery = normalizedQuery.isNotEmpty
@@ -292,9 +315,11 @@ void applyFilters() {
       final booktitle = entry['booktitle'] ?? '';
       final journal = entry['journal'] ?? '';
       final annote = entry['annote'] ?? '';
+      final abstractText = entry['abstract'] ?? '';
 
-      final targetText = '$key $title $author $booktitle $journal $annote'
-          .toLowerCase();
+      final targetText =
+          '$key $title $author $booktitle $journal $annote $abstractText'
+              .toLowerCase();
 
       final matches =
           targetText.contains(normalizedQuery) ||
@@ -308,18 +333,20 @@ void applyFilters() {
   filteredEntries.sort((a, b) {
     switch (order) {
       case 'year-asc':
-        return (a['year'] ?? '').compareTo(b['year'] ?? '');
+        return _compareCaseInsensitiveEmptyLast(a['year'], b['year']);
       case 'author-asc':
-        return (a['author'] ?? '').compareTo(b['author'] ?? '');
+        return _compareCaseInsensitiveEmptyLast(a['author'], b['author']);
       case 'title-asc':
-        return (a['title'] ?? '').compareTo(b['title'] ?? '');
+        return _compareCaseInsensitiveEmptyLast(a['title'], b['title']);
       case 'year-desc':
       default:
         return (b['year'] ?? '').compareTo(a['year'] ?? '');
     }
   });
 
-  currentPage = 1;
+  if (resetPage) {
+    currentPage = 1;
+  }
   renderPage();
 }
 
@@ -383,15 +410,26 @@ void renderPage() {
 
     final header = document.createElement('div');
     header.className = 'entry-header';
-    header.innerHTML =
-        '''
-      <div>
-        <span class="entry-badge $typeLower">${escapeHtml(entry.type)}</span>
-        <span class="entry-citekey">${escapeHtml(entry.key)}</span>
-      </div>
-      <div>${year.isNotEmpty ? '<strong style="color: #7f8c8d;">$year</strong>' : ''}</div>
-    '''
-            .toJS;
+    final meta = document.createElement('div');
+    final badge = document.createElement('span');
+    final safeType = typeLower.replaceAll(_safeClassPattern, '');
+    badge.className = 'entry-badge $safeType';
+    badge.textContent = entry.type;
+    final citekey = document.createElement('span');
+    citekey.className = 'entry-citekey';
+    citekey.textContent = entry.key;
+    meta.appendChild(badge);
+    meta.appendChild(citekey);
+    header.appendChild(meta);
+
+    final yearBox = document.createElement('div');
+    if (year.isNotEmpty) {
+      final yearStrong = document.createElement('strong') as HTMLElement;
+      yearStrong.style.color = '#7f8c8d';
+      yearStrong.textContent = year;
+      yearBox.appendChild(yearStrong);
+    }
+    header.appendChild(yearBox);
     card.appendChild(header);
 
     if (title.isNotEmpty) {
@@ -429,11 +467,16 @@ void renderPage() {
     actions.appendChild(toggleBtn);
     actions.appendChild(copyBtn);
 
-    if (effectiveUrl.isNotEmpty) {
+    final parsedUrl = effectiveUrl.isNotEmpty
+        ? Uri.tryParse(effectiveUrl)
+        : null;
+    if (parsedUrl != null &&
+        (parsedUrl.scheme == 'http' || parsedUrl.scheme == 'https')) {
       final link = document.createElement('a') as HTMLAnchorElement;
       link.className = 'url-link';
-      link.href = effectiveUrl;
+      link.href = parsedUrl.toString();
       link.target = '_blank';
+      link.rel = 'noopener noreferrer';
       link.textContent = url.isNotEmpty ? 'PDF / Link ↗' : 'DOI ↗';
       actions.appendChild(link);
     }
@@ -454,9 +497,13 @@ void renderPage() {
       }
     });
 
-    copyBtn.onClick.listen((_) {
-      window.navigator.clipboard.writeText(entry.toString());
-      copyBtn.textContent = 'Copied!';
+    copyBtn.onClick.listen((_) async {
+      try {
+        await window.navigator.clipboard.writeText(entry.toString()).toDart;
+        copyBtn.textContent = 'Copied!';
+      } catch (_) {
+        copyBtn.textContent = 'Copy failed';
+      }
       window.setTimeout(
         (() {
           copyBtn.textContent = 'Copy';
@@ -472,16 +519,12 @@ void renderPage() {
 void main() {
   initShared();
 
-  loadBtn.onClick.listen((_) {
-    final url = bibSource.value.trim();
-    if (url.isNotEmpty) loadFromUrl(url);
-  });
+  loadBtn.onClick.listen((_) => loadFromUrl(bibSource.value));
 
   bibSource.onKeyDown.listen((KeyboardEvent event) {
     if (event.key == 'Enter') {
       event.preventDefault();
-      final url = bibSource.value.trim();
-      if (url.isNotEmpty) loadFromUrl(url);
+      loadFromUrl(bibSource.value);
     }
   });
 

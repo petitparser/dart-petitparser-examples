@@ -80,83 +80,84 @@ String _renderAst(Node node) {
 /// Recursively renders the given AST [node] into the [buffer].
 void _renderAstNode(Node node, StringBuffer buffer) {
   buffer.write('<div class="ast-item">');
-  if (node is EmptyNode) {
-    buffer.write('<span class="ast-badge badge-empty">Empty</span>');
-  } else if (node is LiteralNode) {
-    final literalChar = String.fromCharCode(node.codePoint);
-    buffer.write(
-      '<span class="ast-badge badge-literal">Literal: <strong>${_escapeHtml(literalChar)}</strong></span>',
-    );
-  } else if (node is RangeNode) {
-    final startChar = String.fromCharCode(node.startCodePoint);
-    final endChar = String.fromCharCode(node.endCodePoint);
-    buffer.write(
-      '<span class="ast-badge badge-range">Range: <strong>${_escapeHtml(startChar)} - ${_escapeHtml(endChar)}</strong></span>',
-    );
-  } else if (node is DotNode) {
-    buffer.write('<span class="ast-badge badge-dot">Dot (.)</span>');
-  } else if (node is StartAnchorNode) {
-    buffer.write(
-      '<span class="ast-badge badge-anchor">Start Anchor (^)</span>',
-    );
-  } else if (node is EndAnchorNode) {
-    buffer.write('<span class="ast-badge badge-anchor">End Anchor (\$)</span>');
-  } else if (node is QuantificationNode) {
-    final rangeStr = node.max == null
-        ? '${node.min}+'
-        : '${node.min} - ${node.max}';
-    buffer.write(
-      '<span class="ast-badge badge-quantifier">Quantifier: <strong>$rangeStr</strong></span>',
-    );
-    buffer.write('<div class="ast-children">');
-    buffer.write('<div class="ast-node">');
-    _renderAstNode(node.child, buffer);
-    buffer.write('</div></div>');
-  } else if (node is AlternationNode) {
-    buffer.write(
-      '<span class="ast-badge badge-alternation">Alternation (|)</span>',
-    );
-    buffer.write('<div class="ast-children">');
-    buffer.write('<div class="ast-node">');
-    _renderAstNode(node.left, buffer);
-    buffer.write('</div>');
-    buffer.write('<div class="ast-node">');
-    _renderAstNode(node.right, buffer);
-    buffer.write('</div></div>');
-  } else if (node is ConcatenationNode) {
-    buffer.write(
-      '<span class="ast-badge badge-concatenation">Concatenation</span>',
-    );
-    buffer.write('<div class="ast-children">');
-    buffer.write('<div class="ast-node">');
-    _renderAstNode(node.left, buffer);
-    buffer.write('</div>');
-    buffer.write('<div class="ast-node">');
-    _renderAstNode(node.right, buffer);
-    buffer.write('</div></div>');
-  } else if (node is ComplementNode) {
-    buffer.write(
-      '<span class="ast-badge badge-complement">Complement (!)</span>',
-    );
-    buffer.write('<div class="ast-children">');
-    buffer.write('<div class="ast-node">');
-    _renderAstNode(node.child, buffer);
-    buffer.write('</div></div>');
-  } else if (node is IntersectionNode) {
-    buffer.write(
-      '<span class="ast-badge badge-intersection">Intersection (&amp;)</span>',
-    );
-    buffer.write('<div class="ast-children">');
-    buffer.write('<div class="ast-node">');
-    _renderAstNode(node.left, buffer);
-    buffer.write('</div>');
-    buffer.write('<div class="ast-node">');
-    _renderAstNode(node.right, buffer);
-    buffer.write('</div></div>');
-  } else {
-    buffer.write(
-      '<span class="ast-badge badge-empty">Unknown Node: ${node.runtimeType}</span>',
-    );
+  switch (node) {
+    case EmptyNode():
+      buffer.write('<span class="ast-badge badge-empty">Empty</span>');
+    case LiteralNode(:final codePoint):
+      final literalStr = _formatChar(codePoint);
+      buffer.write(
+        '<span class="ast-badge badge-literal">Literal: <strong>${_escapeHtml(literalStr)}</strong></span>',
+      );
+    case RangeNode(:final startCodePoint, :final endCodePoint):
+      final startStr = _formatChar(startCodePoint);
+      final endStr = _formatChar(endCodePoint);
+      buffer.write(
+        '<span class="ast-badge badge-range">Range: <strong>${_escapeHtml(startStr)} &ndash; ${_escapeHtml(endStr)}</strong></span>',
+      );
+    case DotNode():
+      buffer.write('<span class="ast-badge badge-dot">Dot (.)</span>');
+    case StartAnchorNode():
+      buffer.write(
+        '<span class="ast-badge badge-anchor">Start Anchor (^)</span>',
+      );
+    case EndAnchorNode():
+      buffer.write(
+        '<span class="ast-badge badge-anchor">End Anchor (\$)</span>',
+      );
+    case QuantificationNode(:final min, :final max, :final child):
+      final rangeStr = switch (max) {
+        null => '{$min,}',
+        final maxVal when min == maxVal => '{$min}',
+        final maxVal => '{$min,$maxVal}',
+      };
+      buffer.write(
+        '<span class="ast-badge badge-quantifier">Quantifier: <strong>$rangeStr</strong></span>',
+      );
+      buffer.write('<div class="ast-children">');
+      buffer.write('<div class="ast-node">');
+      _renderAstNode(child, buffer);
+      buffer.write('</div></div>');
+    case AlternationNode(:final left, :final right):
+      buffer.write(
+        '<span class="ast-badge badge-alternation">Alternation (|)</span>',
+      );
+      buffer.write('<div class="ast-children">');
+      buffer.write('<div class="ast-node">');
+      _renderAstNode(left, buffer);
+      buffer.write('</div>');
+      buffer.write('<div class="ast-node">');
+      _renderAstNode(right, buffer);
+      buffer.write('</div></div>');
+    case ConcatenationNode(:final left, :final right):
+      buffer.write(
+        '<span class="ast-badge badge-concatenation">Concatenation</span>',
+      );
+      buffer.write('<div class="ast-children">');
+      buffer.write('<div class="ast-node">');
+      _renderAstNode(left, buffer);
+      buffer.write('</div>');
+      buffer.write('<div class="ast-node">');
+      _renderAstNode(right, buffer);
+      buffer.write('</div></div>');
+    case ComplementNode(:final child):
+      buffer.write(
+        '<span class="ast-badge badge-complement">Complement (!)</span>',
+      );
+      buffer.write('<div class="ast-children">');
+      buffer.write('<div class="ast-node">');
+      _renderAstNode(child, buffer);
+      buffer.write('</div></div>');
+    case IntersectionNode(:final left, :final right):
+      buffer.write(
+        '<span class="ast-badge badge-intersection">Intersection (&amp;)</span>',
+      );
+      buffer.write('<div class="ast-children">');
+      buffer.write('<div class="ast-node">');
+      _renderAstNode(left, buffer);
+      buffer.write('</div>');
+      buffer.write('<div class="ast-node">');
+      _renderAstNode(right, buffer);
+      buffer.write('</div></div>');
   }
   buffer.write('</div>');
 }
@@ -188,6 +189,32 @@ void _highlightNfaState(int stateIdx) {
   }
 }
 
+/// Groups contiguous character transitions sharing the same target state.
+List<({int start, int end, NfaState target})> _groupTransitions(
+  Map<int, NfaState> transitions,
+) {
+  if (transitions.isEmpty) return const [];
+  final entries = transitions.entries.toList();
+  entries.sort((a, b) => a.key.compareTo(b.key));
+  final groups = <({int start, int end, NfaState target})>[];
+  var rangeStart = entries.first.key;
+  var rangeEnd = rangeStart;
+  var rangeTarget = entries.first.value;
+  for (var i = 1; i < entries.length; i++) {
+    final entry = entries[i];
+    if (entry.key == rangeEnd + 1 && entry.value == rangeTarget) {
+      rangeEnd = entry.key;
+    } else {
+      groups.add((start: rangeStart, end: rangeEnd, target: rangeTarget));
+      rangeStart = entry.key;
+      rangeEnd = entry.key;
+      rangeTarget = entry.value;
+    }
+  }
+  groups.add((start: rangeStart, end: rangeEnd, target: rangeTarget));
+  return groups;
+}
+
 /// Updates the regular expression visualizations and match results.
 void update() {
   final regexText = regexpInput.value;
@@ -200,14 +227,7 @@ void update() {
   matchList.textContent = '';
   astContainer.textContent = '';
   nfaTableBody.textContent = '';
-  matchCount.textContent = '0';
-
-  if (regexText.isEmpty) {
-    highlightContainer.textContent = testStr;
-    matchDetailsContainer.style.display = 'none';
-    noMatchesWarning.style.display = 'none';
-    return;
-  }
+  matchCount.textContent = '0 matches found';
 
   try {
     // 1. Parse into AST
@@ -263,13 +283,15 @@ void update() {
           '<span class="transition-item" data-target="$targetIdx">&epsilon; &rarr; <strong>S$targetIdx</strong></span> ',
         );
       }
-      state.transitions.forEach((char, next) {
-        final targetIdx = stateIndices[next];
-        final charStr = _formatChar(char);
+      for (final group in _groupTransitions(state.transitions)) {
+        final targetIdx = stateIndices[group.target];
+        final label = group.start == group.end
+            ? _formatChar(group.start)
+            : '${_formatChar(group.start)}\u2013${_formatChar(group.end)}';
         transitionsBuf.write(
-          '<span class="transition-item" data-target="$targetIdx">${_escapeHtml(charStr)} &rarr; <strong>S$targetIdx</strong></span> ',
+          '<span class="transition-item" data-target="$targetIdx">${_escapeHtml(label)} &rarr; <strong>S$targetIdx</strong></span> ',
         );
-      });
+      }
       for (final next in state.dots) {
         final targetIdx = stateIndices[next];
         transitionsBuf.write(
@@ -302,25 +324,10 @@ void update() {
     }
     nfaTableBody.innerHTML = nfaRows.toString().toJS;
 
-    // Attach click listeners to NFA transition items
-    final transitionItems = nfaTableBody.querySelectorAll('.transition-item');
-    for (var i = 0; i < transitionItems.length; i++) {
-      final item = transitionItems.item(i) as HTMLElement;
-      item.addEventListener(
-        'click',
-        (Event event) {
-          final targetVal = item.getAttribute('data-target');
-          if (targetVal != null) {
-            final targetIdx = int.parse(targetVal);
-            _highlightNfaState(targetIdx);
-          }
-        }.toJS,
-      );
-    }
-
     // 3. Find and Highlight Matches
     final matches = nfa.allMatches(testStr).toList();
-    matchCount.textContent = matches.length.toString();
+    final count = matches.length;
+    matchCount.textContent = '$count ${count == 1 ? 'match' : 'matches'} found';
 
     if (matches.isEmpty) {
       noMatchesWarning.style.display = 'block';
@@ -360,9 +367,11 @@ void update() {
       item.style.cursor = 'pointer';
       item.setAttribute('data-index', i.toString());
 
-      final displayVal = matchText.isEmpty ? 'ε (empty match)' : matchText;
+      final displayHtml = matchText.isEmpty
+          ? '<em>&epsilon;</em> (empty match)'
+          : '"${_escapeHtml(matchText)}"';
       item.innerHTML =
-          '<strong>Match #$i:</strong> "${_escapeHtml(displayVal)}" (Range: ${match.start} to ${match.end})'
+          '<strong>Match #$i:</strong> $displayHtml (Range: ${match.start} to ${match.end})'
               .toJS;
 
       item.addEventListener(
@@ -390,8 +399,11 @@ void update() {
       );
     }
 
-    window.location.hash =
-        '#${Uri.encodeComponent(regexText)}&${Uri.encodeComponent(testStr)}';
+    window.history.replaceState(
+      null,
+      '',
+      '#${Uri.encodeComponent(regexText)}&${Uri.encodeComponent(testStr)}',
+    );
   } on Object catch (exception) {
     matchResultsBox.style.display = 'none';
     errorBox.textContent = exception.toString();
@@ -403,16 +415,39 @@ void main() {
   initShared();
 
   // Parse initial state from hash if present
-  if (window.location.hash.startsWith('#')) {
+  if (window.location.hash.length > 1) {
     final hash = window.location.hash.substring(1);
     final parts = hash.split('&');
-    if (parts.length >= 2) {
-      regexpInput.value = Uri.decodeComponent(parts[0]);
-      testInput.value = Uri.decodeComponent(parts[1]);
-    } else if (parts.isNotEmpty) {
-      regexpInput.value = Uri.decodeComponent(parts[0]);
+    try {
+      if (parts.length >= 2) {
+        regexpInput.value = Uri.decodeComponent(parts[0]);
+        testInput.value = Uri.decodeComponent(parts[1]);
+      } else if (parts.isNotEmpty) {
+        regexpInput.value = Uri.decodeComponent(parts[0]);
+      }
+    } on ArgumentError {
+      // Ignore malformed percent-encoding in the URL hash.
     }
   }
+
+  nfaTableBody.addEventListener(
+    'click',
+    (Event event) {
+      final target = event.target;
+      if (target.isA<Element>()) {
+        final item = (target as Element).closest('.transition-item');
+        if (item != null) {
+          final targetVal = item.getAttribute('data-target');
+          if (targetVal != null) {
+            final targetIdx = int.tryParse(targetVal);
+            if (targetIdx != null) {
+              _highlightNfaState(targetIdx);
+            }
+          }
+        }
+      }
+    }.toJS,
+  );
 
   update();
 

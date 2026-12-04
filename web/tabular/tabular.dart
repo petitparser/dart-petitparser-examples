@@ -20,16 +20,17 @@ final presetQuotes =
 
 const presets = {
   'cities':
+      'City,Latitude,Longitude\n'
       'Los Angeles,34°03′N,118°15′W\n'
       'New York City,40°42′46″N,74°00′21″W\n'
       'Paris,48°51′24″N,2°21′03″E',
   'iris':
-      'Sepal length\tSepal width\tPetal length\tPetal width\tSpecies\n'
-      '5.1\t3.5\t1.4\t0.2\tI. setosa\n'
-      '4.9\t3.0\t1.4\t0.2\tI. setosa\n'
-      '4.7\t3.2\t1.3\t0.2\tI. setosa\n'
-      '4.6\t3.1\t1.5\t0.2\tI. setosa\n'
-      '5.0\t3.6\t1.4\t0.2\tI. setosa',
+      'Sepal length\tSepal width\tPetal length\tPetal width\tSpecies\tNotes\n'
+      '5.1\t3.5\t1.4\t0.2\tI. setosa\tStandard sample\n'
+      '4.9\t3.0\t1.4\t0.2\tI. setosa\tContains\\ttab escape\n'
+      '4.7\t3.2\t1.3\t0.2\tI. setosa\tMulti\\nline note\n'
+      '4.6\t3.1\t1.5\t0.2\tI. setosa\tSlash: \\\\\n'
+      '5.0\t3.6\t1.4\t0.2\tI. setosa\tClean measurement',
   'quotes':
       '"Item","Description","Price"\n'
       '"Widget A","Standard issue, model ""Pro"" with extras",19.99\n'
@@ -43,11 +44,13 @@ final parsers = {
 };
 
 void parseData() {
-  final parser = parsers[format.value] ?? parsers['CSV']!;
+  final parser = parsers[format.value] ?? parsers.values.first;
   final text = input.value;
-  final watch = Stopwatch()..start();
+  final watch = Stopwatch();
+  watch.start();
 
   final result = parser.parse(text);
+  watch.stop();
   final elapsed = watch.elapsedMicroseconds;
 
   if (result is Failure) {
@@ -64,16 +67,28 @@ void parseData() {
           .toJS;
 
   final table = document.createElement('table');
-  var isHeader = true;
-  for (final row in rows) {
-    final tableRow = document.createElement('tr');
-    for (final cell in row) {
-      final tableCell = document.createElement(isHeader ? 'th' : 'td');
-      tableCell.textContent = cell;
-      tableRow.appendChild(tableCell);
+  if (rows.isNotEmpty) {
+    final thead = document.createElement('thead');
+    final headerRow = document.createElement('tr');
+    for (final cell in rows.first) {
+      final th = document.createElement('th');
+      th.textContent = cell;
+      headerRow.appendChild(th);
     }
-    table.appendChild(tableRow);
-    isHeader = false;
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+
+    final tbody = document.createElement('tbody');
+    for (var i = 1; i < rows.length; i++) {
+      final tableRow = document.createElement('tr');
+      for (final cell in rows[i]) {
+        final td = document.createElement('td');
+        td.textContent = cell;
+        tableRow.appendChild(td);
+      }
+      tbody.appendChild(tableRow);
+    }
+    table.appendChild(tbody);
   }
   output.className = '';
   output.replaceChildren(table);

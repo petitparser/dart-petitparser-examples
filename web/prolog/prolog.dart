@@ -9,9 +9,11 @@ final queryElement = document.querySelector('#query') as HTMLInputElement;
 final askElement = document.querySelector('#ask') as HTMLButtonElement;
 final outputElement = document.querySelector('#output') as HTMLElement;
 
+const int _maxSolutions = 100;
+
 void update() {
   outputElement.className = '';
-  outputElement.innerText = '';
+  outputElement.textContent = '';
 
   final rulesResult = rulesParser.parse(rulesElement.value);
   if (rulesResult is Failure) {
@@ -39,9 +41,20 @@ void update() {
   final query = queryResult.value;
 
   final solutions = <String>[];
-  db.query(query).forEach((item) {
-    solutions.add(item.toString());
-  });
+  var truncated = false;
+  try {
+    for (final item in db.query(query)) {
+      if (solutions.length >= _maxSolutions) {
+        truncated = true;
+        break;
+      }
+      solutions.add(item.toString());
+    }
+  } on Object catch (exception) {
+    outputElement.className = 'error';
+    outputElement.textContent = 'Evaluation error: $exception';
+    return;
+  }
 
   if (solutions.isEmpty) {
     outputElement.textContent = 'No';
@@ -55,6 +68,13 @@ void update() {
       list.append(li);
     }
     outputElement.append(list);
+    if (truncated) {
+      final note = document.createElement('div') as HTMLElement;
+      note.style.marginTop = '0.8rem';
+      note.style.color = 'var(--color-text-muted)';
+      note.textContent = 'Showing first $_maxSolutions solutions (more exist).';
+      outputElement.append(note);
+    }
   }
 }
 
@@ -159,5 +179,11 @@ void main() {
   presetEinstein?.onClick.listen((_) => loadPreset('einstein'));
 
   askElement.onClick.listen((_) => update());
+  queryElement.onKeyDown.listen((KeyboardEvent event) {
+    if (event.key == 'Enter') {
+      event.preventDefault();
+      update();
+    }
+  });
   update();
 }

@@ -9,7 +9,7 @@
 <body>
   <header class="page-header">
     <h1 class="project-name">Smalltalk Grammar Visualizer</h1>
-    <h2 class="project-tagline">Smalltalk-80 grammar and typed AST visualizer ported from the original Smalltalk Helvetia implementation.</h2>
+    <h2 class="project-tagline">Smalltalk grammar and typed AST visualizer ported from the original Smalltalk Helvetia implementation.</h2>
     <div class="header-nav">
       <a class="btn" href="https://petitparser.github.io/">Website</a>
       <a class="btn" href="../index.html">Examples</a>
@@ -53,15 +53,15 @@
 
     <div class="card markdown-body">
       <script type="text/markdown">
-## About Smalltalk-80 Grammar
+## About Smalltalk Grammar
 
-Smalltalk-80 is an object-oriented, dynamically typed programming language with a minimal, message-oriented syntax.
+Smalltalk is an object-oriented, dynamically typed programming language with a minimal, message-oriented syntax (extended here with Squeak/Pharo pragmas, dynamic arrays, and byte arrays).
 
 ### Key Parser Features
 
 - **Historical Context**: PetitParser originated in the Smalltalk ecosystem as part of Lukas Renggli's PhD research on **Helvetia** at the University of Bern; this Smalltalk grammar was the first grammar implemented for PetitParser.
 - **Message-Passing Syntax**: Models Smalltalk message precedence across unary (`receiver msg`), binary (`a + b`), and keyword (`receiver msg: a with: b`) messages, as well as message cascades (`receiver m1; m2`).
-- **Typed AST Nodes**: Builds an AST representing methods, sequences, blocks (`[:arg | ...]`), assignments, return statements, and pragmas.
+- **Typed AST Nodes & Visitor**: Builds a sealed AST hierarchy (`MethodNode`, `SequenceNode`, `BlockNode`, `ArrayNode`, `CascadeNode`, assignments, returns, and pragmas) traversed via `Visitor`.
 - **Production Switching**: Supports parsing complete methods or isolated expressions and sequences.
       </script>
     </div>

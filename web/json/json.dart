@@ -12,18 +12,20 @@ void execute(
   String value,
   HTMLElement timingElement,
   HTMLElement outputElement,
-  dynamic Function(String value) parse, {
+  Object? Function(String value) parse, {
   bool benchmark = false,
 }) {
   Object? result;
+  Object? error;
   var count = 0, elapsed = 0;
   final watch = Stopwatch()..start();
   final targetDuration = benchmark ? 10_000 : 0;
   do {
     try {
       result = parse(value);
-    } on Exception catch (exception) {
-      result = exception;
+      error = null;
+    } on Object catch (caught) {
+      error = caught;
     }
     elapsed = watch.elapsedMicroseconds;
     count++;
@@ -31,14 +33,20 @@ void execute(
   final timing = (elapsed / count).round();
 
   timingElement.innerHTML = '$timing &micro;s'.toJS;
-  if (result is Exception) {
+  if (error != null) {
     outputElement.classList.add('error');
-    outputElement.innerText = result is FormatException
-        ? result.message
-        : result.toString();
+    outputElement.textContent = error is FormatException
+        ? error.message
+        : error.toString();
   } else {
-    outputElement.classList.remove('error');
-    outputElement.innerText = convert.json.encode(result);
+    try {
+      final encoded = convert.json.encode(result);
+      outputElement.classList.remove('error');
+      outputElement.textContent = encoded;
+    } on Object catch (caught) {
+      outputElement.classList.add('error');
+      outputElement.textContent = caught.toString();
+    }
   }
 }
 
@@ -47,8 +55,10 @@ final action = document.querySelector('#action') as HTMLButtonElement;
 
 final timingCustom = document.querySelector('#timing .custom') as HTMLElement;
 final timingNative = document.querySelector('#timing .native') as HTMLElement;
-final outputCustom = document.querySelector('#output .custom') as HTMLElement;
-final outputNative = document.querySelector('#output .native') as HTMLElement;
+final outputCustom =
+    document.querySelector('#output-row .custom') as HTMLElement;
+final outputNative =
+    document.querySelector('#output-row .native') as HTMLElement;
 
 void update({bool benchmark = false}) {
   execute(
@@ -99,11 +109,11 @@ const presets = {
     "score": 85.0
   }
 ]''',
-  'types': '''{
-  "string": "Hello \u00a9 World",
-  "integer": 42,
+  'types': r'''{
+  "string": "Hello \u00a9 \"World\"\nLine\t\\2",
+  "integer": -42,
   "float": 3.14159,
-  "scientific": 0.00001,
+  "scientific": 1.5e-5,
   "booleanTrue": true,
   "booleanFalse": false,
   "nullValue": null,

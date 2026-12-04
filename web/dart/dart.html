@@ -61,9 +61,9 @@ This visualizer parses Dart 3+ source code into strongly-typed Abstract Syntax T
 
 ### Key Parser Features
 
-- **Modern Dart 3 Syntax**: Supports structural pattern matching (object, list, map, record, relational, and logical patterns), destructuring assignments, switch expressions, and class modifiers (`sealed`, `base`, `interface`, `final`).
-- **Scannerless Parsing**: Parses comments, whitespace, string interpolations, and ambiguous tokens directly in a unified combinator definition.
-- **Typed AST Hierarchy**: Constructs typed AST node classes with source offsets and visitor traversal support.
+- **Modern Dart 3 Syntax**: Supports structural pattern matching (object, list, map, record, relational, and logical patterns), pattern variable declarations, switch expressions, enhanced enums, extension types, null-aware collection elements, shorthand `new`/`factory` constructors, and class modifiers (`sealed`, `base`, `interface`, `final`).
+- **Scannerless Parsing**: Parses comments, whitespace, digit separators, string interpolations, and contextual keywords directly in a unified combinator definition.
+- **Typed AST Hierarchy**: Constructs immutable, sealed `DartNode` AST hierarchies spanning directives, declarations, types, statements, patterns, and expressions.
 - **Modular Productions**: Allows parsing full compilation units as well as individual statements, expressions, patterns, or types.
       </script>
     </div>

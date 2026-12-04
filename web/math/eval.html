@@ -31,7 +31,7 @@
       <input type="text" id="input" value="1 + 2 * 3" spellcheck="false" autocomplete="off" />
 
       <div style="margin-top: 1rem;">
-        <label>Computed Result:</label>
+        <div style="font-size: 1.35rem; font-weight: 600; color: var(--color-primary); margin-bottom: 0.5rem;">Computed Result:</div>
         <div id="result" class="result hide-empty"></div>
         <div id="error" class="error hide-empty"></div>
       </div>
@@ -39,7 +39,7 @@
 
     <div class="card">
       <h2>Parse Tree</h2>
-      <div id="tree" style="font-family: var(--font-mono); font-size: 1.35rem; line-height: 1.7; background: var(--color-pre-bg); border: 1px solid var(--color-border); border-radius: 4px; padding: 1.5rem; max-height: 380px; overflow-y: auto;"></div>
+      <div id="tree" class="ast-tree"></div>
     </div>
 
     <div class="card markdown-body">
@@ -51,8 +51,8 @@ This interactive evaluator parses mathematical expressions into an abstract synt
 ### Key Parser Features
 
 - **ExpressionBuilder Combinator**: Uses PetitParser's `ExpressionBuilder` to define operator precedence and associativity rules concisely.
-- **Associativity & Precedence**: Differentiates standard left-associative operations (addition, subtraction, multiplication, division) and right-associative operations (exponentiation `^`).
-- **Function & Constant Support**: Parses multi-argument function calls (`sin(x)`, `atan2(y, x)`, `sqrt(x)`) and mathematical constants (`pi`, `e`).
+- **Associativity & Precedence**: Differentiates right-associative exponentiation (`^`), unary prefix operators (`+`, `-`, lower precedence than `^` so `-2 ^ 2 = -4`), multiplicative (`*`, `/`), and additive (`+`, `-`) operations.
+- **Function & Constant Support**: Parses single- and two-argument function calls (`sin(x)`, `atan2(y, x)`, `max(a, b)`, `sqrt(x)`) and mathematical constants (`pi`, `e`).
 - **Separation of Parsing & Evaluation**: Builds an immutable `Expression` AST hierarchy that evaluates against arbitrary variable dictionaries.
       </script>
     </div>

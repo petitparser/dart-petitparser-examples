@@ -9,7 +9,7 @@
 <body>
   <header class="page-header">
     <h1 class="project-name">Lisp Interpreter</h1>
-    <h2 class="project-tagline">A Scheme-like Lisp evaluator featuring lexical scoping, closures, macros, and native environments.</h2>
+    <h2 class="project-tagline">A Scheme-like Lisp evaluator featuring lexical scoping, closures, and native environments.</h2>
     <div class="header-nav">
       <a class="btn" href="https://petitparser.github.io/">Website</a>
       <a class="btn" href="../index.html">Examples</a>
@@ -33,8 +33,9 @@
     1
     (+ (fib (- n 1)) (fib (- n 2)))))
 (fib 10)</textarea>
-      <div>
-        <button id="evaluate" class="button">Evaluate Program</button>
+      <div class="button-group" style="margin-bottom: 0;">
+        <button type="button" id="evaluate" class="button" style="margin-bottom: 0;">Evaluate Program</button>
+        <button type="button" id="reset" class="button button-outline" style="margin-bottom: 0;">Reset Environment</button>
       </div>
     </div>
 
@@ -42,7 +43,7 @@
       <div class="column column-50">
         <div class="card" style="height: calc(100% - 2rem); display: flex; flex-direction: column;">
           <h2>Evaluation Result</h2>
-          <pre id="output" style="min-height: 10rem; flex: 1; margin-bottom: 0; font-size: 1.4rem; color: var(--color-primary); font-weight: 600;"></pre>
+          <pre id="output" style="min-height: 10rem; flex: 1; margin-bottom: 0; font-size: 1.4rem; font-weight: 600;"></pre>
         </div>
       </div>
       <div class="column column-50">

@@ -16,6 +16,8 @@ final saxOutput = document.querySelector('#sax-output') as HTMLElement;
 final domOutput = document.querySelector('#dom-output') as HTMLElement;
 final xpathOutput = document.querySelector('#xpath-output') as HTMLElement;
 
+var _updateToken = 0;
+
 Element appendString(Element element, String object) {
   object
       .split('\n')
@@ -42,85 +44,139 @@ void appendSax(String type, [String? first, String? second]) {
 }
 
 void update() {
+  final token = ++_updateToken;
+
   // Clear the output
-  domOutput.innerText = '';
-  saxOutput.innerText = '';
+  domOutput.textContent = '';
+  saxOutput.textContent = '';
+  xpathOutput.textContent = '';
+  xpathError.textContent = '';
+  xpathError.style.display = 'none';
+
+  void reportXmlError(Object error) {
+    if (token != _updateToken) return;
+    final message = error.toString();
+    if (domOutput.querySelector('.error') == null) {
+      domOutput.textContent = '';
+      appendLine(domOutput, message, classes: ['error']);
+    }
+    if (saxOutput.querySelector('.error') == null) {
+      appendLine(saxOutput, message, classes: ['error']);
+    }
+    xpathOutput.textContent = '';
+  }
 
   // Process the XML event stream
   final eventStream = Stream.value(xmlInput.value)
-      .toXmlEvents(withLocation: true)
+      .toXmlEvents(withNamespace: true)
       .tapEachEvent(
-        onCDATA: (event) => appendSax('CDATA', event.value),
-        onComment: (event) => appendSax('Comment', event.value),
-        onDeclaration: (event) => appendSax(
-          'Declaration',
-          event.attributes
-              .map((attr) => '${attr.name}=${attr.value}')
-              .join('\n'),
-        ),
-        onDoctype: (event) =>
-            appendSax('Doctype', event.name, event.externalId?.toString()),
-        onEndElement: (event) => appendSax('End Element', event.name),
-        onProcessing: (event) =>
-            appendSax('Processing', event.target, event.value),
-        onStartElement: (event) => appendSax(
-          'Element${event.isSelfClosing ? ' (self-closing)' : ''}',
-          event.name,
-          event.attributes
-              .map((attr) => '${attr.name}=${attr.value}')
-              .join('\n'),
-        ),
-        onText: (event) => appendSax('Text', event.value),
+        onCDATA: (event) {
+          if (token == _updateToken) appendSax('CDATA', event.value);
+        },
+        onComment: (event) {
+          if (token == _updateToken) appendSax('Comment', event.value);
+        },
+        onDeclaration: (event) {
+          if (token == _updateToken) {
+            appendSax(
+              'Declaration',
+              event.attributes
+                  .map((attr) => '${attr.name}=${attr.value}')
+                  .join('\n'),
+            );
+          }
+        },
+        onDoctype: (event) {
+          if (token == _updateToken) {
+            appendSax('Doctype', event.name, event.externalId?.toString());
+          }
+        },
+        onEndElement: (event) {
+          if (token == _updateToken) appendSax('End Element', event.name);
+        },
+        onProcessing: (event) {
+          if (token == _updateToken) {
+            appendSax('Processing', event.target, event.value);
+          }
+        },
+        onStartElement: (event) {
+          if (token == _updateToken) {
+            appendSax(
+              'Element${event.isSelfClosing ? ' (self-closing)' : ''}',
+              event.name,
+              event.attributes
+                  .map((attr) => '${attr.name}=${attr.value}')
+                  .join('\n'),
+            );
+          }
+        },
+        onText: (event) {
+          if (token == _updateToken && event.value.trim().isNotEmpty) {
+            appendSax('Text', event.value);
+          }
+        },
       )
-      .handleError(
-        (error) => appendLine(saxOutput, error.toString(), classes: ['error']),
-      );
+      .handleError((Object error) => reportXmlError(error));
 
   // Process the DOM stream
-  eventStream.toXmlNodes().flatten().toList().then(
-    (elements) => updateDom(XmlDocument(elements)..normalize()),
-    onError: (error) =>
-        appendLine(saxOutput, error.toString(), classes: ['error']),
-  );
+  eventStream.toXmlNodes().flatten().toList().then((elements) {
+    if (token != _updateToken) return;
+    final doc = XmlDocument(elements);
+    doc.normalize();
+    updateDom(doc);
+  }, onError: (Object error) => reportXmlError(error));
 }
 
-void updateDom(XmlDocument document) {
+void updateDom(XmlDocument xmlDocument) {
   // If desired, pretty print the document.
-  if (domPretty.checked == true) {
-    document = XmlDocument.parse(document.toXmlString(pretty: true));
+  if (domPretty.checked) {
+    try {
+      xmlDocument = XmlDocument.parse(xmlDocument.toXmlString(pretty: true));
+    } on XmlException {
+      // Keep the unformatted document when multi-root or empty fragments cannot re-parse.
+    }
   }
   // Find the XPath matches.
-  late final List<Object> results;
+  late final List<XPathItem> results;
   try {
-    results = document.xpathEvaluate(xpathInput.value).toList();
-    xpathError.innerText = '';
+    results = xmlDocument.xpathEvaluate(xpathInput.value).toList();
+    xpathError.textContent = '';
     xpathError.style.display = 'none';
-  } catch (error) {
+  } on Object catch (error) {
     results = const [];
-    xpathError.innerText = error.toString();
+    xpathError.textContent = error.toString();
     xpathError.style.display = 'inline-block';
   }
   // Collect matched XmlNodes from XPath evaluation results.
   final matches = <XmlNode>{
-    for (final result in results) ...[
+    for (final result in results)
       if (result is XPathNode) result.node,
-      if (result is XmlNode) result,
-    ],
   };
   // Render the highlighted document.
-  HighlightWriter(HtmlBuffer(domOutput), matches).visit(document);
+  HighlightWriter(HtmlBuffer(domOutput), matches).visit(xmlDocument);
   // Render the XPath results.
   updateXPath(results);
 }
 
-void updateXPath(List<Object> results) {
+void updateXPath(List<XPathItem> results) {
+  if (results.isEmpty) {
+    xpathOutput.innerHTML = '<p class="stats">No matches.</p>'.toJS;
+    return;
+  }
+  final summary = document.createElement('p');
+  summary.className = 'stats';
+  final count = results.length;
+  summary.innerHTML =
+      '<span>$count</span> ${count == 1 ? 'match' : 'matches'}'.toJS;
+
   final list = document.createElement('ol');
   for (final result in results) {
     final element = document.createElement('li');
     element.appendChild(document.createTextNode(result.toString()));
     list.appendChild(element);
   }
-  xpathOutput.replaceChildren(list);
+  xpathOutput.replaceChildren(summary);
+  xpathOutput.appendChild(list);
 }
 
 void selectDom(MouseEvent event) {
@@ -191,6 +247,26 @@ const xmlPresets = {
   <text x="50" y="55" font-size="12" text-anchor="middle" fill="red">PetitParser</text>
 </svg>''',
     xpath: '//@fill',
+  ),
+  'xpath31': (
+    xml: '''<?xml version="1.0"?>
+<bookshelf>
+  <book>
+    <title lang="en" pages="328" year="1949">Nineteen Eighty-Four</title>
+    <author>George Orwell</author>
+  </book>
+  <book>
+    <title lang="en" pages="234" year="1951">The Catcher in the Rye</title>
+    <author>J. D. Salinger</author>
+  </book>
+  <book>
+    <title lang="de" year="2005">
+      Die Vermessung der Welt
+    </title>
+    <author>Daniel Kehlmann</author><publisher>Rowohlt</publisher>
+  </book>
+</bookshelf>''',
+    xpath: '//book/author/text() => sort() => string-join(", ")',
   ),
 };
 
@@ -266,10 +342,13 @@ void main() {
   final btnStore =
       document.querySelector('#preset-store') as HTMLButtonElement?;
   final btnSvg = document.querySelector('#preset-svg') as HTMLButtonElement?;
+  final btnXpath31 =
+      document.querySelector('#preset-xpath31') as HTMLButtonElement?;
 
   btnBooks?.onClick.listen((_) => loadPreset('books'));
   btnStore?.onClick.listen((_) => loadPreset('store'));
   btnSvg?.onClick.listen((_) => loadPreset('svg'));
+  btnXpath31?.onClick.listen((_) => loadPreset('xpath31'));
 
   xmlInput.onInput.listen((event) => update());
   xpathInput.onInput.listen((event) => update());

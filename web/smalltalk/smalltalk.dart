@@ -21,11 +21,10 @@ final btnExpression =
     document.querySelector('#btn-expression') as HTMLButtonElement;
 
 final parserDefinition = SmalltalkParserDefinition();
-
-Parser<Object?> getParser(String prod) => switch (prod) {
-  'expression' => parserDefinition.buildFrom(parserDefinition.expression()),
-  'sequence' => parserDefinition.buildFrom(parserDefinition.sequence()),
-  _ => parserDefinition.build(),
+final Map<String, Parser<Node>> parsers = {
+  'startMethod': parserDefinition.build(),
+  'expression': parserDefinition.buildFrom(parserDefinition.expression()).end(),
+  'sequence': parserDefinition.buildFrom(parserDefinition.sequence()).end(),
 };
 
 const presets = {
@@ -42,7 +41,8 @@ const presets = {
   y := true & false not & (nil isNil) ifFalse: [self halt].
   self size + super size.
   #(\$a #a "a" 1 1.0)
-      do: [:each | Transcript show: (each class name); show: ' ' ]''',
+      do: [:each | Transcript show: (each class name); show: ' ' ].
+  ^ x < y''',
   'benchmark': '''transform: aCollection with: aBlock filter: aPredicate
   <primitive: 123 error: ec>
   | result count item |
@@ -60,7 +60,7 @@ const presets = {
   aCanvas
     saveState;
     setFillColor: Color red;
-    fillRectangle: (0@0 extent: 100@100);
+    withClip: [ aCanvas fillRectangle: (0@0 extent: 100@100) ];
     restoreState''',
   'expression': '''(matrix at: row and: col) * 3.14159 + (vector dotProduct: otherVector) abs''',
 };
@@ -81,6 +81,13 @@ final class NodeCountVisitor extends Visitor {
   }
 }
 
+String _escapeHtml(String text) => text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
 final class HtmlAstVisitor extends Visitor {
   final buffer = StringBuffer();
   var _indent = 0;
@@ -91,18 +98,18 @@ final class HtmlAstVisitor extends Visitor {
 
   void _writeNodeHeader(String type, [String? extra]) {
     _writeIndent();
-    buffer.write('<span class="node-type">$type</span>');
+    buffer.write('<span class="node-type">${_escapeHtml(type)}</span>');
     if (extra != null && extra.isNotEmpty) {
-      buffer.write(' <span class="node-val">$extra</span>');
+      buffer.write(' <span class="node-val">${_escapeHtml(extra)}</span>');
     }
     buffer.write('\n');
   }
 
   void _writeProperty(String name, [String? value]) {
     _writeIndent();
-    buffer.write('<span class="node-prop">$name:</span>');
+    buffer.write('<span class="node-prop">${_escapeHtml(name)}:</span>');
     if (value != null) {
-      buffer.write(' <span class="node-val">$value</span>\n');
+      buffer.write(' <span class="node-val">${_escapeHtml(value)}</span>\n');
     } else {
       buffer.write('\n');
     }
@@ -231,7 +238,7 @@ final class HtmlAstVisitor extends Visitor {
       _writeProperty('messages');
       _nested(() {
         for (final msg in node.messages) {
-          visit(msg);
+          _writeMessageNode(msg, includeReceiver: false);
         }
       });
     });
@@ -239,23 +246,38 @@ final class HtmlAstVisitor extends Visitor {
 
   @override
   void visitLiteralArrayNode(LiteralArrayNode node) {
-    _writeNodeHeader('LiteralArrayNode', node.value.toString());
+    _writeNodeHeader('LiteralArrayNode');
+    if (node.values.isNotEmpty) {
+      _nested(() {
+        _writeProperty('values');
+        _nested(() {
+          for (final element in node.values) {
+            visit(element);
+          }
+        });
+      });
+    }
   }
 
   @override
   void visitLiteralValueNode(LiteralValueNode node) {
-    final valStr = node.value is String
-        ? '<span class="node-str">\'${node.value}\'</span>'
-        : node.value.toString();
-    _writeNodeHeader('LiteralValueNode', valStr);
+    if (node.value is String) {
+      _writeIndent();
+      buffer.write(
+        '<span class="node-type">LiteralValueNode</span> <span class="node-str">&#39;${_escapeHtml(node.value.toString())}&#39;</span>\n',
+      );
+    } else {
+      _writeNodeHeader('LiteralValueNode', node.value.toString());
+    }
   }
 
-  @override
-  void visitMessageNode(MessageNode node) {
+  void _writeMessageNode(MessageNode node, {bool includeReceiver = true}) {
     _writeNodeHeader('MessageNode', node.selector);
     _nested(() {
-      _writeProperty('receiver');
-      _nested(() => visit(node.receiver));
+      if (includeReceiver) {
+        _writeProperty('receiver');
+        _nested(() => visit(node.receiver));
+      }
       if (node.arguments.isNotEmpty) {
         _writeProperty('arguments');
         _nested(() {
@@ -268,6 +290,11 @@ final class HtmlAstVisitor extends Visitor {
   }
 
   @override
+  void visitMessageNode(MessageNode node) {
+    _writeMessageNode(node);
+  }
+
+  @override
   void visitVariableNode(VariableNode node) {
     _writeNodeHeader('VariableNode', node.name);
   }
@@ -275,43 +302,47 @@ final class HtmlAstVisitor extends Visitor {
 
 void parseInput() {
   final text = input.value;
-  final prod = production.value;
-  final currentParser = getParser(prod);
+  final currentParser = parsers[production.value] ?? parsers.values.first;
 
-  final stopwatch = Stopwatch()..start();
-  final result = currentParser.end().parse(text);
-  stopwatch.stop();
+  final stopwatch = Stopwatch();
+  stopwatch.start();
+  try {
+    final result = currentParser.parse(text);
+    stopwatch.stop();
 
-  if (result is Success) {
-    final val = result.value;
-    var nodeCount = 0;
-    String formattedTree;
-
-    if (val is Node) {
-      nodeCount = countNodes(val);
+    if (result is Success) {
+      final val = result.value;
+      final nodeCount = countNodes(val);
       final visitor = HtmlAstVisitor();
       visitor.visit(val);
-      formattedTree = visitor.buffer.toString();
-    } else {
-      formattedTree = '<span class="node-val">$val</span>';
-    }
 
+      stats.innerHTML =
+          'Parsed <span>${text.length}</span> characters into <span>$nodeCount</span> AST nodes in <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
+              .toJS;
+      output.className = '';
+      output.innerHTML = visitor.buffer.toString().toJS;
+    } else {
+      stats.innerHTML =
+          'Parse failed after <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
+              .toJS;
+      output.className = 'error';
+      output.textContent = '${result.message} at ${result.toPositionString()}';
+    }
+  } on Object catch (exception) {
+    stopwatch.stop();
     stats.innerHTML =
-        'Parsed <span>${text.length}</span> characters into <span>$nodeCount</span> AST nodes in <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
-            .toJS;
-    output.className = '';
-    output.innerHTML = formattedTree.toJS;
-  } else {
-    stats.innerHTML =
-        'Parse failed after <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
+        'Parse error after <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
             .toJS;
     output.className = 'error';
-    output.textContent = '${result.message} at ${result.toPositionString()}';
+    output.textContent = exception.toString();
   }
 }
 
 void setPreset(String key, String prod) {
-  input.value = presets[key]!;
+  final preset = presets[key];
+  if (preset != null) {
+    input.value = preset;
+  }
   production.value = prod;
   parseInput();
 }

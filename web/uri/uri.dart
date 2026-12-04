@@ -8,15 +8,26 @@ import '../shared/shared.dart';
 
 final input = document.querySelector('#input') as HTMLInputElement;
 final output = document.querySelector('#output') as HTMLElement;
+final uriParser = uri.end();
 
 String _escapeHtml(String text) => text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 
 void update() {
-  final result = uri.parse(input.value);
+  final text = input.value;
+  if (text.trim().isEmpty) {
+    output.className = '';
+    output.innerHTML =
+        '<p class="stats">Enter a URI above to inspect its components.</p>'
+            .toJS;
+    return;
+  }
+
+  final result = uriParser.parse(text);
   if (result is Success) {
     final parsed = result.value;
     final rows = <String>[];
@@ -40,14 +51,26 @@ void update() {
     addRow('Path', parsed.path);
     addRow('Query', parsed.query);
     for (final (key, val) in parsed.params) {
-      if (key.isNotEmpty || (val != null && val.isNotEmpty)) {
-        addRow(key.isEmpty ? 'Param' : key, val, isSub: true);
+      if (key.isNotEmpty || val != null) {
+        final label = key.isEmpty ? 'Param' : key;
+        final valueHtml = switch (val) {
+          null => '<em>(flag / no value)</em>',
+          '' => '<em>(empty)</em>',
+          final v => _escapeHtml(v),
+        };
+        rows.add(
+          '<tr class="sub"><th>${_escapeHtml(label)}</th><td>$valueHtml</td></tr>',
+        );
       }
     }
     addRow('Fragment', parsed.fragment);
 
     output.className = '';
-    output.innerHTML = '<table>${rows.join()}</table>'.toJS;
+    if (rows.isEmpty) {
+      output.innerHTML = '<p class="stats">No URI components matched.</p>'.toJS;
+    } else {
+      output.innerHTML = '<table><tbody>${rows.join()}</tbody></table>'.toJS;
+    }
   } else {
     output.className = 'error';
     output.textContent = '${result.message} at ${result.toPositionString()}';
@@ -72,7 +95,7 @@ void main() {
 
   presetHttp?.onClick.listen(
     (_) => setUri(
-      'https://petitparser.github.io/examples/dart/dart.html?mode=ast&view=full#records',
+      'https://petitparser.github.io/examples/dart/dart.html?mode=ast&debug&view=full#records',
     ),
   );
   presetAuth?.onClick.listen(

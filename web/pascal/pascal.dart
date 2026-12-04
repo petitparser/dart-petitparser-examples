@@ -19,18 +19,24 @@ final btnExpression =
     document.querySelector('#btn-expression') as HTMLButtonElement;
 
 final parserDefinition = PascalParserDefinition();
+final Map<String, Parser<Object?>> _parsers = {};
 
-Parser<Object?> getParser(String prod) => switch (prod) {
-  'block' => parserDefinition.buildFrom(parserDefinition.block()).end(),
-  'statement' => parserDefinition.buildFrom(parserDefinition.statement()).end(),
-  'expression' =>
-    parserDefinition.buildFrom(parserDefinition.expression()).end(),
-  'type' => parserDefinition.buildFrom(parserDefinition.type()).end(),
-  _ => parserDefinition.build(),
-};
+Parser<Object?> getParser(String prod) => _parsers.putIfAbsent(
+  prod,
+  () => switch (prod) {
+    'block' => parserDefinition.buildFrom(parserDefinition.block()).end(),
+    'statement' =>
+      parserDefinition.buildFrom(parserDefinition.statement()).end(),
+    'expression' =>
+      parserDefinition.buildFrom(parserDefinition.expression()).end(),
+    'type' => parserDefinition.buildFrom(parserDefinition.type()).end(),
+    _ => parserDefinition.build(),
+  },
+);
 
 const presets = {
   'program': '''program CalculateStats(input, output);
+(* Compute the arithmetic mean of an array of values *)
 const
   MaxElements = 100;
   Threshold = 0.05;
@@ -91,7 +97,7 @@ begin
   WriteLn('Circle at (', c.center.x, ', ', c.center.y, ')');
 end.''',
   'expression':
-      '''(matrix[i, j] + offset) * 2.5 <= threshold or (status = active)''',
+      '''((matrix[i, j] + offset) * 2.5 <= threshold) or (status = active)''',
 };
 
 int countNodes(PascalNode node) {
@@ -102,6 +108,12 @@ int countNodes(PascalNode node) {
   return count;
 }
 
+String _escape(String text) => text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
 class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
   final buffer = StringBuffer();
   var _indent = 0;
@@ -110,11 +122,12 @@ class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
     buffer.write('  ' * _indent);
   }
 
-  void _writeNodeHeader(String type, [String? extra]) {
+  void _writeNodeHeader(String type, [String? extra, bool escapeExtra = true]) {
     _writeIndent();
     buffer.write('<span class="node-type">$type</span>');
     if (extra != null && extra.isNotEmpty) {
-      buffer.write(' <span class="node-val">$extra</span>');
+      final rendered = escapeExtra ? _escape(extra) : extra;
+      buffer.write(' <span class="node-val">$rendered</span>');
     }
     buffer.write('\n');
   }
@@ -123,7 +136,7 @@ class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
     _writeIndent();
     buffer.write('<span class="node-prop">$name:</span>');
     if (value != null) {
-      buffer.write(' <span class="node-val">$value</span>\n');
+      buffer.write(' <span class="node-val">${_escape(value)}</span>\n');
     } else {
       buffer.write('\n');
     }
@@ -368,16 +381,17 @@ class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
   @override
   void visitProcedureStatement(ProcedureStatementNode node, void context) {
     _writeNodeHeader('ProcedureStatementNode', node.name);
-    if (node.arguments.isNotEmpty) {
-      _nested(() {
+    _nested(() {
+      if (node.label != null) _writeProperty('label', node.label);
+      if (node.arguments.isNotEmpty) {
         _writeProperty('arguments');
         _nested(() {
           for (final arg in node.arguments) {
             arg.accept(this);
           }
         });
-      });
-    }
+      }
+    });
   }
 
   @override
@@ -456,6 +470,7 @@ class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
     final dir = node.isDownTo ? 'downto' : 'to';
     _writeNodeHeader('ForStatementNode', '${node.variable} := ... $dir ...');
     _nested(() {
+      if (node.label != null) _writeProperty('label', node.label);
       _writeProperty('initialValue');
       _nested(() => node.initialValue.accept(this));
       _writeProperty('finalValue');
@@ -483,6 +498,9 @@ class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
   @override
   void visitGotoStatement(GotoStatementNode node, void context) {
     _writeNodeHeader('GotoStatementNode', 'goto ${node.targetLabel}');
+    if (node.label != null) {
+      _nested(() => _writeProperty('label', node.label));
+    }
   }
 
   @override
@@ -577,18 +595,13 @@ class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
 
   @override
   void visitLiteralExpression(LiteralExpressionNode node, void context) {
-    String valStr;
-    if (node.value is String) {
-      final str = node.value as String;
-      final display =
-          str.startsWith("'") && str.endsWith("'") && str.length >= 2
-          ? str.substring(1, str.length - 1)
-          : str;
-      valStr = '<span class="node-str">\'$display\'</span>';
+    if (node.raw.startsWith("'")) {
+      _writeIndent();
+      buffer.write('<span class="node-type">LiteralExpressionNode</span> ');
+      buffer.write('<span class="node-str">${_escape(node.raw)}</span>\n');
     } else {
-      valStr = node.raw;
+      _writeNodeHeader('LiteralExpressionNode', node.raw);
     }
-    _writeNodeHeader('LiteralExpressionNode', valStr);
   }
 
   @override
@@ -635,7 +648,8 @@ void parseInput() {
       val.accept(visitor);
       formattedTree = visitor.buffer.toString();
     } else {
-      formattedTree = '<span class="node-val">$val</span>';
+      formattedTree =
+          '<span class="node-val">${_escape(val.toString())}</span>';
     }
 
     stats.innerHTML =

@@ -1,5 +1,3 @@
-import 'dart:js_interop';
-
 import 'package:petitparser/core.dart';
 import 'package:petitparser_examples/lisp.dart';
 import 'package:web/web.dart';
@@ -11,10 +9,11 @@ final output = document.querySelector('#output') as HTMLElement;
 final console = document.querySelector('#console') as HTMLElement;
 final environment = document.querySelector('#environment') as HTMLElement;
 final evaluate = document.querySelector('#evaluate') as HTMLButtonElement;
+final reset = document.querySelector('#reset') as HTMLButtonElement;
 
 final root = NativeEnvironment();
 final standard = StandardEnvironment(root);
-final user = standard.create();
+Environment user = standard.create();
 
 const presets = {
   'fib': '''(define (fib n)
@@ -69,7 +68,6 @@ void main() {
     console.append(document.createElement('br'));
   };
   evaluate.onClick.listen((event) {
-    output.textContent = 'Evaluating...';
     output.classList.value = '';
     console.textContent = '';
     try {
@@ -85,28 +83,42 @@ void main() {
     }
     inspect(environment, user);
   });
-  inspect(environment, user);
+
+  reset.onClick.listen((_) {
+    user = standard.create();
+    output.classList.value = '';
+    output.textContent = '';
+    console.textContent = '';
+    inspect(environment, user);
+  });
+
   evaluate.click();
 }
 
 void inspect(Element element, Environment? environment) {
-  final buffer = StringBuffer();
+  element.textContent = '';
+  var hasParent = false;
   while (environment != null) {
-    if (buffer.isNotEmpty) {
-      buffer.write('<hr/>');
+    if (hasParent) {
+      element.appendChild(document.createElement('hr'));
     }
+    hasParent = true;
     if (environment.keys.isNotEmpty) {
-      buffer.write('<ul>');
+      final list = document.createElement('ul');
       for (final symbol in environment.keys) {
         var object = environment[symbol];
         if (object is Function) {
           object = '($symbol ...)';
         }
-        buffer.write('<li><b>$symbol</b>: $object</li>');
+        final item = document.createElement('li');
+        final key = document.createElement('b')
+          ..textContent = symbol.toString();
+        item.appendChild(key);
+        item.appendChild(document.createTextNode(': $object'));
+        list.appendChild(item);
       }
-      buffer.write('</ul>');
+      element.appendChild(list);
     }
     environment = environment.owner;
   }
-  element.innerHTML = buffer.toString().toJS;
 }

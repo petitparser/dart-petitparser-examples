@@ -1,5 +1,6 @@
 import 'dart:js_interop';
 
+import 'package:petitparser/petitparser.dart';
 import 'package:petitparser_examples/markdown.dart';
 import 'package:web/web.dart';
 
@@ -58,7 +59,10 @@ Visit [PetitParser on GitHub](https://github.com/petitparser/dart-petitparser) f
 - [x] Implement block and table parsers
 - [x] Verify with PetitParser grammar reflection linter
 - [ ] Deploy interactive web application''',
-  'code': '''# Code Blocks & Diagnostics
+  'code': '''# Code Blocks & Quotes
+
+> "Programs must be written for people to read, and only incidentally for machines to execute."
+> — Harold Abelson
 
 Fenced code blocks support language metadata strings:
 
@@ -229,14 +233,50 @@ List<(String, Object?)> _nodeProperties(MarkdownNode node) => switch (node) {
   final RawHtmlInlineNode n => [('rawHtml', n.rawHtml)],
 };
 
-void updateEditorHighlight(String source, [MarkdownNode? astNode]) {
-  var highlighted = astNode != null
-      ? highlighter.highlightAst(astNode, source)
-      : highlighter.highlight(source);
+void updateEditorHighlight(String source, MarkdownNode astNode) {
+  var highlighted = highlighter.highlightAst(astNode, source);
   if (source.endsWith('\n')) {
     highlighted += ' ';
   }
   editorHighlight.innerHTML = highlighted.toJS;
+}
+
+DocumentFragment _sanitizeHtml(String html) {
+  final template = document.createElement('template') as HTMLTemplateElement;
+  template.innerHTML = html.toJS;
+  final unsafeTags = template.content.querySelectorAll(
+    'script, iframe, object, embed, style',
+  );
+  for (var i = 0; i < unsafeTags.length; i++) {
+    final tag = unsafeTags.item(i);
+    if (tag != null) {
+      tag.parentNode?.removeChild(tag);
+    }
+  }
+  final allElements = template.content.querySelectorAll('*');
+  for (var i = 0; i < allElements.length; i++) {
+    final el = allElements.item(i) as Element;
+    final attrs = el.attributes;
+    final toRemove = <String>[];
+    for (var j = 0; j < attrs.length; j++) {
+      final attr = attrs.item(j);
+      if (attr == null) continue;
+      final name = attr.name.toLowerCase();
+      final val = attr.value.trim().toLowerCase();
+      if (name.startsWith('on')) {
+        toRemove.add(attr.name);
+      } else if ((name == 'href' || name == 'src' || name == 'action') &&
+          (val.startsWith('javascript:') ||
+              val.startsWith('vbscript:') ||
+              val.startsWith('data:text/html'))) {
+        toRemove.add(attr.name);
+      }
+    }
+    for (final name in toRemove) {
+      el.removeAttribute(name);
+    }
+  }
+  return template.content;
 }
 
 void parseAndRender() {
@@ -245,6 +285,17 @@ void parseAndRender() {
   final watch = Stopwatch()..start();
   final result = parser.parse(source);
   final parseTime = watch.elapsedMicroseconds;
+
+  if (result is Failure) {
+    editorHighlight.textContent = source;
+    stats.innerHTML =
+        'Parse failed after <span>$parseTime &micro;s</span>.'.toJS;
+    panelPreview.textContent =
+        '${result.message} at ${result.toPositionString()}';
+    panelHtmlSource.textContent = '';
+    panelAst.textContent = '';
+    return;
+  }
 
   final astNode = result.value;
   updateEditorHighlight(source, astNode);
@@ -258,17 +309,22 @@ void parseAndRender() {
           .toJS;
 
   // 1. Rendered HTML preview
-  panelPreview.innerHTML = renderedHtml.toJS;
+  panelPreview.textContent = '';
+  panelPreview.append(_sanitizeHtml(renderedHtml));
 
-  // 3. Raw HTML source
-  panelHtmlSource.innerText = renderedHtml;
+  // 2. Raw HTML source
+  panelHtmlSource.textContent = renderedHtml;
 
-  // 4. Abstract Syntax Tree
+  // 3. Abstract Syntax Tree
   panelAst.innerHTML = formatAst(astNode).toJS;
 }
 
 void loadPreset(String key) {
   input.value = presets[key] ?? '';
+  input.scrollTop = 0;
+  input.scrollLeft = 0;
+  editorHighlight.scrollTop = 0;
+  editorHighlight.scrollLeft = 0;
   parseAndRender();
 }
 

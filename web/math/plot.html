@@ -7,9 +7,9 @@
   <link rel="stylesheet" href="../shared/style.css">
   <style>
     .preset-btn.active-mode {
-      background: var(--color-primary, #0969da);
+      background: var(--color-primary, #003962);
       color: #ffffff;
-      border-color: var(--color-primary, #0969da);
+      border-color: var(--color-primary, #003962);
     }
     .viewport-controls {
       display: inline-flex;
@@ -18,14 +18,6 @@
       font-size: 1.3rem;
       line-height: 1;
       color: var(--color-text);
-    }
-    .viewport-controls-title {
-      font-weight: 600;
-      color: var(--color-text-muted);
-      line-height: 1;
-      display: inline-flex;
-      align-items: center;
-      margin: 0;
     }
     .viewport-toggle {
       display: inline-flex;
@@ -64,7 +56,7 @@
 <body>
   <header class="page-header">
     <h1 class="project-name">Math Plotter</h1>
-    <h2 class="project-tagline">Real-time expression parser that animates dynamic 3D surface graphs in WebGL.</h2>
+    <h2 class="project-tagline">Real-time expression parser that animates dynamic 2D curves and 3D surface graphs in WebGL.</h2>
     <div class="header-nav">
       <a class="btn" href="https://petitparser.github.io/">Website</a>
       <a class="btn" href="../index.html">Examples</a>
@@ -132,7 +124,7 @@ This real-time application demonstrates PetitParser by parsing dynamic mathemati
 
 - **ExpressionBuilder**: Uses PetitParser's `ExpressionBuilder` to construct an operator-precedence grammar defining right-associative exponentiation (`^`), prefix operators (`+`, `-`), and left-associative arithmetic (`*`, `/`, `+`, `-`).
 - **Function & Variable Bindings**: Combines combinators (`seq2`, `starSeparated`, `skip`) to parse multi-variable identifiers (`x`, `y`, `t`), mathematical constants (`pi`, `e`), and function invocations (`sin`, `cos`, `tan`, `sqrt`, `exp`, `log`, `abs`).
-- **AST Generation & Fast Evaluation**: Transforms the parsed input into an Abstract Syntax Tree ([Expression]) that is evaluated repeatedly with variable environment maps in real-time animation loops.
+- **AST Generation & Fast Evaluation**: Transforms the parsed input into an Abstract Syntax Tree (`Expression`) that is evaluated repeatedly with variable environment maps in real-time animation loops.
 - **Precise Error Diagnostics**: Leverages PetitParser's failure reporting to pinpoint exact character offsets and provide descriptive error messages as formulas are typed.
       </script>
     </div>

@@ -14,10 +14,10 @@ This package showcases how to model domain-specific notations, standard intercha
 
 ## Highlights
 
-- **Grammar Catalog**: Practical parser definitions ranging from small data formats like JSON, BibTeX, CSV, and URIs to full programming languages such as Pascal, Python, Smalltalk, and Dart, as well as markup formats like Markdown.
-- **Interpreters and Evaluators**: Working interpreters for Prolog with resolution search and Lisp with lexical scoping and native functions.
+- **Grammar Catalog**: Practical parser definitions ranging from small data formats like JSON, BibTeX (with streaming via `package:petitparser/stream.dart` and LaTeX decoding), CSV/TSV, and URIs to full programming languages such as Pascal, Python, Smalltalk, and Dart, as well as CommonMark/GFM Markdown (with AST-driven syntax highlighting and HTML rendering).
+- **Interpreters and Evaluators**: Working interpreters for Prolog with SLD-resolution search and Lisp with lexical scoping and native functions, plus an expression evaluator and WebGL 2D/3D math plotter.
 - **Automata Engine**: Regular expression parser compiling abstract syntax trees directly into non-deterministic finite automata for pattern matching.
-- **Interactive Tools**: Ready to use console command line REPLs and browser applications.
+- **Interactive Tools**: Ready-to-use console command line REPLs and browser playgrounds, including an XML SAX/DOM and XPath 3.1 explorer.
 - **Performance Benchmarks**: Microbenchmarks measuring standard parsing, fast non-capturing parsing, and comparisons with native platform parsers.
 
 ## Installation
@@ -32,7 +32,7 @@ dart pub add petitparser petitparser_examples
 
 ### BibTeX
 
-Parses [BibTeX](https://en.wikipedia.org/wiki/BibTeX) files into strongly typed `BibTeXNode` objects (entries, string macros, preambles, and comments) with citation keys and key-value fields.
+Parses [BibTeX](https://en.wikipedia.org/wiki/BibTeX) files into sealed, strongly typed `BibTeXNode` objects (`BibTeXEntry`, `BibTeXString`, `BibTeXPreamble`, `BibTeXComment`), with lazy LaTeX accent/HTML-entity decoding via `normalizeFieldValue` and lazy/chunked streaming via `nodeParser` and `package:petitparser/stream.dart`.
 
 ```dart
 import 'package:petitparser_examples/bibtex.dart';
@@ -57,7 +57,7 @@ Try the interactive [BibTeX Browser & Search](https://petitparser.github.io/exam
 
 ### Dart
 
-A comprehensive implementation of the Dart 3 grammar and parser producing strongly-typed Abstract Syntax Trees (ASTs). Supports records, patterns, switch expressions, class modifiers, enhanced enums, extension types, and null safety.
+A comprehensive implementation of the Dart 3 grammar and parser producing strongly-typed Abstract Syntax Trees (ASTs). Supports records, patterns, switch expressions, class modifiers, enhanced enums, extension types, shorthand `new`/`factory` constructors, null-aware collection elements, and null safety.
 
 ```dart
 import 'package:petitparser_examples/dart.dart';
@@ -67,6 +67,8 @@ void main() {
   print(unit.declarations.first); // FunctionDeclarationNode(main)
 }
 ```
+
+Try the interactive [Dart Grammar Visualizer](https://petitparser.github.io/examples/dart/dart.html) to parse Dart code and explore its AST in the browser.
 
 ### JSON
 
@@ -82,6 +84,8 @@ void main() {
   print(data); // {name: PetitParser, tags: [dart, parser], active: true}
 }
 ```
+
+Try the interactive [JSON Parser & Benchmark](https://petitparser.github.io/examples/json/json.html) to compare PetitParser's pure-Dart JSON grammar against the platform native parser.
 
 ### Lisp
 
@@ -102,6 +106,8 @@ Run the interactive console REPL:
 ```bash
 dart run bin/lisp/lisp.dart
 ```
+
+Or try the interactive [Lisp Interpreter](https://petitparser.github.io/examples/lisp/lisp.html) in the browser.
 
 ### Markdown
 
@@ -134,6 +140,8 @@ void main() {
 }
 ```
 
+Try the interactive [Math Evaluator](https://petitparser.github.io/examples/math/eval.html) or the WebGL 2D & 3D [Math Plotter](https://petitparser.github.io/examples/math/plot.html) in the browser.
+
 ### Pascal
 
 A grammar for Pascal following the 1978 Apple Pascal Standard.
@@ -153,6 +161,8 @@ end.
   print(result is Success); // true
 }
 ```
+
+Try the interactive [Pascal Grammar Visualizer](https://petitparser.github.io/examples/pascal/pascal.html) to inspect Pascal ASTs in the browser.
 
 ### Prolog
 
@@ -179,6 +189,8 @@ Run the interactive console REPL:
 ```bash
 dart run bin/prolog/prolog.dart
 ```
+
+Or try the interactive [Prolog Interpreter](https://petitparser.github.io/examples/prolog/prolog.html) in the browser.
 
 ### Python
 
@@ -210,6 +222,8 @@ void main() {
 }
 ```
 
+Try the interactive [RegExp Playground](https://petitparser.github.io/examples/regexp/regexp.html) to visualize ASTs, NFA transition tables, and pattern matches in the browser.
+
 ### Smalltalk
 
 A complete Smalltalk grammar exported from the original PetitParser implementation in Smalltalk, foundational to the [Helvetia Language Workbench](https://www.lukas-renggli.ch/smalltalk/helvetia).
@@ -228,6 +242,8 @@ example
 }
 ```
 
+Try the interactive [Smalltalk Grammar Visualizer](https://petitparser.github.io/examples/smalltalk/smalltalk.html) to inspect Smalltalk ASTs in the browser.
+
 ### Tabular (CSV and TSV)
 
 A configurable parser definition for delimited text formats with support for custom delimiters, quotation characters, and escaping rules.
@@ -244,6 +260,8 @@ void main() {
   // [[language, paradigm], [Dart, multi-paradigm], [Smalltalk, object-oriented]]
 }
 ```
+
+Try the interactive [Tabular Text Parser](https://petitparser.github.io/examples/tabular/tabular.html) for CSV and TSV parsing in the browser.
 
 ### URI
 
@@ -263,9 +281,13 @@ void main() {
 }
 ```
 
+Try the interactive [URI Parser](https://petitparser.github.io/examples/uri/uri.html) to decompose RFC-3986 URIs in the browser.
+
 ### XML
 
-The `web/xml` directory demonstrates parsing XML documents into event streams, constructing DOM trees, pretty printing, and evaluating XPath expressions using the [xml](https://pub.dev/packages/xml) package.
+The `web/xml` directory demonstrates parsing XML documents into event streams, constructing DOM trees, pretty printing, and evaluating XPath 3.1 expressions using the [xml](https://pub.dev/packages/xml) package.
+
+Try the interactive [XML & XPath Explorer](https://petitparser.github.io/examples/xml/xml.html) in the browser.
 
 ## Web Applications
 

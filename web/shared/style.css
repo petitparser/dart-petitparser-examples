@@ -12,7 +12,7 @@
 	--color-accent: #0e5f8e;
 	--color-accent-hover: #003962;
 	--color-text: #606c71;
-	--color-text-muted: #606c71;
+	--color-text-muted: #76838a;
 	--color-bg: #ffffff;
 	--color-card-bg: #ffffff;
 	--color-border: #e1e4e8;
@@ -269,8 +269,8 @@ p {
 	word-wrap: break-word;
 }
 
-.container :first-child,
-.main-content :first-child {
+.container > :first-child,
+.main-content > :first-child {
 	margin-top: 0;
 }
 
@@ -555,12 +555,16 @@ input[type="submit"]:active {
 }
 
 .button-sm {
+	height: auto;
+	line-height: 1.4;
 	font-size: 1.25rem;
 	padding: 0.45rem 1rem;
 	margin-bottom: 0.5rem;
 }
 
 .preset-btn {
+	height: auto;
+	line-height: 1.4;
 	font-size: 1.25rem;
 	font-weight: 500;
 	padding: 0.4rem 1rem;
@@ -570,6 +574,11 @@ input[type="submit"]:active {
 	color: var(--color-accent);
 	border: 1px solid #d1d5db;
 	border-radius: 4px;
+}
+
+.button-group .preset-btn {
+	margin-right: 0;
+	margin-bottom: 0;
 }
 
 .preset-btn:hover {
@@ -654,6 +663,18 @@ pre code {
 	background-color: var(--color-error-bg);
 	border: 1px solid rgba(217, 83, 79, 0.3);
 	border-left: 4px solid var(--color-error-border);
+}
+
+.result {
+	font-family: var(--font-mono);
+	font-size: 1.6rem;
+	font-weight: 600;
+	color: var(--color-primary);
+	background-color: var(--color-pre-bg);
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius);
+	padding: 1rem 1.4rem;
+	margin-bottom: 1.5rem;
 }
 
 .node-type {
@@ -765,6 +786,8 @@ pre code {
 
 .tab-button,
 .tab-buttons > button {
+	height: auto;
+	line-height: 1.4;
 	background: transparent;
 	border: none;
 	border-radius: 4px 4px 0 0;
@@ -828,6 +851,16 @@ td {
 	padding: 0.8rem 1.2rem;
 	border: 1px solid var(--color-border);
 	text-align: left;
+}
+
+th[align="center"],
+td[align="center"] {
+	text-align: center;
+}
+
+th[align="right"],
+td[align="right"] {
+	text-align: right;
 }
 
 th {

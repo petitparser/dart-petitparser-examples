@@ -60,8 +60,8 @@ Python is a high-level programming language featuring indentation-delimited synt
 
 ### Key Parser Features
 
-- **Significant Whitespace Tracking**: Uses an indentation manager to track column depths and emit virtual `INDENT`, `DEDENT`, and `NEWLINE` tokens.
-- **Python 3.12+ Features**: Supports PEP 634 pattern matching (`match` / `case`), PEP 695 type parameter syntax and aliases (`class Stack[T]`, `type NumberList[T]`), walrus operator (`:=`), and decorators.
+- **Indentation-Aware Parsing**: Uses PetitParser's `Indent` combinator (`package:petitparser/indent.dart`) with physical newline tokens and bracket-nesting tracking directly in a scannerless grammar.
+- **Python 3.12+ Features**: Supports PEP 634 pattern matching (`match` / `case`), PEP 695 type parameter syntax and aliases (`class Stack[T]`, `type NumberList[T]`), walrus operator (`:=`), f-strings, `async`/`await`, `except*` exception groups, and decorators.
 - **Production Targets**: Allows parsing full modules or isolating statements, expressions, and match patterns.
       </script>
     </div>

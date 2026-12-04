@@ -175,6 +175,17 @@ String formatAst(Object? node, [int indent = 0]) {
         .join(',\n');
     return '[\n$items\n$pad]';
   }
+  if (node is Map) {
+    if (node.isEmpty) return '{}';
+    final entries = node.entries
+        .map((entry) {
+          final childPad = '  ' * (indent + 1);
+          final formatted = formatAst(entry.value, indent + 1);
+          return '$childPad<span class="node-prop">${_escape(entry.key.toString())}:</span> $formatted';
+        })
+        .join(',\n');
+    return '{\n$entries\n$pad}';
+  }
   if (node is PythonNode) {
     final typeName = _nodeName(node);
     final props = _nodeProperties(node);
@@ -437,15 +448,22 @@ List<(String, Object?)> _nodeProperties(PythonNode node) => switch (node) {
   final TypeVarParamNode n => [
     ('name', n.name),
     if (n.bound != null) ('bound', n.bound),
+    if (n.defaultValue != null) ('defaultValue', n.defaultValue),
   ],
-  final TypeVarTupleNode n => [('name', n.name)],
-  final ParamSpecNode n => [('name', n.name)],
+  final TypeVarTupleNode n => [
+    ('name', n.name),
+    if (n.defaultValue != null) ('defaultValue', n.defaultValue),
+  ],
+  final ParamSpecNode n => [
+    ('name', n.name),
+    if (n.defaultValue != null) ('defaultValue', n.defaultValue),
+  ],
 };
 
 void parseCode() {
   final source = input.value;
   final prod = production.value;
-  final parser = getParser(prod).end();
+  final parser = getParser(prod);
 
   final watch = Stopwatch()..start();
   final result = parser.parse(source);
@@ -476,7 +494,7 @@ void main() {
   initShared();
 
   btnClasses.onClick.listen((_) => loadPreset('classes', 'module'));
-  btnPatterns.onClick.listen((_) => loadPreset('patterns', 'statement'));
+  btnPatterns.onClick.listen((_) => loadPreset('patterns', 'module'));
   btnAsync.onClick.listen((_) => loadPreset('async', 'module'));
   btnComprehensions.onClick.listen(
     (_) => loadPreset('comprehensions', 'module'),

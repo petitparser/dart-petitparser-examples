@@ -17,6 +17,22 @@ bool hasVariable(Expression expr, String target) => switch (expr) {
   _ => false,
 };
 
+/// Validates that all [Variable] nodes in [expr] are supported plot variables.
+void validateVariables(Expression expr) {
+  switch (expr) {
+    case Variable(:final name):
+      if (name != 'x' && name != 'y' && name != 't') {
+        throw ArgumentError.value(name, 'Unknown variable');
+      }
+    case Application(:final arguments):
+      for (final arg in arguments) {
+        validateVariables(arg);
+      }
+    case Value():
+      break;
+  }
+}
+
 /// Minimal column-major 4x4 float matrix for 3D and 2D WebGL transformations.
 class Matrix4 {
   new fromValues(this.values);
@@ -729,6 +745,9 @@ void main() {
       WebGLRenderingContext.UNSIGNED_SHORT,
       0,
     );
+    if (aPositionLoc >= 0) gl.disableVertexAttribArray(aPositionLoc);
+    if (aNormalLoc >= 0) gl.disableVertexAttribArray(aNormalLoc);
+    if (aHeightLoc >= 0) gl.disableVertexAttribArray(aHeightLoc);
 
     // 6. Draw STATIC 3D reference grid and axes (firmly anchored at fixed Y = -3.0)
     _drawStatic3DGridAndAxes(mvp, camera);
@@ -751,6 +770,7 @@ void main() {
       double b,
       double a,
     ) {
+      if (linePtr + 14 > staticLineData.length) return;
       staticLineData[linePtr++] = x1;
       staticLineData[linePtr++] = y1;
       staticLineData[linePtr++] = z1;
@@ -872,7 +892,7 @@ void main() {
     gl.bindBuffer(WebGLRenderingContext.ARRAY_BUFFER, dynamicLineBuffer);
     gl.bufferData(
       WebGLRenderingContext.ARRAY_BUFFER,
-      staticLineData.toJS,
+      typed_data.Float32List.sublistView(staticLineData, 0, linePtr).toJS,
       WebGLRenderingContext.DYNAMIC_DRAW,
     );
 
@@ -934,6 +954,7 @@ void main() {
       double b,
       double a,
     ) {
+      if (linePtr + 14 > staticLineData.length) return;
       staticLineData[linePtr++] = x1;
       staticLineData[linePtr++] = y1;
       staticLineData[linePtr++] = 0.0;
@@ -987,7 +1008,6 @@ void main() {
       try {
         final res = expression.eval(env);
         y = res.toDouble();
-        if (y.isNaN) y = double.nan;
       } on Object {
         y = double.nan;
       }
@@ -1109,7 +1129,7 @@ void main() {
       gl.bindBuffer(WebGLRenderingContext.ARRAY_BUFFER, dynamicLineBuffer);
       gl.bufferData(
         WebGLRenderingContext.ARRAY_BUFFER,
-        staticLineData.toJS,
+        typed_data.Float32List.sublistView(staticLineData, 0, linePtr).toJS,
         WebGLRenderingContext.DYNAMIC_DRAW,
       );
 
@@ -1142,7 +1162,7 @@ void main() {
       gl.bindBuffer(WebGLRenderingContext.ARRAY_BUFFER, dynamicLineBuffer);
       gl.bufferData(
         WebGLRenderingContext.ARRAY_BUFFER,
-        curveTriangles2D.toJS,
+        typed_data.Float32List.sublistView(curveTriangles2D, 0, triPtr).toJS,
         WebGLRenderingContext.DYNAMIC_DRAW,
       );
 
@@ -1249,8 +1269,9 @@ void resize(Event event) {
 void update() {
   final source = input.value;
   try {
-    expression = parser.parse(source).value;
-    expression.eval({'x': 0, 'y': 0, 't': 0});
+    final parsed = parser.parse(source).value;
+    validateVariables(parsed);
+    expression = parsed;
     error.textContent = '';
     error.style.display = 'none';
   } on Object catch (exception) {
@@ -1261,7 +1282,11 @@ void update() {
     error.style.display = 'block';
   }
   updateModeUI();
-  window.location.hash = Uri.encodeComponent(source);
+  final encoded = Uri.encodeComponent(source);
+  final nextHash = encoded.isEmpty ? '' : '#$encoded';
+  final nextUrl =
+      '${window.location.pathname}${window.location.search}$nextHash';
+  window.history.replaceState(null, '', nextUrl);
 }
 
 final animationFrame = refresh.toJS;
@@ -1297,10 +1322,17 @@ void main() {
   initShared();
   fpsDisplay = document.querySelector('#fps-display') as HTMLElement?;
 
-  plotter = WebGLPlotter(canvas);
+  try {
+    plotter = WebGLPlotter(canvas);
+  } on Object catch (exception) {
+    error.textContent = exception.toString();
+    error.style.display = 'block';
+    return;
+  }
 
   void setFunc(String fn) {
     input.value = fn;
+    currentMode = PlotMode.auto;
     camera.reset();
     plotter.minX2D = -5.0;
     plotter.maxX2D = 5.0;
@@ -1373,12 +1405,7 @@ void main() {
 
   final syncCallback = ((Event _) => syncToggles()).toJS;
   toggleGrid?.addEventListener('change', syncCallback);
-  toggleGrid?.addEventListener('input', syncCallback);
-  toggleGrid?.addEventListener('click', syncCallback);
-
   toggleAxis?.addEventListener('change', syncCallback);
-  toggleAxis?.addEventListener('input', syncCallback);
-  toggleAxis?.addEventListener('click', syncCallback);
 
   syncToggles();
 
@@ -1460,7 +1487,7 @@ void main() {
           camera.azimuth = origAzimuth - dx * 0.008;
           camera.elevation = (origElevation + dy * 0.008).clamp(-1.45, 1.45);
         }
-      } else {
+      } else if (plotter.width > 0 && plotter.height > 0) {
         // 2D pan
         final logicalDx = dx * (origMaxX2D - origMinX2D) / plotter.width;
         final logicalDy = dy * (origMaxY2D - origMinY2D) / plotter.height;
@@ -1490,24 +1517,25 @@ void main() {
       if (is3DActive) {
         final factor = event.deltaY < 0 ? 0.90 : 1.10;
         camera.distance = (camera.distance * factor).clamp(3.0, 50.0);
-      } else {
+      } else if (plotter.width > 0 && plotter.height > 0) {
         final rect = canvas.getBoundingClientRect();
         final mouseX = event.clientX - rect.left;
         final mouseY = event.clientY - rect.top;
         final factor = event.deltaY < 0 ? 0.85 : 1.15;
-        final logX =
-            mouseX * (plotter.maxX2D - plotter.minX2D) / plotter.width +
-            plotter.minX2D;
+        final spanX = plotter.maxX2D - plotter.minX2D;
+        final spanY = plotter.maxY2D - plotter.minY2D;
+        final newSpanX = (spanX * factor).clamp(0.0001, 10000.0);
+        final newSpanY = (spanY * factor).clamp(0.0001, 10000.0);
+        final logX = mouseX * spanX / plotter.width + plotter.minX2D;
         final logY =
-            (plotter.height - mouseY) *
-                (plotter.maxY2D - plotter.minY2D) /
-                plotter.height +
-            plotter.minY2D;
+            (plotter.height - mouseY) * spanY / plotter.height + plotter.minY2D;
+        final fracX = (logX - plotter.minX2D) / spanX;
+        final fracY = (logY - plotter.minY2D) / spanY;
 
-        plotter.minX2D = logX - (logX - plotter.minX2D) * factor;
-        plotter.maxX2D = logX + (plotter.maxX2D - logX) * factor;
-        plotter.minY2D = logY - (logY - plotter.minY2D) * factor;
-        plotter.maxY2D = logY + (plotter.maxY2D - logY) * factor;
+        plotter.minX2D = logX - fracX * newSpanX;
+        plotter.maxX2D = plotter.minX2D + newSpanX;
+        plotter.minY2D = logY - fracY * newSpanY;
+        plotter.maxY2D = plotter.minY2D + newSpanY;
       }
       updateViewportDisplay();
     }).toJS,
@@ -1590,7 +1618,7 @@ void main() {
         if (is3DActive) {
           camera.azimuth = origAzimuth - dx * 0.008;
           camera.elevation = (origElevation + dy * 0.008).clamp(-1.45, 1.45);
-        } else {
+        } else if (plotter.width > 0 && plotter.height > 0) {
           // 2D 1-finger pan
           final logicalDx = dx * (origMaxX2D - origMinX2D) / plotter.width;
           final logicalDy = dy * (origMaxY2D - origMinY2D) / plotter.height;
@@ -1626,7 +1654,7 @@ void main() {
             final factor = touchStartDist / currentDist;
             camera.distance = (touchOrigDistance * factor).clamp(3.0, 50.0);
           }
-        } else {
+        } else if (plotter.width > 0 && plotter.height > 0) {
           // 2D 2-finger pan & pinch zoom
           final rect = canvas.getBoundingClientRect();
           final canvasMidX = touchStartMidX - rect.left;
@@ -1668,7 +1696,8 @@ void main() {
     final touchCount = touches.length;
 
     if (touchCount == 1) {
-      // Re-anchor remaining finger so it does not jump
+      // Re-anchor remaining finger so it does not jump, and cancel tap-detection
+      touchStartTime = 0;
       final t0 = touches.item(0)!;
       touchStartX = t0.clientX.toDouble();
       touchStartY = t0.clientY.toDouble();
@@ -1714,11 +1743,18 @@ void main() {
   );
   canvas.addEventListener(
     'touchcancel',
-    ((TouchEvent event) => handleTouchEnd(event)).toJS,
+    ((TouchEvent event) {
+      isTouching = false;
+      touchStartTime = 0;
+    }).toJS,
   );
 
-  if (window.location.hash.startsWith('#')) {
-    input.value = Uri.decodeComponent(window.location.hash.substring(1));
+  if (window.location.hash.length > 1) {
+    try {
+      input.value = Uri.decodeComponent(window.location.hash.substring(1));
+    } on ArgumentError {
+      // Ignore malformed URI component in hash
+    }
   }
   resize(Event('resize'));
   window.addEventListener('resize', resize.toJS);

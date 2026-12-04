@@ -177,12 +177,12 @@
 
       <label>Quick Examples</label>
       <div class="button-group">
-        <button type="button" class="preset-btn example-btn" data-regex="(a|b)*abb" data-test="ababb">ababb</button>
-        <button type="button" class="preset-btn example-btn" data-regex="\d+" data-test="12345">Digits</button>
-        <button type="button" class="preset-btn example-btn" data-regex="[a-zA-Z_]\w*" data-test="my_variable_12">Identifiers</button>
-        <button type="button" class="preset-btn example-btn" data-regex="[a-z]+@[a-z]+\.[a-z]+" data-test="hello@world.com">Simple Email</button>
-        <button type="button" class="preset-btn example-btn" data-regex="^a*b$" data-test="aaab">Anchored</button>
-        <button type="button" class="preset-btn example-btn" data-regex="a{2,4}" data-test="aaaaa">Ranges</button>
+        <button type="button" class="preset-btn example-btn" data-regex="(a|b)*abb" data-test="ababb aabb">ababb</button>
+        <button type="button" class="preset-btn example-btn" data-regex="\d{3}-\d{4}" data-test="Call 555-1234 or 800-5678">Digits</button>
+        <button type="button" class="preset-btn example-btn" data-regex="[a-zA-Z_]\w*" data-test="foo = bar_1 + _baz2">Identifiers</button>
+        <button type="button" class="preset-btn example-btn" data-regex="https?://[^/\s]+" data-test="Visit https://dart.dev and http://example.org">URLs</button>
+        <button type="button" class="preset-btn example-btn" data-regex="^a.+b$" data-test="axxxb">Anchored Dot</button>
+        <button type="button" class="preset-btn example-btn" data-regex="a{2,4}" data-test="a aa aaa aaaaa">Quantifiers</button>
       </div>
     </div>
 
@@ -199,7 +199,7 @@
         </div>
 
         <div id="match-details-container">
-          <label style="margin-top: 1.5rem;">Match Details (<span id="match-count">0</span> matches found)</label>
+          <label style="margin-top: 1.5rem;">Match Details (<span id="match-count">0 matches found</span>)</label>
           <div style="max-height: 15rem; overflow-y: auto; border: 1px solid var(--color-border); border-radius: 4px; padding: 0.5rem 1rem; background-color: var(--color-pre-bg);">
             <ul id="match-list" style="margin: 0; padding: 0; list-style: none; font-size: 1.35rem; font-family: var(--font-mono);">
               <!-- Populate dynamically -->
@@ -241,9 +241,9 @@ This playground demonstrates parsing regular expressions and compiling them dire
 
 ### Key Parser Features
 
-- **Extended Operators**: Supports concatenation, alternation (`|`), Kleene star (`*`), plus (`+`), optional (`?`), character classes, intersection (`&`), and complementation (`!`).
-- **Combinator Grammar**: Uses PetitParser expression combinators to handle operator precedence and grouping.
-- **AST to NFA Compilation**: Each AST node compiles to an NFA fragment with epsilon transitions, character predicates, and match anchors.
+- **Extended Syntax**: Supports literals, wildcard (`.`), start/end anchors (`^`, `$`), character classes (`[a-z]`, `[^...]`), shorthand escapes (`\d`, `\D`, `\w`, `\W`, `\s`, `\S`), concatenation, alternation (`|`), complement (`!`), and quantifiers (`*`, `+`, `?`, `{min,max}`).
+- **Combinator Grammar**: Uses `RegexpParserDefinition` and `ExpressionBuilder` to handle operator precedence and grouping cleanly.
+- **AST to NFA Compilation**: Compiles AST nodes into an `Nfa` with epsilon transitions, character predicates, wildcards, and position anchors (parsed `&` intersection nodes are shown in the AST but throw `UnsupportedError` on NFA compilation).
 - **Inspectable State Machine**: State transitions can be inspected directly to generate transition tables and highlight matches.
       </script>
     </div>

@@ -172,6 +172,8 @@
       word-break: break-all;
     }
     .copy-btn, .toggle-btn {
+      height: auto;
+      line-height: 1.4;
       padding: 0.4rem 1rem;
       font-size: 1.25rem;
       margin-bottom: 0;
@@ -279,9 +281,9 @@
       <div class="pagination" style="margin-top: 2rem;">
         <span id="results-count" style="font-weight: 600; color: var(--color-primary);"></span>
         <div>
-          <button id="prev-page-bottom" type="button" class="button button-outline" style="padding: 0.4rem 1.2rem; margin-bottom: 0;">&laquo; Prev</button>
+          <button id="prev-page-bottom" type="button" class="button button-outline" style="height: auto; line-height: 1.4; padding: 0.4rem 1.2rem; margin-bottom: 0;">&laquo; Prev</button>
           <span id="page-info-bottom" style="margin: 0 1rem; font-weight: bold;"></span>
-          <button id="next-page-bottom" type="button" class="button button-outline" style="padding: 0.4rem 1.2rem; margin-bottom: 0;">Next &raquo;</button>
+          <button id="next-page-bottom" type="button" class="button button-outline" style="height: auto; line-height: 1.4; padding: 0.4rem 1.2rem; margin-bottom: 0;">Next &raquo;</button>
         </div>
       </div>
     </div>
@@ -294,9 +296,10 @@ BibTeX is a reference management format commonly used alongside LaTeX documents 
 
 ### Key Parser Features
 
-- **Asynchronous Processing**: Parses bibliography entries progressively with progress reporting for larger files.
-- **Nested Delimiters**: Handles values delimited either by double quotes (`"..."`) or balanced curly braces (`{...}`), including nested braces used in LaTeX commands and accents.
-- **Normalized Field Extraction**: Extracts standard publication types, citation keys, and entry fields for filtering and searching.
+- **Chunked Streaming**: Uses `nodeParser` with `package:petitparser/stream.dart` (`parseWith`) to stream and parse multi-megabyte `.bib` files progressively with abort and progress support.
+- **Sealed Typed AST**: Models `@article`/`@inproceedings` entries (`BibTeXEntry`), `@string` macros (`BibTeXString`), `@preamble` (`BibTeXPreamble`), and `@comment` (`BibTeXComment`) as immutable `BibTeXNode` subclasses.
+- **Nested Delimiters & LaTeX Decoding**: Handles `"..."` and nested `{...}` values, converting LaTeX accents, formatting commands, dashes, and HTML entities via `normalizeFieldValue` and `LatexDecoderDefinition`.
+- **Diacritic-Insensitive Search**: Normalizes and folds diacritics so queries like `Muller` match `M\"uller` / `Müller`.
       </script>
     </div>
 

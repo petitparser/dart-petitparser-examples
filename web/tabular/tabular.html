@@ -31,14 +31,14 @@
 
       <div class="toolbar">
         <div class="toolbar-field">
-          <label for="format">Target Grammar Production</label>
+          <label for="format">Tabular Format</label>
           <select id="format">
             <option value="CSV">CSV: Comma-Separated Values</option>
             <option value="TSV">TSV: Tab-Separated Values</option>
           </select>
         </div>
         <div class="toolbar-action">
-          <button id="action" class="button">Parse Data</button>
+          <button type="button" id="action" class="button">Parse Data</button>
         </div>
       </div>
     </div>
@@ -57,9 +57,9 @@ Tabular text formats such as Comma-Separated Values (CSV) and Tab-Separated Valu
 
 ### Key Parser Features
 
-- **Configurable Grammar**: Built with a parameterized `TabularDefinition` where field delimiters (`,`, `\t`, `;`), quote characters (`"`), and line separators are configurable.
-- **RFC 4180 Quoting**: Parses multiline cell content, embedded delimiter characters, whitespace inside quotes, and escaped quotes (`""`).
-- **Line Endings**: Accommodates standard Windows (`\r\n`) and Unix (`\n`) newline conventions as well as optional trailing newlines.
+- **Configurable Grammar**: Built with a parameterized `TabularDefinition` supporting custom delimiters (`,`, `\t`), optional quoting (disabled via `failure()` in TSV), escape characters, and newline rules.
+- **CSV & TSV Escaping**: Handles RFC 4180 CSV quoting (multiline cells, embedded commas, doubled `""` quotes) as well as TSV backslash escapes (`\t`, `\n`, `\r`, `\\`).
+- **Line Endings**: Supports Windows (`\r\n`) and Unix (`\n`) line endings between records.
       </script>
     </div>
 

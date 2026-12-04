@@ -72,7 +72,7 @@
             <td class="custom" style="font-weight: 600; color: var(--color-accent);"></td>
             <td class="native" style="font-weight: 600; color: var(--color-success);"></td>
           </tr>
-          <tr id="output">
+          <tr id="output-row">
             <th>Parsed Output:</th>
             <td class="custom" style="font-family: var(--font-mono); font-size: 1.25rem; word-break: break-all;"></td>
             <td class="native" style="font-family: var(--font-mono); font-size: 1.25rem; word-break: break-all;"></td>
@@ -85,12 +85,12 @@
       <script type="text/markdown">
 ## About JSON Parser
 
-The **PetitParser JSON grammar** implements the [ECMA-404 JSON standard](https://www.json.org/) directly as composable Dart parser combinators.
+The **PetitParser JSON grammar** implements the [ECMA-404 JSON specification](https://ecma-international.org/publications-and-standards/standards/ecma-404/) directly as composable Dart parser combinators.
 
 ### Key Parser Features
 
-- **Grammar Structure**: Defined using modular rules for objects, arrays, strings with escape sequences, numbers, and boolean/null tokens.
-- **Pure Dart Execution**: Operates entirely within Dart bytecode or WebAssembly, enabling runtime inspection, debugging, and AST customization.
+- **Grammar Structure**: Defined using modular rules for objects, arrays, strings with Unicode/control escape sequences, numbers (including negative and scientific notation), and boolean/null tokens.
+- **Pure Dart Execution**: Compiles cleanly to JavaScript or WebAssembly (`JsonDefinition`), returning native Dart `Json` values without `dart:convert`.
 - **Extensible Grammar**: Can serve as a template to support custom variants such as JSON5, JSON with comments (JSONC), trailing commas, or alternative number formats.
 - **Comparative Benchmark**: Includes a live side-by-side benchmark comparing combinator parsing against platform-native `dart:convert`.
       </script>
