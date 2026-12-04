@@ -320,10 +320,12 @@ void applyFilters({bool resetPage = true}) {
       final booktitle = entry['booktitle'] ?? '';
       final journal = entry['journal'] ?? '';
       final annote = entry['annote'] ?? '';
+      final keywords = entry['keywords'] ?? '';
+      final keyword = entry['keyword'] ?? '';
       final abstractText = entry['abstract'] ?? '';
 
       final targetText =
-          '$key $title $author $booktitle $journal $annote $abstractText'
+          '$key $title $author $booktitle $journal $annote $keywords $keyword $abstractText'
               .toLowerCase();
 
       final matches =
