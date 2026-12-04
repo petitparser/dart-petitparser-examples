@@ -2,14 +2,20 @@ import 'package:petitparser/petitparser.dart';
 
 import 'evaluator.dart';
 
-/// The standard prolog parser definition.
-final _definition = PrologParserDefinition();
+/// The standard prolog parser definition for rules.
+final _rulesDefinition = PrologParserDefinition();
 
 /// A parser that reads Prolog rules into a list of [Rule] clauses.
-final Parser<List<Rule>> rulesParser = _definition.build();
+final Parser<List<Rule>> rulesParser = _rulesDefinition.build();
+
+/// The standard prolog parser definition for terms.
+final _termDefinition = PrologParserDefinition();
 
 /// A parser that reads a Prolog query into a [Term].
-final Parser<Term> termParser = _definition.buildFrom(_definition.term()).end();
+final Parser<Term> termParser = seq2(
+  epsilon().map((_) => _termDefinition.scope.clear(), hasSideEffects: true),
+  _termDefinition.buildFrom(_termDefinition.term()).end(),
+).map2((_, term) => term);
 
 /// Grammar definition that produces typed Prolog AST structures.
 class PrologParserDefinition extends GrammarDefinition<List<Rule>> {

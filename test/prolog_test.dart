@@ -261,5 +261,18 @@ void main() {
     test('token helper rejects invalid parser type', () {
       check(() => PrologParserDefinition().token(123)).throws<ArgumentError>();
     });
+
+    test(
+      'termParser does not alias variables from prior rulesParser scope',
+      () {
+        final db = Database.parse('''
+parent(ann, bob).
+ancestor(X, Y) :- parent(X, Y).
+''');
+        final query = Term.parse('ancestor(Y, X)');
+        check(db.query(query).map((node) => node.toString()).toList())
+            .deepEquals(['ancestor(ann, bob)']);
+      },
+    );
   });
 }
