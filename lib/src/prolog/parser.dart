@@ -13,13 +13,13 @@ final _termDefinition = PrologParserDefinition();
 
 /// A parser that reads a Prolog query into a [Term].
 final Parser<Term> termParser = seq2(
-  epsilon().map((_) => _termDefinition.scope.clear(), hasSideEffects: true),
+  epsilon().map((_) => _termDefinition._scope.clear(), hasSideEffects: true),
   _termDefinition.buildFrom(_termDefinition.term()).end(),
 ).map2((_, term) => term);
 
 /// Grammar definition that produces typed Prolog AST structures.
 class PrologParserDefinition extends GrammarDefinition<List<Rule>> {
-  final Map<String, Variable> scope = {};
+  final Map<String, Variable> _scope = {};
 
   @override
   Parser<List<Rule>> start() => ref0(rules).end();
@@ -28,7 +28,7 @@ class PrologParserDefinition extends GrammarDefinition<List<Rule>> {
 
   Parser<Rule> rule() =>
       seq4(
-        epsilon().map((_) => scope.clear(), hasSideEffects: true),
+        epsilon().map((_) => _scope.clear(), hasSideEffects: true),
         ref0(term),
         seq2(
           ref1(token, ':-'),
@@ -69,7 +69,7 @@ class PrologParserDefinition extends GrammarDefinition<List<Rule>> {
 
   Parser<Variable> variable() => ref0(variableToken).map((name) {
     if (name == '_') return Variable(name);
-    return scope.putIfAbsent(name, () => Variable(name));
+    return _scope.putIfAbsent(name, () => Variable(name));
   }, hasSideEffects: true);
 
   Parser<Value> value() => ref0(valueToken).map(Value.new);
