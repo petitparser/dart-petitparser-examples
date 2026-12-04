@@ -95,7 +95,6 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
   Parser<Token<String>> baseToken() => ref1(keyword, 'base');
   Parser<Token<String>> covariantToken() => ref1(keyword, 'covariant');
   Parser<Token<String>> deferredToken() => ref1(keyword, 'deferred');
-  Parser<Token<String>> dynamicToken() => ref1(keyword, 'dynamic');
   Parser<Token<String>> exportToken() => ref1(keyword, 'export');
   Parser<Token<String>> extensionToken() => ref1(keyword, 'extension');
   Parser<Token<String>> externalToken() => ref1(keyword, 'external');

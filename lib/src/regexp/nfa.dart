@@ -11,7 +11,7 @@ import 'pattern.dart';
 /// final nfa = Nfa.fromString('a*b+');
 /// print(nfa.matchAsPrefix('aaabb')?.group(0)); // 'aaabb'
 /// ```
-class Nfa extends RegexpPattern {
+final class Nfa extends RegexpPattern {
   /// Creates an NFA with given [start] and [end] states.
   new({required this.start, required this.end});
 
@@ -75,7 +75,7 @@ class Nfa extends RegexpPattern {
 }
 
 /// A state within a nondeterministic finite automaton ([Nfa]).
-class NfaState {
+final class NfaState {
   /// Creates an NFA state, marked as accepting when [isEnd] is `true`.
   new({required this.isEnd});
 

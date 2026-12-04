@@ -4,7 +4,7 @@ import 'ast.dart';
 import 'grammar.dart';
 
 /// Represents a highlighted text range with an associated CSS class.
-class HighlightSpan implements Comparable<HighlightSpan> {
+final class HighlightSpan implements Comparable<HighlightSpan> {
   const new(this.start, this.stop, this.cssClass);
 
   /// Start offset in source code.
@@ -31,7 +31,7 @@ class HighlightSpan implements Comparable<HighlightSpan> {
 ///
 /// Traverses the [MarkdownNode] AST produced by [MarkdownGrammarDefinition] to
 /// extract highlight spans without any regular expressions or duplicate grammars.
-class MarkdownHighlighter {
+final class MarkdownHighlighter {
   /// Creates a new [MarkdownHighlighter] instance.
   const new();
 

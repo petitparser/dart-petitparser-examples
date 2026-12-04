@@ -7,7 +7,7 @@ sealed class DartNode {
 }
 
 /// An annotation / metadata (`@deprecated`, `@override`, `@Route('/path')`).
-class AnnotationNode extends DartNode {
+final class AnnotationNode extends DartNode {
   const new({required this.name, this.arguments = const []});
 
   final String name;
@@ -28,7 +28,7 @@ sealed class DeclarationNode extends DartNode {
 }
 
 /// A complete Dart compilation unit (source file).
-class CompilationUnitNode extends DartNode {
+final class CompilationUnitNode extends DartNode {
   const new({
     this.hashbang,
     this.directives = const [],
@@ -50,7 +50,7 @@ sealed class DirectiveNode extends DartNode {
 }
 
 /// A library directive (`library;` or `library foo.bar;`).
-class LibraryDirectiveNode extends DirectiveNode {
+final class LibraryDirectiveNode extends DirectiveNode {
   const new([this.name]);
   final String? name;
 
@@ -59,7 +59,7 @@ class LibraryDirectiveNode extends DirectiveNode {
 }
 
 /// A part-of directive (`part of foo;` or `part of 'foo.dart';`).
-class PartOfDirectiveNode extends DirectiveNode {
+final class PartOfDirectiveNode extends DirectiveNode {
   const new(this.library);
   final String library;
 
@@ -68,7 +68,7 @@ class PartOfDirectiveNode extends DirectiveNode {
 }
 
 /// A part directive (`part 'foo.dart';`).
-class PartDirectiveNode extends DirectiveNode {
+final class PartDirectiveNode extends DirectiveNode {
   const new(this.uri);
   final String uri;
 
@@ -77,7 +77,7 @@ class PartDirectiveNode extends DirectiveNode {
 }
 
 /// A conditional configuration in a configurable URI (`if (dart.library.io) 'foo.dart'`).
-class ConfigurationUriNode extends DartNode {
+final class ConfigurationUriNode extends DartNode {
   const new({required this.name, this.value, required this.uri});
 
   final String name;
@@ -90,7 +90,7 @@ class ConfigurationUriNode extends DartNode {
 }
 
 /// An import directive (`import 'foo.dart' deferred as f show a, b;`).
-class ImportDirectiveNode extends DirectiveNode {
+final class ImportDirectiveNode extends DirectiveNode {
   const new({
     required this.uri,
     this.configurations = const [],
@@ -110,7 +110,7 @@ class ImportDirectiveNode extends DirectiveNode {
 }
 
 /// An export directive (`export 'foo.dart' show a, b;`).
-class ExportDirectiveNode extends DirectiveNode {
+final class ExportDirectiveNode extends DirectiveNode {
   const new({
     required this.uri,
     this.configurations = const [],
@@ -132,7 +132,7 @@ sealed class CombinatorNode extends DartNode {
 }
 
 /// A show combinator (`show a, b`).
-class ShowCombinatorNode extends CombinatorNode {
+final class ShowCombinatorNode extends CombinatorNode {
   const new(super.identifiers);
 
   @override
@@ -140,7 +140,7 @@ class ShowCombinatorNode extends CombinatorNode {
 }
 
 /// A hide combinator (`hide a, b`).
-class HideCombinatorNode extends CombinatorNode {
+final class HideCombinatorNode extends CombinatorNode {
   const new(super.identifiers);
 
   @override
@@ -148,7 +148,7 @@ class HideCombinatorNode extends CombinatorNode {
 }
 
 /// A class declaration.
-class ClassDeclarationNode extends DeclarationNode {
+final class ClassDeclarationNode extends DeclarationNode {
   const new({
     required this.name,
     this.modifiers = const [],
@@ -172,7 +172,7 @@ class ClassDeclarationNode extends DeclarationNode {
 }
 
 /// A mixin declaration.
-class MixinDeclarationNode extends DeclarationNode {
+final class MixinDeclarationNode extends DeclarationNode {
   const new({
     required this.name,
     this.isBase = false,
@@ -194,7 +194,7 @@ class MixinDeclarationNode extends DeclarationNode {
 }
 
 /// An extension declaration (`extension Foo<T> on Bar { ... }`).
-class ExtensionDeclarationNode extends DeclarationNode {
+final class ExtensionDeclarationNode extends DeclarationNode {
   const new({
     this.name,
     this.typeParameters = const [],
@@ -212,7 +212,7 @@ class ExtensionDeclarationNode extends DeclarationNode {
 }
 
 /// An extension type declaration (`extension type Foo(int i) { ... }`).
-class ExtensionTypeDeclarationNode extends DeclarationNode {
+final class ExtensionTypeDeclarationNode extends DeclarationNode {
   const new({
     required this.name,
     this.constructorName,
@@ -239,7 +239,7 @@ class ExtensionTypeDeclarationNode extends DeclarationNode {
 }
 
 /// An enum declaration (`enum Foo { a, b; void bar() {} }`).
-class EnumDeclarationNode extends DeclarationNode {
+final class EnumDeclarationNode extends DeclarationNode {
   const new({
     required this.name,
     this.typeParameters = const [],
@@ -261,7 +261,7 @@ class EnumDeclarationNode extends DeclarationNode {
 }
 
 /// An enum constant entry.
-class EnumConstantNode extends DartNode {
+final class EnumConstantNode extends DartNode {
   const new({
     required this.name,
     this.arguments = const [],
@@ -277,7 +277,7 @@ class EnumConstantNode extends DartNode {
 }
 
 /// A function or method declaration.
-class FunctionDeclarationNode extends DeclarationNode {
+final class FunctionDeclarationNode extends DeclarationNode {
   const new({
     required this.name,
     this.returnType,
@@ -309,7 +309,7 @@ class FunctionDeclarationNode extends DeclarationNode {
 }
 
 /// A constructor declaration.
-class ConstructorDeclarationNode extends DeclarationNode {
+final class ConstructorDeclarationNode extends DeclarationNode {
   const new({
     required this.name,
     this.constructorName,
@@ -343,7 +343,7 @@ sealed class ConstructorInitializerNode extends DartNode {
 }
 
 /// A super constructor call in an initializer list (`super(...)` or `super.named(...)`).
-class SuperConstructorInitializerNode extends ConstructorInitializerNode {
+final class SuperConstructorInitializerNode extends ConstructorInitializerNode {
   const new({this.constructorName, this.arguments = const []});
 
   final String? constructorName;
@@ -354,7 +354,8 @@ class SuperConstructorInitializerNode extends ConstructorInitializerNode {
 }
 
 /// A redirecting constructor call in an initializer list (`this(...)` or `this.named(...)`).
-class RedirectingConstructorInitializerNode extends ConstructorInitializerNode {
+final class RedirectingConstructorInitializerNode
+    extends ConstructorInitializerNode {
   const new({this.constructorName, this.arguments = const []});
 
   final String? constructorName;
@@ -366,7 +367,7 @@ class RedirectingConstructorInitializerNode extends ConstructorInitializerNode {
 }
 
 /// A field initializer in an initializer list (`field = expr` or `this.field = expr`).
-class FieldInitializerNode extends ConstructorInitializerNode {
+final class FieldInitializerNode extends ConstructorInitializerNode {
   const new({
     required this.fieldName,
     required this.value,
@@ -382,7 +383,7 @@ class FieldInitializerNode extends ConstructorInitializerNode {
 }
 
 /// An assert statement in an initializer list (`assert(...)`).
-class AssertInitializerNode extends ConstructorInitializerNode {
+final class AssertInitializerNode extends ConstructorInitializerNode {
   const new(this.assertStatement);
   final AssertStatementNode assertStatement;
 
@@ -391,7 +392,7 @@ class AssertInitializerNode extends ConstructorInitializerNode {
 }
 
 /// A field or top-level variable declaration.
-class FieldDeclarationNode extends DeclarationNode {
+final class FieldDeclarationNode extends DeclarationNode {
   const new({
     required this.variables,
     this.type,
@@ -415,7 +416,7 @@ class FieldDeclarationNode extends DeclarationNode {
 }
 
 /// An individual variable declarator with an optional initializer (`name = value`).
-class VariableDeclaratorNode extends DartNode {
+final class VariableDeclaratorNode extends DartNode {
   const new({required this.name, this.initializer});
 
   final String name;
@@ -427,7 +428,7 @@ class VariableDeclaratorNode extends DartNode {
 }
 
 /// A type alias declaration (`typedef Name<T> = Type;`).
-class TypeAliasDeclarationNode extends DeclarationNode {
+final class TypeAliasDeclarationNode extends DeclarationNode {
   const new({
     required this.name,
     this.typeParameters = const [],
@@ -477,7 +478,7 @@ sealed class ParameterNode extends DartNode {
 }
 
 /// A simple parameter.
-class SimpleParameterNode extends ParameterNode {
+final class SimpleParameterNode extends ParameterNode {
   const new({
     required super.name,
     super.type,
@@ -493,7 +494,7 @@ class SimpleParameterNode extends ParameterNode {
 }
 
 /// A function-typed formal parameter (`void callback(int x)`).
-class FunctionTypedParameterNode extends ParameterNode {
+final class FunctionTypedParameterNode extends ParameterNode {
   const new({
     required super.name,
     super.type,
@@ -519,7 +520,7 @@ sealed class FunctionBodyNode extends DartNode {
 }
 
 /// A block function body (`{ ... }`).
-class BlockFunctionBodyNode extends FunctionBodyNode {
+final class BlockFunctionBodyNode extends FunctionBodyNode {
   const new(this.block, {super.isAsync, super.isGenerator});
   final BlockStatementNode block;
 
@@ -528,7 +529,7 @@ class BlockFunctionBodyNode extends FunctionBodyNode {
 }
 
 /// An expression (arrow) function body (`=> expr;`).
-class ExpressionFunctionBodyNode extends FunctionBodyNode {
+final class ExpressionFunctionBodyNode extends FunctionBodyNode {
   const new(this.expression, {super.isAsync, super.isGenerator});
   final ExpressionNode expression;
 
@@ -537,7 +538,7 @@ class ExpressionFunctionBodyNode extends FunctionBodyNode {
 }
 
 /// An empty / native / abstract function body (`;`).
-class EmptyFunctionBodyNode extends FunctionBodyNode {
+final class EmptyFunctionBodyNode extends FunctionBodyNode {
   const new();
 
   @override
@@ -555,7 +556,7 @@ sealed class TypeNode extends DartNode {
 }
 
 /// A named type (`int`, `List<String>`, `prefix.Class?`).
-class NamedTypeNode extends TypeNode {
+final class NamedTypeNode extends TypeNode {
   const new({
     required this.name,
     this.typeArguments = const [],
@@ -571,7 +572,7 @@ class NamedTypeNode extends TypeNode {
 }
 
 /// A record type (`(int, String)`, `({int a, String b})`).
-class RecordTypeNode extends TypeNode {
+final class RecordTypeNode extends TypeNode {
   const new({
     this.positionalFields = const [],
     this.namedFields = const [],
@@ -587,7 +588,7 @@ class RecordTypeNode extends TypeNode {
 }
 
 /// A field inside a record type.
-class RecordTypeFieldNode extends DartNode {
+final class RecordTypeFieldNode extends DartNode {
   const new({required this.type, this.name});
 
   final TypeNode type;
@@ -599,7 +600,7 @@ class RecordTypeFieldNode extends DartNode {
 }
 
 /// A function type (`int Function(String)`).
-class FunctionTypeNode extends TypeNode {
+final class FunctionTypeNode extends TypeNode {
   const new({
     this.returnType,
     this.typeParameters = const [],
@@ -616,7 +617,7 @@ class FunctionTypeNode extends TypeNode {
 }
 
 /// A generic type parameter declaration (`T extends Object`).
-class TypeParameterNode extends DartNode {
+final class TypeParameterNode extends DartNode {
   const new({required this.name, this.bound});
 
   final String name;
@@ -637,7 +638,7 @@ sealed class StatementNode extends DartNode {
 }
 
 /// An empty statement (`;`).
-class EmptyStatementNode extends StatementNode {
+final class EmptyStatementNode extends StatementNode {
   const new();
 
   @override
@@ -645,7 +646,7 @@ class EmptyStatementNode extends StatementNode {
 }
 
 /// A block statement (`{ ... }`).
-class BlockStatementNode extends StatementNode {
+final class BlockStatementNode extends StatementNode {
   const new(this.statements);
   final List<StatementNode> statements;
 
@@ -654,7 +655,7 @@ class BlockStatementNode extends StatementNode {
 }
 
 /// An expression statement (`expr;`).
-class ExpressionStatementNode extends StatementNode {
+final class ExpressionStatementNode extends StatementNode {
   const new(this.expression);
   final ExpressionNode expression;
 
@@ -663,7 +664,7 @@ class ExpressionStatementNode extends StatementNode {
 }
 
 /// A function declaration statement (`void foo() {}`).
-class FunctionDeclarationStatementNode extends StatementNode {
+final class FunctionDeclarationStatementNode extends StatementNode {
   const new(this.declaration);
   final FunctionDeclarationNode declaration;
 
@@ -672,7 +673,7 @@ class FunctionDeclarationStatementNode extends StatementNode {
 }
 
 /// A variable declaration statement (`var x = 1;`, `int a, b;`).
-class VariableDeclarationStatementNode extends StatementNode {
+final class VariableDeclarationStatementNode extends StatementNode {
   const new({
     required this.variables,
     this.type,
@@ -695,7 +696,7 @@ class VariableDeclarationStatementNode extends StatementNode {
 }
 
 /// A pattern variable declaration statement (`var (a, b) = pair;`).
-class PatternVariableDeclarationStatementNode extends StatementNode {
+final class PatternVariableDeclarationStatementNode extends StatementNode {
   const new({
     required this.keyword,
     required this.pattern,
@@ -712,7 +713,7 @@ class PatternVariableDeclarationStatementNode extends StatementNode {
 }
 
 /// An if statement, with optional pattern matching (`if (x case int y) ...`).
-class IfStatementNode extends StatementNode {
+final class IfStatementNode extends StatementNode {
   const new({
     required this.condition,
     this.casePattern,
@@ -732,7 +733,7 @@ class IfStatementNode extends StatementNode {
 }
 
 /// A switch statement.
-class SwitchStatementNode extends StatementNode {
+final class SwitchStatementNode extends StatementNode {
   const new({required this.expression, this.cases = const []});
 
   final ExpressionNode expression;
@@ -744,7 +745,7 @@ class SwitchStatementNode extends StatementNode {
 }
 
 /// A case group in a switch statement.
-class SwitchPatternCaseNode extends DartNode {
+final class SwitchPatternCaseNode extends DartNode {
   const new({
     this.labels = const [],
     this.patterns = const [],
@@ -764,7 +765,7 @@ class SwitchPatternCaseNode extends DartNode {
 }
 
 /// A traditional for loop (`for (init; cond; update) body`).
-class ForStatementNode extends StatementNode {
+final class ForStatementNode extends StatementNode {
   const new({
     this.initialization,
     this.condition,
@@ -782,7 +783,7 @@ class ForStatementNode extends StatementNode {
 }
 
 /// A for-in loop (`for (var x in iterable) body`).
-class ForInStatementNode extends StatementNode {
+final class ForInStatementNode extends StatementNode {
   const new({
     this.variable,
     this.pattern,
@@ -802,7 +803,7 @@ class ForInStatementNode extends StatementNode {
 }
 
 /// A while loop.
-class WhileStatementNode extends StatementNode {
+final class WhileStatementNode extends StatementNode {
   const new({required this.condition, required this.body});
 
   final ExpressionNode condition;
@@ -813,7 +814,7 @@ class WhileStatementNode extends StatementNode {
 }
 
 /// A do-while loop.
-class DoWhileStatementNode extends StatementNode {
+final class DoWhileStatementNode extends StatementNode {
   const new({required this.body, required this.condition});
 
   final StatementNode body;
@@ -824,7 +825,7 @@ class DoWhileStatementNode extends StatementNode {
 }
 
 /// A try-catch-finally statement.
-class TryStatementNode extends StatementNode {
+final class TryStatementNode extends StatementNode {
   const new({
     required this.body,
     this.catchClauses = const [],
@@ -840,7 +841,7 @@ class TryStatementNode extends StatementNode {
 }
 
 /// A catch or on clause in a try statement.
-class CatchClauseNode extends DartNode {
+final class CatchClauseNode extends DartNode {
   const new({
     this.exceptionType,
     this.exceptionParameter,
@@ -858,7 +859,7 @@ class CatchClauseNode extends DartNode {
 }
 
 /// A return statement (`return expr;`).
-class ReturnStatementNode extends StatementNode {
+final class ReturnStatementNode extends StatementNode {
   const new([this.expression]);
   final ExpressionNode? expression;
 
@@ -867,7 +868,7 @@ class ReturnStatementNode extends StatementNode {
 }
 
 /// A break statement (`break [label];`).
-class BreakStatementNode extends StatementNode {
+final class BreakStatementNode extends StatementNode {
   const new([this.label]);
   final String? label;
 
@@ -876,7 +877,7 @@ class BreakStatementNode extends StatementNode {
 }
 
 /// A continue statement (`continue [label];`).
-class ContinueStatementNode extends StatementNode {
+final class ContinueStatementNode extends StatementNode {
   const new([this.label]);
   final String? label;
 
@@ -885,7 +886,7 @@ class ContinueStatementNode extends StatementNode {
 }
 
 /// A rethrow statement (`rethrow;`).
-class RethrowStatementNode extends StatementNode {
+final class RethrowStatementNode extends StatementNode {
   const new();
 
   @override
@@ -893,7 +894,7 @@ class RethrowStatementNode extends StatementNode {
 }
 
 /// A yield statement (`yield expr;` or `yield* expr;`).
-class YieldStatementNode extends StatementNode {
+final class YieldStatementNode extends StatementNode {
   const new(this.expression, {this.isStar = false});
   final ExpressionNode expression;
   final bool isStar;
@@ -903,7 +904,7 @@ class YieldStatementNode extends StatementNode {
 }
 
 /// An assert statement (`assert(cond, message);`).
-class AssertStatementNode extends StatementNode {
+final class AssertStatementNode extends StatementNode {
   const new(this.condition, [this.message]);
   final ExpressionNode condition;
   final ExpressionNode? message;
@@ -913,7 +914,7 @@ class AssertStatementNode extends StatementNode {
 }
 
 /// A labeled statement (`label: statement`).
-class LabeledStatementNode extends StatementNode {
+final class LabeledStatementNode extends StatementNode {
   const new({required this.label, required this.statement});
 
   final String label;
@@ -933,7 +934,7 @@ sealed class PatternNode extends DartNode {
 }
 
 /// A constant pattern (literal, identifier, const expression).
-class ConstantPatternNode extends PatternNode {
+final class ConstantPatternNode extends PatternNode {
   const new(this.expression);
   final ExpressionNode expression;
 
@@ -942,7 +943,7 @@ class ConstantPatternNode extends PatternNode {
 }
 
 /// A variable pattern (`var x`, `final int x`, `int x`).
-class VariablePatternNode extends PatternNode {
+final class VariablePatternNode extends PatternNode {
   const new({
     required this.name,
     this.type,
@@ -960,7 +961,7 @@ class VariablePatternNode extends PatternNode {
 }
 
 /// A wildcard pattern (`_` or `int _`).
-class WildcardPatternNode extends PatternNode {
+final class WildcardPatternNode extends PatternNode {
   const new([this.type]);
   final TypeNode? type;
 
@@ -969,7 +970,7 @@ class WildcardPatternNode extends PatternNode {
 }
 
 /// A relational pattern (`> 5`, `<= 10`).
-class RelationalPatternNode extends PatternNode {
+final class RelationalPatternNode extends PatternNode {
   const new({required this.operator, required this.operand});
 
   final String operator;
@@ -980,7 +981,7 @@ class RelationalPatternNode extends PatternNode {
 }
 
 /// A logical-and or logical-or pattern (`p1 && p2`, `p1 || p2`).
-class LogicalPatternNode extends PatternNode {
+final class LogicalPatternNode extends PatternNode {
   const new({required this.left, required this.operator, required this.right});
 
   final PatternNode left;
@@ -992,7 +993,7 @@ class LogicalPatternNode extends PatternNode {
 }
 
 /// A cast pattern (`pattern as Type`).
-class CastPatternNode extends PatternNode {
+final class CastPatternNode extends PatternNode {
   const new(this.pattern, this.type);
   final PatternNode pattern;
   final TypeNode type;
@@ -1002,7 +1003,7 @@ class CastPatternNode extends PatternNode {
 }
 
 /// A null-check pattern (`pattern?`).
-class NullCheckPatternNode extends PatternNode {
+final class NullCheckPatternNode extends PatternNode {
   const new(this.pattern);
   final PatternNode pattern;
 
@@ -1011,7 +1012,7 @@ class NullCheckPatternNode extends PatternNode {
 }
 
 /// A null-assert pattern (`pattern!`).
-class NullAssertPatternNode extends PatternNode {
+final class NullAssertPatternNode extends PatternNode {
   const new(this.pattern);
   final PatternNode pattern;
 
@@ -1020,7 +1021,7 @@ class NullAssertPatternNode extends PatternNode {
 }
 
 /// A parenthesized pattern (`(pattern)`).
-class ParenthesizedPatternNode extends PatternNode {
+final class ParenthesizedPatternNode extends PatternNode {
   const new(this.pattern);
   final PatternNode pattern;
 
@@ -1029,7 +1030,7 @@ class ParenthesizedPatternNode extends PatternNode {
 }
 
 /// A list pattern (`[a, b, ...rest]`).
-class ListPatternNode extends PatternNode {
+final class ListPatternNode extends PatternNode {
   const new({this.typeArguments = const [], this.elements = const []});
 
   final List<TypeNode> typeArguments;
@@ -1040,7 +1041,7 @@ class ListPatternNode extends PatternNode {
 }
 
 /// A rest element in a list pattern (`...` or `...rest`).
-class RestPatternNode extends PatternNode {
+final class RestPatternNode extends PatternNode {
   const new([this.subPattern]);
   final PatternNode? subPattern;
 
@@ -1049,7 +1050,7 @@ class RestPatternNode extends PatternNode {
 }
 
 /// A map pattern (`{'k': v}`).
-class MapPatternNode extends PatternNode {
+final class MapPatternNode extends PatternNode {
   const new({this.typeArguments = const [], this.entries = const []});
 
   final List<TypeNode> typeArguments;
@@ -1060,7 +1061,7 @@ class MapPatternNode extends PatternNode {
 }
 
 /// A key-value pair in a map pattern.
-class MapPatternEntryNode extends DartNode {
+final class MapPatternEntryNode extends DartNode {
   const new({required this.key, required this.value});
 
   final ExpressionNode key;
@@ -1071,7 +1072,7 @@ class MapPatternEntryNode extends DartNode {
 }
 
 /// A record pattern (`(a, b)`, `(name: a)`).
-class RecordPatternNode extends PatternNode {
+final class RecordPatternNode extends PatternNode {
   const new({this.fields = const []});
 
   final List<PatternFieldNode> fields;
@@ -1081,7 +1082,7 @@ class RecordPatternNode extends PatternNode {
 }
 
 /// An object pattern (`Point(x: var x, y: 0)`).
-class ObjectPatternNode extends PatternNode {
+final class ObjectPatternNode extends PatternNode {
   const new({required this.type, this.fields = const []});
 
   final TypeNode type;
@@ -1092,7 +1093,7 @@ class ObjectPatternNode extends PatternNode {
 }
 
 /// A field within an object or record pattern.
-class PatternFieldNode extends DartNode {
+final class PatternFieldNode extends DartNode {
   const new({this.name, required this.pattern});
 
   final String? name;
@@ -1119,7 +1120,7 @@ sealed class LiteralNode<T> extends ExpressionNode {
 }
 
 /// An integer literal (`42`, `0xCAFE`).
-class IntegerLiteralNode extends LiteralNode<int> {
+final class IntegerLiteralNode extends LiteralNode<int> {
   const new(super.value);
 
   @override
@@ -1127,7 +1128,7 @@ class IntegerLiteralNode extends LiteralNode<int> {
 }
 
 /// A double literal (`3.14`, `1e-5`).
-class DoubleLiteralNode extends LiteralNode<double> {
+final class DoubleLiteralNode extends LiteralNode<double> {
   const new(super.value);
 
   @override
@@ -1135,7 +1136,7 @@ class DoubleLiteralNode extends LiteralNode<double> {
 }
 
 /// A boolean literal (`true`, `false`).
-class BooleanLiteralNode extends LiteralNode<bool> {
+final class BooleanLiteralNode extends LiteralNode<bool> {
   const new(super.value);
 
   @override
@@ -1143,7 +1144,7 @@ class BooleanLiteralNode extends LiteralNode<bool> {
 }
 
 /// A string literal (`'hello'`, `"world"`, `r'raw'`).
-class StringLiteralNode extends LiteralNode<String> {
+final class StringLiteralNode extends LiteralNode<String> {
   const new(super.value, {this.isRaw = false});
   final bool isRaw;
 
@@ -1152,7 +1153,7 @@ class StringLiteralNode extends LiteralNode<String> {
 }
 
 /// An interpolated string (`'hello $name'`).
-class InterpolatedStringNode extends ExpressionNode {
+final class InterpolatedStringNode extends ExpressionNode {
   const new(this.parts);
   final List<DartNode> parts;
 
@@ -1161,7 +1162,7 @@ class InterpolatedStringNode extends ExpressionNode {
 }
 
 /// A null literal (`null`).
-class NullLiteralNode extends LiteralNode<void> {
+final class NullLiteralNode extends LiteralNode<void> {
   const new() : super(null);
 
   @override
@@ -1169,7 +1170,7 @@ class NullLiteralNode extends LiteralNode<void> {
 }
 
 /// A symbol literal (`#foo`).
-class SymbolLiteralNode extends LiteralNode<String> {
+final class SymbolLiteralNode extends LiteralNode<String> {
   const new(super.value);
 
   @override
@@ -1177,7 +1178,7 @@ class SymbolLiteralNode extends LiteralNode<String> {
 }
 
 /// An identifier expression.
-class IdentifierNode extends ExpressionNode {
+final class IdentifierNode extends ExpressionNode {
   const new(this.name);
   final String name;
 
@@ -1186,7 +1187,7 @@ class IdentifierNode extends ExpressionNode {
 }
 
 /// A binary expression (`a + b`, `x && y`, `a = b`).
-class BinaryExpressionNode extends ExpressionNode {
+final class BinaryExpressionNode extends ExpressionNode {
   const new({required this.left, required this.operator, required this.right});
 
   final ExpressionNode left;
@@ -1198,7 +1199,7 @@ class BinaryExpressionNode extends ExpressionNode {
 }
 
 /// A prefix or postfix unary expression (`-a`, `!b`, `c++`, `d--`).
-class UnaryExpressionNode extends ExpressionNode {
+final class UnaryExpressionNode extends ExpressionNode {
   const new({
     required this.operator,
     required this.operand,
@@ -1215,7 +1216,7 @@ class UnaryExpressionNode extends ExpressionNode {
 }
 
 /// A ternary conditional expression (`a ? b : c`).
-class ConditionalExpressionNode extends ExpressionNode {
+final class ConditionalExpressionNode extends ExpressionNode {
   const new({
     required this.condition,
     required this.thenExpression,
@@ -1232,7 +1233,7 @@ class ConditionalExpressionNode extends ExpressionNode {
 }
 
 /// An if-null expression (`a ?? b`).
-class IfNullExpressionNode extends ExpressionNode {
+final class IfNullExpressionNode extends ExpressionNode {
   const new({required this.left, required this.right});
 
   final ExpressionNode left;
@@ -1243,7 +1244,7 @@ class IfNullExpressionNode extends ExpressionNode {
 }
 
 /// A cascade expression (`a..b()..c = 1`).
-class CascadeExpressionNode extends ExpressionNode {
+final class CascadeExpressionNode extends ExpressionNode {
   const new({
     required this.target,
     required this.cascadeSections,
@@ -1259,7 +1260,7 @@ class CascadeExpressionNode extends ExpressionNode {
 }
 
 /// An invocation expression (`foo(1, a: 2)` or `bar<T>()`).
-class InvocationExpressionNode extends ExpressionNode {
+final class InvocationExpressionNode extends ExpressionNode {
   const new({
     required this.target,
     this.typeArguments = const [],
@@ -1275,7 +1276,7 @@ class InvocationExpressionNode extends ExpressionNode {
 }
 
 /// A function call argument (`expr` or `name: expr`).
-class ArgumentNode extends DartNode {
+final class ArgumentNode extends DartNode {
   const new({this.name, required this.value});
 
   final String? name;
@@ -1286,7 +1287,7 @@ class ArgumentNode extends DartNode {
 }
 
 /// A property access expression (`a.b` or `a?.b`).
-class PropertyAccessNode extends ExpressionNode {
+final class PropertyAccessNode extends ExpressionNode {
   const new({
     required this.target,
     required this.propertyName,
@@ -1303,7 +1304,7 @@ class PropertyAccessNode extends ExpressionNode {
 }
 
 /// An index expression (`a[0]` or `a?[0]`).
-class IndexExpressionNode extends ExpressionNode {
+final class IndexExpressionNode extends ExpressionNode {
   const new({
     required this.target,
     required this.index,
@@ -1320,7 +1321,7 @@ class IndexExpressionNode extends ExpressionNode {
 }
 
 /// A parenthesized expression (`(expr)`).
-class ParenthesizedExpressionNode extends ExpressionNode {
+final class ParenthesizedExpressionNode extends ExpressionNode {
   const new(this.expression);
   final ExpressionNode expression;
 
@@ -1329,7 +1330,7 @@ class ParenthesizedExpressionNode extends ExpressionNode {
 }
 
 /// A `this` expression.
-class ThisExpressionNode extends ExpressionNode {
+final class ThisExpressionNode extends ExpressionNode {
   const new();
 
   @override
@@ -1337,7 +1338,7 @@ class ThisExpressionNode extends ExpressionNode {
 }
 
 /// A `super` expression.
-class SuperExpressionNode extends ExpressionNode {
+final class SuperExpressionNode extends ExpressionNode {
   const new();
 
   @override
@@ -1345,7 +1346,7 @@ class SuperExpressionNode extends ExpressionNode {
 }
 
 /// A throw expression (`throw expr`).
-class ThrowExpressionNode extends ExpressionNode {
+final class ThrowExpressionNode extends ExpressionNode {
   const new(this.expression);
   final ExpressionNode expression;
 
@@ -1354,7 +1355,7 @@ class ThrowExpressionNode extends ExpressionNode {
 }
 
 /// An await expression (`await expr`).
-class AwaitExpressionNode extends ExpressionNode {
+final class AwaitExpressionNode extends ExpressionNode {
   const new(this.expression);
   final ExpressionNode expression;
 
@@ -1363,7 +1364,7 @@ class AwaitExpressionNode extends ExpressionNode {
 }
 
 /// A type test expression (`a is T` or `a is! T`).
-class TypeTestExpressionNode extends ExpressionNode {
+final class TypeTestExpressionNode extends ExpressionNode {
   const new({
     required this.expression,
     required this.type,
@@ -1380,7 +1381,7 @@ class TypeTestExpressionNode extends ExpressionNode {
 }
 
 /// A type cast expression (`a as T`).
-class TypeCastExpressionNode extends ExpressionNode {
+final class TypeCastExpressionNode extends ExpressionNode {
   const new({required this.expression, required this.type});
 
   final ExpressionNode expression;
@@ -1391,7 +1392,7 @@ class TypeCastExpressionNode extends ExpressionNode {
 }
 
 /// A switch expression (`switch (x) { 1 => 'a', _ => 'b' }`).
-class SwitchExpressionNode extends ExpressionNode {
+final class SwitchExpressionNode extends ExpressionNode {
   const new({required this.expression, required this.cases});
 
   final ExpressionNode expression;
@@ -1402,7 +1403,7 @@ class SwitchExpressionNode extends ExpressionNode {
 }
 
 /// A case in a switch expression (`pattern [when guard] => body`).
-class SwitchExpressionCaseNode extends DartNode {
+final class SwitchExpressionCaseNode extends DartNode {
   const new({required this.pattern, this.whenGuard, required this.body});
 
   final PatternNode pattern;
@@ -1414,7 +1415,7 @@ class SwitchExpressionCaseNode extends DartNode {
 }
 
 /// A collection literal (List, Set, or Map).
-class CollectionLiteralNode extends ExpressionNode {
+final class CollectionLiteralNode extends ExpressionNode {
   const new({
     this.typeArguments = const [],
     this.elements = const [],
@@ -1435,7 +1436,7 @@ sealed class CollectionElementNode extends DartNode {
 }
 
 /// An expression element in a collection (`[a, b]` or `[?a, ?b]`).
-class ExpressionElementNode extends CollectionElementNode {
+final class ExpressionElementNode extends CollectionElementNode {
   const new(this.expression, {this.isNullAware = false});
   final ExpressionNode expression;
   final bool isNullAware;
@@ -1446,7 +1447,7 @@ class ExpressionElementNode extends CollectionElementNode {
 }
 
 /// A key-value pair element in a map (`{'k': v}` or `{?k: ?v}`).
-class MapEntryElementNode extends CollectionElementNode {
+final class MapEntryElementNode extends CollectionElementNode {
   const new({
     required this.key,
     required this.value,
@@ -1465,7 +1466,7 @@ class MapEntryElementNode extends CollectionElementNode {
 }
 
 /// A spread element in a collection (`...list` or `...?list`).
-class SpreadElementNode extends CollectionElementNode {
+final class SpreadElementNode extends CollectionElementNode {
   const new({required this.expression, this.isNullAware = false});
 
   final ExpressionNode expression;
@@ -1477,7 +1478,7 @@ class SpreadElementNode extends CollectionElementNode {
 }
 
 /// An if-element in a collection (`if (c) a else b` or `if (x case p) a`).
-class IfElementNode extends CollectionElementNode {
+final class IfElementNode extends CollectionElementNode {
   const new({
     required this.condition,
     this.casePattern,
@@ -1496,26 +1497,8 @@ class IfElementNode extends CollectionElementNode {
   String toString() => 'IfElementNode($condition)';
 }
 
-/// Traditional for-loop parts (`init; cond; updates`).
-class ForPartsClassic {
-  const new({this.init, this.condition, this.updates = const []});
-
-  final StatementNode? init;
-  final ExpressionNode? condition;
-  final List<ExpressionNode> updates;
-}
-
-/// For-in loop parts (`variable/pattern in iterable`).
-class ForPartsIn {
-  const new({this.variable, this.pattern, required this.iterable});
-
-  final VariableDeclarationStatementNode? variable;
-  final PatternNode? pattern;
-  final ExpressionNode iterable;
-}
-
 /// A traditional for-element in a collection (`for (init; cond; update) element`).
-class ForElementNode extends CollectionElementNode {
+final class ForElementNode extends CollectionElementNode {
   const new({
     this.initialization,
     this.condition,
@@ -1533,7 +1516,7 @@ class ForElementNode extends CollectionElementNode {
 }
 
 /// A for-in element in a collection (`for (var x in iterable) element`).
-class ForInElementNode extends CollectionElementNode {
+final class ForInElementNode extends CollectionElementNode {
   const new({
     this.variable,
     this.pattern,
@@ -1553,7 +1536,7 @@ class ForInElementNode extends CollectionElementNode {
 }
 
 /// A record literal (`(1, 2)` or `(a: 1, b: 2)`).
-class RecordLiteralNode extends ExpressionNode {
+final class RecordLiteralNode extends ExpressionNode {
   const new({this.fields = const [], this.isConst = false});
 
   final List<RecordLiteralFieldNode> fields;
@@ -1564,7 +1547,7 @@ class RecordLiteralNode extends ExpressionNode {
 }
 
 /// A field within a record literal.
-class RecordLiteralFieldNode extends DartNode {
+final class RecordLiteralFieldNode extends DartNode {
   const new({this.name, required this.value});
 
   final String? name;
@@ -1576,7 +1559,7 @@ class RecordLiteralFieldNode extends DartNode {
 }
 
 /// An anonymous function / lambda expression (`(x) => x + 1` or `(x) { ... }`).
-class FunctionExpressionNode extends ExpressionNode {
+final class FunctionExpressionNode extends ExpressionNode {
   const new({
     this.typeParameters = const [],
     this.parameters = const [],

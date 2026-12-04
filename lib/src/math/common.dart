@@ -4,7 +4,7 @@ import 'dart:math';
 const constants = {'e': e, 'pi': pi};
 
 /// Single-argument mathematical functions mapped to unary evaluation closures.
-final functions1 = {
+const Map<String, num Function(num)> functions1 = {
   'acos': acos,
   'asin': asin,
   'atan': atan,
@@ -14,13 +14,25 @@ final functions1 = {
   'sin': sin,
   'sqrt': sqrt,
   'tan': tan,
-  'abs': (num x) => x.abs(),
-  'ceil': (num x) => x.ceil(),
-  'floor': (num x) => x.floor(),
-  'round': (num x) => x.round(),
-  'sign': (num x) => x.sign,
-  'truncate': (num x) => x.truncate(),
+  'abs': _abs,
+  'ceil': _ceil,
+  'floor': _floor,
+  'round': _round,
+  'sign': _sign,
+  'truncate': _truncate,
 };
 
 /// Two-argument mathematical functions mapped to binary evaluation closures.
-final functions2 = {'atan2': atan2, 'max': max, 'min': min, 'pow': pow};
+const Map<String, num Function(num, num)> functions2 = {
+  'atan2': atan2,
+  'max': max,
+  'min': min,
+  'pow': pow,
+};
+
+num _abs(num x) => x.abs();
+num _ceil(num x) => x.ceil();
+num _floor(num x) => x.floor();
+num _round(num x) => x.round();
+num _sign(num x) => x.sign;
+num _truncate(num x) => x.truncate();

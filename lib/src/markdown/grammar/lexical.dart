@@ -27,9 +27,6 @@ mixin MarkdownLexicalGrammar on GrammarDefinition<DocumentNode> {
     ref0(newlineSequence),
   ).flatten(message: 'blank line expected');
 
-  /// Matches one or more consecutive blank lines.
-  Parser<List<String>> blankLines() => ref0(blankLine).plus();
-
   /// Matches an escaped ASCII punctuation character, returning the unescaped character.
   Parser<String> escapedChar() => seq2(
     char(r'\'),
@@ -51,8 +48,4 @@ mixin MarkdownLexicalGrammar on GrammarDefinition<DocumentNode> {
     ].toChoiceParser(),
     char(';'),
   ).flatten(message: 'HTML entity expected');
-
-  /// Matches any single ASCII punctuation character.
-  Parser<String> asciiPunctuation() =>
-      pattern('!"#\$%&\'()*+,-./:;<=>?@[\\]^_`{|}~');
 }

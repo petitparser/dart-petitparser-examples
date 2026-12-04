@@ -99,7 +99,7 @@ class BibTeXDefinition extends GrammarDefinition<List<BibTeXNode>> {
     ref0(fieldStringWithinQuotes),
     char('"'),
   ).flatten(message: 'quoted string expected');
-  Parser<List> fieldStringWithinQuotes() =>
+  Parser<List<Object?>> fieldStringWithinQuotes() =>
       [ref0(fieldCharWithinQuotes), escapeChar].toChoiceParser().star();
   Parser<String> fieldCharWithinQuotes() => pattern(r'^\"').plusString();
 
@@ -109,7 +109,7 @@ class BibTeXDefinition extends GrammarDefinition<List<BibTeXNode>> {
     ref0(fieldStringWithinBraces),
     char('}'),
   ).flatten(message: 'braced string expected');
-  Parser<List> fieldStringWithinBraces() => [
+  Parser<List<Object?>> fieldStringWithinBraces() => [
     ref0(fieldCharWithinBraces),
     escapeChar,
     seq3(char('{'), ref0(fieldStringWithinBraces), char('}')),

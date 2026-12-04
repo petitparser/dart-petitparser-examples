@@ -1,7 +1,7 @@
 import 'ast.dart';
 
 /// Renders a [MarkdownNode] tree into an HTML string.
-class MarkdownHtmlRenderer implements MarkdownVisitor<String> {
+final class MarkdownHtmlRenderer implements MarkdownVisitor<String> {
   const new();
 
   /// Escapes special HTML characters (`&`, `<`, `>`, `"`).

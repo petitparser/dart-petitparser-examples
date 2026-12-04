@@ -16,7 +16,7 @@ sealed class ModNode extends PythonNode {
 }
 
 /// A standard Python module consisting of a sequence of statements.
-class ModuleNode extends ModNode {
+final class ModuleNode extends ModNode {
   const new({this.body = const []});
 
   final List<StatementNode> body;
@@ -26,7 +26,7 @@ class ModuleNode extends ModNode {
 }
 
 /// An interactive Python statement sequence.
-class InteractiveNode extends ModNode {
+final class InteractiveNode extends ModNode {
   const new({this.body = const []});
 
   final List<StatementNode> body;
@@ -36,7 +36,7 @@ class InteractiveNode extends ModNode {
 }
 
 /// An expression parsed as a top-level module (eval context).
-class ExpressionModuleNode extends ModNode {
+final class ExpressionModuleNode extends ModNode {
   const new(this.body);
 
   final ExpressionNode body;
@@ -55,7 +55,7 @@ sealed class StatementNode extends PythonNode {
 }
 
 /// Function definition statement (`def name(params): body`).
-class FunctionDefNode extends StatementNode {
+final class FunctionDefNode extends StatementNode {
   const new({
     required this.name,
     required this.args,
@@ -78,7 +78,7 @@ class FunctionDefNode extends StatementNode {
 }
 
 /// Asynchronous function definition statement (`async def name(params): body`).
-class AsyncFunctionDefNode extends StatementNode {
+final class AsyncFunctionDefNode extends StatementNode {
   const new({
     required this.name,
     required this.args,
@@ -101,7 +101,7 @@ class AsyncFunctionDefNode extends StatementNode {
 }
 
 /// Class definition statement (`class Name(bases): body`).
-class ClassDefNode extends StatementNode {
+final class ClassDefNode extends StatementNode {
   const new({
     required this.name,
     required this.body,
@@ -124,7 +124,7 @@ class ClassDefNode extends StatementNode {
 }
 
 /// Return statement (`return value`).
-class ReturnNode extends StatementNode {
+final class ReturnNode extends StatementNode {
   const new([this.value]);
 
   final ExpressionNode? value;
@@ -134,7 +134,7 @@ class ReturnNode extends StatementNode {
 }
 
 /// Delete statement (`del x, y`).
-class DeleteNode extends StatementNode {
+final class DeleteNode extends StatementNode {
   const new(this.targets);
 
   final List<ExpressionNode> targets;
@@ -144,7 +144,7 @@ class DeleteNode extends StatementNode {
 }
 
 /// Assignment statement (`x = y = 1`).
-class AssignNode extends StatementNode {
+final class AssignNode extends StatementNode {
   const new({required this.targets, required this.value});
 
   final List<ExpressionNode> targets;
@@ -155,7 +155,7 @@ class AssignNode extends StatementNode {
 }
 
 /// Augmented assignment statement (`x += 1`).
-class AugAssignNode extends StatementNode {
+final class AugAssignNode extends StatementNode {
   const new({
     required this.target,
     required this.operator,
@@ -171,7 +171,7 @@ class AugAssignNode extends StatementNode {
 }
 
 /// Annotated assignment statement (`x: int = 1`).
-class AnnAssignNode extends StatementNode {
+final class AnnAssignNode extends StatementNode {
   const new({required this.target, required this.annotation, this.value});
 
   final ExpressionNode target;
@@ -183,7 +183,7 @@ class AnnAssignNode extends StatementNode {
 }
 
 /// PEP 695 type alias statement (`type X[T] = int`).
-class TypeAliasNode extends StatementNode {
+final class TypeAliasNode extends StatementNode {
   const new({
     required this.name,
     required this.value,
@@ -199,7 +199,7 @@ class TypeAliasNode extends StatementNode {
 }
 
 /// For loop statement (`for x in iter: body else: orelse`).
-class ForNode extends StatementNode {
+final class ForNode extends StatementNode {
   const new({
     required this.target,
     required this.iter,
@@ -218,7 +218,7 @@ class ForNode extends StatementNode {
 }
 
 /// Async for loop statement (`async for x in iter: body else: orelse`).
-class AsyncForNode extends StatementNode {
+final class AsyncForNode extends StatementNode {
   const new({
     required this.target,
     required this.iter,
@@ -237,7 +237,7 @@ class AsyncForNode extends StatementNode {
 }
 
 /// While loop statement (`while test: body else: orelse`).
-class WhileNode extends StatementNode {
+final class WhileNode extends StatementNode {
   const new({required this.test, required this.body, this.orelse = const []});
 
   final ExpressionNode test;
@@ -249,7 +249,7 @@ class WhileNode extends StatementNode {
 }
 
 /// If statement (`if test: body elif ... else: orelse`).
-class IfNode extends StatementNode {
+final class IfNode extends StatementNode {
   const new({required this.test, required this.body, this.orelse = const []});
 
   final ExpressionNode test;
@@ -261,7 +261,7 @@ class IfNode extends StatementNode {
 }
 
 /// With statement (`with item1, item2: body`).
-class WithNode extends StatementNode {
+final class WithNode extends StatementNode {
   const new({required this.items, required this.body});
 
   final List<WithItemNode> items;
@@ -272,7 +272,7 @@ class WithNode extends StatementNode {
 }
 
 /// Async with statement (`async with item1: body`).
-class AsyncWithNode extends StatementNode {
+final class AsyncWithNode extends StatementNode {
   const new({required this.items, required this.body});
 
   final List<WithItemNode> items;
@@ -283,7 +283,7 @@ class AsyncWithNode extends StatementNode {
 }
 
 /// Pattern match statement (`match subject: case ...`).
-class MatchNode extends StatementNode {
+final class MatchNode extends StatementNode {
   const new({required this.subject, required this.cases});
 
   final ExpressionNode subject;
@@ -294,7 +294,7 @@ class MatchNode extends StatementNode {
 }
 
 /// Raise statement (`raise exc from cause`).
-class RaiseNode extends StatementNode {
+final class RaiseNode extends StatementNode {
   const new({this.exc, this.cause});
 
   final ExpressionNode? exc;
@@ -305,7 +305,7 @@ class RaiseNode extends StatementNode {
 }
 
 /// Try statement (`try: ... except: ... else: ... finally: ...`).
-class TryNode extends StatementNode {
+final class TryNode extends StatementNode {
   const new({
     required this.body,
     this.handlers = const [],
@@ -324,7 +324,7 @@ class TryNode extends StatementNode {
 }
 
 /// Try-star statement (`try: ... except* ExceptionGroup: ...`).
-class TryStarNode extends StatementNode {
+final class TryStarNode extends StatementNode {
   const new({
     required this.body,
     this.handlers = const [],
@@ -343,7 +343,7 @@ class TryStarNode extends StatementNode {
 }
 
 /// Assert statement (`assert test, msg`).
-class AssertNode extends StatementNode {
+final class AssertNode extends StatementNode {
   const new({required this.test, this.msg});
 
   final ExpressionNode test;
@@ -354,7 +354,7 @@ class AssertNode extends StatementNode {
 }
 
 /// Import statement (`import foo, bar as baz`).
-class ImportNode extends StatementNode {
+final class ImportNode extends StatementNode {
   const new(this.names);
 
   final List<AliasNode> names;
@@ -364,7 +364,7 @@ class ImportNode extends StatementNode {
 }
 
 /// From-import statement (`from foo import bar as baz`).
-class ImportFromNode extends StatementNode {
+final class ImportFromNode extends StatementNode {
   const new({this.module, this.names = const [], this.level = 0});
 
   final String? module;
@@ -377,7 +377,7 @@ class ImportFromNode extends StatementNode {
 }
 
 /// Global statement (`global a, b`).
-class GlobalNode extends StatementNode {
+final class GlobalNode extends StatementNode {
   const new(this.names);
 
   final List<String> names;
@@ -387,7 +387,7 @@ class GlobalNode extends StatementNode {
 }
 
 /// Nonlocal statement (`nonlocal a, b`).
-class NonlocalNode extends StatementNode {
+final class NonlocalNode extends StatementNode {
   const new(this.names);
 
   final List<String> names;
@@ -397,7 +397,7 @@ class NonlocalNode extends StatementNode {
 }
 
 /// An expression evaluated as a statement.
-class ExprStatementNode extends StatementNode {
+final class ExprStatementNode extends StatementNode {
   const new(this.value);
 
   final ExpressionNode value;
@@ -407,7 +407,7 @@ class ExprStatementNode extends StatementNode {
 }
 
 /// Pass statement (`pass`).
-class PassNode extends StatementNode {
+final class PassNode extends StatementNode {
   const new();
 
   @override
@@ -415,7 +415,7 @@ class PassNode extends StatementNode {
 }
 
 /// Break statement (`break`).
-class BreakNode extends StatementNode {
+final class BreakNode extends StatementNode {
   const new();
 
   @override
@@ -423,7 +423,7 @@ class BreakNode extends StatementNode {
 }
 
 /// Continue statement (`continue`).
-class ContinueNode extends StatementNode {
+final class ContinueNode extends StatementNode {
   const new();
 
   @override
@@ -440,7 +440,7 @@ sealed class ExpressionNode extends PythonNode {
 }
 
 /// Boolean binary operation (`a and b` or `a or b`).
-class BoolOpNode extends ExpressionNode {
+final class BoolOpNode extends ExpressionNode {
   const new({required this.operator, required this.values});
 
   final String operator;
@@ -451,7 +451,7 @@ class BoolOpNode extends ExpressionNode {
 }
 
 /// Walrus named expression assignment (`target := value`).
-class NamedExprNode extends ExpressionNode {
+final class NamedExprNode extends ExpressionNode {
   const new({required this.target, required this.value});
 
   final ExpressionNode target;
@@ -462,7 +462,7 @@ class NamedExprNode extends ExpressionNode {
 }
 
 /// Binary operation (`left + right`).
-class BinOpNode extends ExpressionNode {
+final class BinOpNode extends ExpressionNode {
   const new({required this.left, required this.operator, required this.right});
 
   final ExpressionNode left;
@@ -474,7 +474,7 @@ class BinOpNode extends ExpressionNode {
 }
 
 /// Unary operation (`-x`, `+x`, `~x`, `not x`).
-class UnaryOpNode extends ExpressionNode {
+final class UnaryOpNode extends ExpressionNode {
   const new({required this.operator, required this.operand});
 
   final String operator;
@@ -485,7 +485,7 @@ class UnaryOpNode extends ExpressionNode {
 }
 
 /// Lambda expression (`lambda x, y: x + y`).
-class LambdaNode extends ExpressionNode {
+final class LambdaNode extends ExpressionNode {
   const new({required this.args, required this.body});
 
   final ArgumentsNode args;
@@ -496,7 +496,7 @@ class LambdaNode extends ExpressionNode {
 }
 
 /// Ternary conditional expression (`body if test else orelse`).
-class IfExpNode extends ExpressionNode {
+final class IfExpNode extends ExpressionNode {
   const new({required this.test, required this.body, required this.orelse});
 
   final ExpressionNode test;
@@ -508,7 +508,7 @@ class IfExpNode extends ExpressionNode {
 }
 
 /// Dictionary literal (`{k1: v1, **rest}`).
-class DictNode extends ExpressionNode {
+final class DictNode extends ExpressionNode {
   const new({this.keys = const [], this.values = const []});
 
   final List<ExpressionNode?> keys;
@@ -519,7 +519,7 @@ class DictNode extends ExpressionNode {
 }
 
 /// Set literal (`{1, 2, 3}`).
-class SetNode extends ExpressionNode {
+final class SetNode extends ExpressionNode {
   const new({this.elements = const []});
 
   final List<ExpressionNode> elements;
@@ -529,7 +529,7 @@ class SetNode extends ExpressionNode {
 }
 
 /// List comprehension (`[x for x in data if cond]`).
-class ListCompNode extends ExpressionNode {
+final class ListCompNode extends ExpressionNode {
   const new({required this.element, required this.generators});
 
   final ExpressionNode element;
@@ -540,7 +540,7 @@ class ListCompNode extends ExpressionNode {
 }
 
 /// Set comprehension (`{x for x in data if cond]`).
-class SetCompNode extends ExpressionNode {
+final class SetCompNode extends ExpressionNode {
   const new({required this.element, required this.generators});
 
   final ExpressionNode element;
@@ -551,7 +551,7 @@ class SetCompNode extends ExpressionNode {
 }
 
 /// Dict comprehension (`{k: v for k, v in data}`).
-class DictCompNode extends ExpressionNode {
+final class DictCompNode extends ExpressionNode {
   const new({required this.key, required this.value, required this.generators});
 
   final ExpressionNode key;
@@ -563,7 +563,7 @@ class DictCompNode extends ExpressionNode {
 }
 
 /// Generator expression (`(x for x in data)`).
-class GeneratorExpNode extends ExpressionNode {
+final class GeneratorExpNode extends ExpressionNode {
   const new({required this.element, required this.generators});
 
   final ExpressionNode element;
@@ -574,7 +574,7 @@ class GeneratorExpNode extends ExpressionNode {
 }
 
 /// Await expression (`await coro`).
-class AwaitNode extends ExpressionNode {
+final class AwaitNode extends ExpressionNode {
   const new(this.value);
 
   final ExpressionNode value;
@@ -584,7 +584,7 @@ class AwaitNode extends ExpressionNode {
 }
 
 /// Yield expression (`yield value`).
-class YieldNode extends ExpressionNode {
+final class YieldNode extends ExpressionNode {
   const new([this.value]);
 
   final ExpressionNode? value;
@@ -594,7 +594,7 @@ class YieldNode extends ExpressionNode {
 }
 
 /// Yield from expression (`yield from gen`).
-class YieldFromNode extends ExpressionNode {
+final class YieldFromNode extends ExpressionNode {
   const new(this.value);
 
   final ExpressionNode value;
@@ -604,7 +604,7 @@ class YieldFromNode extends ExpressionNode {
 }
 
 /// Comparison expression with chaining support (`a < b <= c`).
-class CompareNode extends ExpressionNode {
+final class CompareNode extends ExpressionNode {
   const new({
     required this.left,
     required this.operators,
@@ -621,7 +621,7 @@ class CompareNode extends ExpressionNode {
 }
 
 /// Function / method call expression (`f(a, b, c=1)`).
-class CallNode extends ExpressionNode {
+final class CallNode extends ExpressionNode {
   const new({
     required this.function,
     this.args = const [],
@@ -637,7 +637,7 @@ class CallNode extends ExpressionNode {
 }
 
 /// Formatted value inside an f-string (`{x!r:.2f}`).
-class FormattedValueNode extends ExpressionNode {
+final class FormattedValueNode extends ExpressionNode {
   const new({required this.value, this.conversion, this.formatSpec});
 
   final ExpressionNode value;
@@ -650,7 +650,7 @@ class FormattedValueNode extends ExpressionNode {
 }
 
 /// Joined f-string (`f"hello {name}"`).
-class JoinedStrNode extends ExpressionNode {
+final class JoinedStrNode extends ExpressionNode {
   const new(this.values);
 
   final List<ExpressionNode> values;
@@ -660,7 +660,7 @@ class JoinedStrNode extends ExpressionNode {
 }
 
 /// Literal constant (numbers, strings, booleans, None, Ellipsis).
-class ConstantNode extends ExpressionNode {
+final class ConstantNode extends ExpressionNode {
   const new(this.value);
 
   final Object? value;
@@ -670,7 +670,7 @@ class ConstantNode extends ExpressionNode {
 }
 
 /// Attribute access (`value.attr`).
-class AttributeNode extends ExpressionNode {
+final class AttributeNode extends ExpressionNode {
   const new({required this.value, required this.attribute});
 
   final ExpressionNode value;
@@ -681,7 +681,7 @@ class AttributeNode extends ExpressionNode {
 }
 
 /// Subscript indexing or slicing (`value[slice]`).
-class SubscriptNode extends ExpressionNode {
+final class SubscriptNode extends ExpressionNode {
   const new({required this.value, required this.slice});
 
   final ExpressionNode value;
@@ -692,7 +692,7 @@ class SubscriptNode extends ExpressionNode {
 }
 
 /// Starred expression (`*args`).
-class StarredNode extends ExpressionNode {
+final class StarredNode extends ExpressionNode {
   const new(this.value);
 
   final ExpressionNode value;
@@ -702,7 +702,7 @@ class StarredNode extends ExpressionNode {
 }
 
 /// Identifier variable name (`foo`).
-class NameNode extends ExpressionNode {
+final class NameNode extends ExpressionNode {
   const new(this.id);
 
   final String id;
@@ -712,7 +712,7 @@ class NameNode extends ExpressionNode {
 }
 
 /// List literal (`[a, b, c]`).
-class ListNode extends ExpressionNode {
+final class ListNode extends ExpressionNode {
   const new({this.elements = const []});
 
   final List<ExpressionNode> elements;
@@ -722,7 +722,7 @@ class ListNode extends ExpressionNode {
 }
 
 /// Tuple literal (`(a, b, c)` or `a, b`).
-class TupleNode extends ExpressionNode {
+final class TupleNode extends ExpressionNode {
   const new({this.elements = const []});
 
   final List<ExpressionNode> elements;
@@ -732,7 +732,7 @@ class TupleNode extends ExpressionNode {
 }
 
 /// Slice expression used in subscripts (`lower:upper:step`).
-class SliceNode extends ExpressionNode {
+final class SliceNode extends ExpressionNode {
   const new({this.lower, this.upper, this.step});
 
   final ExpressionNode? lower;
@@ -753,7 +753,7 @@ sealed class PatternNode extends PythonNode {
 }
 
 /// Literal value pattern (`case 1:` or `case "abc":`).
-class MatchValueNode extends PatternNode {
+final class MatchValueNode extends PatternNode {
   const new(this.value);
 
   final ExpressionNode value;
@@ -763,7 +763,7 @@ class MatchValueNode extends PatternNode {
 }
 
 /// Singleton pattern (`case None:` or `case True:` or `case False:`).
-class MatchSingletonNode extends PatternNode {
+final class MatchSingletonNode extends PatternNode {
   const new(this.value);
 
   final Object? value;
@@ -773,7 +773,7 @@ class MatchSingletonNode extends PatternNode {
 }
 
 /// Sequence pattern (`case [x, y]:` or `case (x, y):`).
-class MatchSequenceNode extends PatternNode {
+final class MatchSequenceNode extends PatternNode {
   const new(this.patterns);
 
   final List<PatternNode> patterns;
@@ -783,7 +783,7 @@ class MatchSequenceNode extends PatternNode {
 }
 
 /// Mapping pattern (`case {"name": name, **rest}:`).
-class MatchMappingNode extends PatternNode {
+final class MatchMappingNode extends PatternNode {
   const new({this.keys = const [], this.patterns = const [], this.rest});
 
   final List<ExpressionNode> keys;
@@ -796,7 +796,7 @@ class MatchMappingNode extends PatternNode {
 }
 
 /// Class pattern (`case Point(x, y, z=0):`).
-class MatchClassNode extends PatternNode {
+final class MatchClassNode extends PatternNode {
   const new({
     required this.cls,
     this.patterns = const [],
@@ -814,7 +814,7 @@ class MatchClassNode extends PatternNode {
 }
 
 /// Star pattern in sequences (`case [first, *rest]:` or wildcard `case _:`).
-class MatchStarNode extends PatternNode {
+final class MatchStarNode extends PatternNode {
   const new([this.name]);
 
   final String? name;
@@ -824,7 +824,7 @@ class MatchStarNode extends PatternNode {
 }
 
 /// As-pattern (`case pattern as name:` or simple capture `case name:`).
-class MatchAsNode extends PatternNode {
+final class MatchAsNode extends PatternNode {
   const new({this.pattern, this.name});
 
   final PatternNode? pattern;
@@ -835,7 +835,7 @@ class MatchAsNode extends PatternNode {
 }
 
 /// Or-pattern (`case p1 | p2 | p3:`).
-class MatchOrNode extends PatternNode {
+final class MatchOrNode extends PatternNode {
   const new(this.patterns);
 
   final List<PatternNode> patterns;
@@ -849,7 +849,7 @@ class MatchOrNode extends PatternNode {
 // ---------------------------------------------------------------------------
 
 /// Function argument definition.
-class ArgNode extends PythonNode {
+final class ArgNode extends PythonNode {
   const new({required this.arg, this.annotation});
 
   final String arg;
@@ -861,7 +861,7 @@ class ArgNode extends PythonNode {
 }
 
 /// Function parameter list (`def foo(a, b=1, *args, c=2, **kwargs):`).
-class ArgumentsNode extends PythonNode {
+final class ArgumentsNode extends PythonNode {
   const new({
     this.posonlyargs = const [],
     this.args = const [],
@@ -885,7 +885,7 @@ class ArgumentsNode extends PythonNode {
 }
 
 /// Keyword argument in calls or class headers (`name=value` or `**kw`).
-class KeywordNode extends PythonNode {
+final class KeywordNode extends PythonNode {
   const new({this.arg, required this.value});
 
   final String? arg;
@@ -896,7 +896,7 @@ class KeywordNode extends PythonNode {
 }
 
 /// Comprehension clause (`for target in iter if cond`).
-class ComprehensionNode extends PythonNode {
+final class ComprehensionNode extends PythonNode {
   const new({
     required this.target,
     required this.iter,
@@ -915,7 +915,7 @@ class ComprehensionNode extends PythonNode {
 }
 
 /// Except handler in `try` statement (`except Error as e:`).
-class ExceptHandlerNode extends PythonNode {
+final class ExceptHandlerNode extends PythonNode {
   const new({this.type, this.name, required this.body});
 
   final ExpressionNode? type;
@@ -927,7 +927,7 @@ class ExceptHandlerNode extends PythonNode {
 }
 
 /// Match case in `match` statement (`case pattern if guard: body`).
-class MatchCaseNode extends PythonNode {
+final class MatchCaseNode extends PythonNode {
   const new({required this.pattern, this.guard, required this.body});
 
   final PatternNode pattern;
@@ -939,7 +939,7 @@ class MatchCaseNode extends PythonNode {
 }
 
 /// With item (`context_expr as optional_vars`).
-class WithItemNode extends PythonNode {
+final class WithItemNode extends PythonNode {
   const new({required this.contextExpr, this.optionalVars});
 
   final ExpressionNode contextExpr;
@@ -950,7 +950,7 @@ class WithItemNode extends PythonNode {
 }
 
 /// Import alias (`module as asname`).
-class AliasNode extends PythonNode {
+final class AliasNode extends PythonNode {
   const new({required this.name, this.asname});
 
   final String name;
@@ -968,7 +968,7 @@ sealed class TypeParamNode extends PythonNode {
 }
 
 /// Simple type variable (`T: str = int`).
-class TypeVarParamNode extends TypeParamNode {
+final class TypeVarParamNode extends TypeParamNode {
   const new(super.name, {this.bound, this.defaultValue});
 
   final ExpressionNode? bound;
@@ -979,7 +979,7 @@ class TypeVarParamNode extends TypeParamNode {
 }
 
 /// Parameter specification (`**P`).
-class ParamSpecNode extends TypeParamNode {
+final class ParamSpecNode extends TypeParamNode {
   const new(super.name, {this.defaultValue});
 
   final ExpressionNode? defaultValue;
@@ -989,7 +989,7 @@ class ParamSpecNode extends TypeParamNode {
 }
 
 /// Type variable tuple (`*Ts`).
-class TypeVarTupleNode extends TypeParamNode {
+final class TypeVarTupleNode extends TypeParamNode {
   const new(super.name, {this.defaultValue});
 
   final ExpressionNode? defaultValue;

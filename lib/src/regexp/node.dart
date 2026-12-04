@@ -2,7 +2,7 @@ import 'nfa.dart';
 import 'parser.dart';
 
 /// Base class for all regular expression Abstract Syntax Tree (AST) nodes.
-abstract class Node {
+sealed class Node {
   /// Const constructor for subclasses.
   const new();
 
@@ -21,7 +21,7 @@ abstract class Node {
 }
 
 /// An AST node matching the empty string.
-class EmptyNode extends Node {
+final class EmptyNode extends Node {
   /// Creates an empty regular expression node.
   const new();
 
@@ -44,7 +44,7 @@ class EmptyNode extends Node {
 }
 
 /// An AST node matching any single character (the `.` wildcard).
-class DotNode extends Node {
+final class DotNode extends Node {
   /// Creates a wildcard dot node.
   const new();
 
@@ -67,7 +67,7 @@ class DotNode extends Node {
 }
 
 /// An AST node matching a single literal character by its Unicode code point.
-class LiteralNode extends Node {
+final class LiteralNode extends Node {
   /// Creates a literal node matching the single character [literal].
   new(String literal) : codePoint = literal.codeUnits.single;
 
@@ -94,7 +94,7 @@ class LiteralNode extends Node {
 }
 
 /// An AST node matching any character within the inclusive range between [startCodePoint] and [endCodePoint].
-class RangeNode extends Node {
+final class RangeNode extends Node {
   /// Creates a character range node from [start] to [end].
   ///
   /// Throws an [ArgumentError] if [start] has a higher code point than [end].
@@ -141,7 +141,7 @@ class RangeNode extends Node {
 }
 
 /// An AST node matching [left] followed immediately by [right].
-class ConcatenationNode extends Node {
+final class ConcatenationNode extends Node {
   /// Creates a concatenation of [left] and [right] nodes.
   new(this.left, this.right);
 
@@ -172,7 +172,7 @@ class ConcatenationNode extends Node {
 }
 
 /// An AST node matching either [left] or [right] (the `|` operator).
-class AlternationNode extends Node {
+final class AlternationNode extends Node {
   /// Creates an alternation between [left] and [right].
   new(this.left, this.right);
 
@@ -214,7 +214,7 @@ class AlternationNode extends Node {
 /// An AST node matching the intersection of [left] and [right] (the `&` operator).
 ///
 /// Note: Compilation to an [Nfa] is currently unsupported for intersection nodes.
-class IntersectionNode extends Node {
+final class IntersectionNode extends Node {
   /// Creates an intersection of [left] and [right].
   new(this.left, this.right);
 
@@ -241,7 +241,7 @@ class IntersectionNode extends Node {
 /// An AST node repeating [child] between [min] and [max] times.
 ///
 /// If [max] is `null`, the repetition is unbounded (such as `*` or `+`).
-class QuantificationNode extends Node {
+final class QuantificationNode extends Node {
   /// Creates a quantification of [child] with [min] and optional [max] bounds.
   ///
   /// Throws a [RangeError] if [min] is negative or if [max] is less than [min].
@@ -330,7 +330,7 @@ class QuantificationNode extends Node {
 }
 
 /// An AST node matching the complement of [child] (inverting matches).
-class ComplementNode extends Node {
+final class ComplementNode extends Node {
   /// Creates a complement node inverting matches of [child].
   new(this.child);
 
@@ -364,7 +364,7 @@ class ComplementNode extends Node {
 }
 
 /// An AST node matching the start of input (the `^` anchor).
-class StartAnchorNode extends Node {
+final class StartAnchorNode extends Node {
   /// Creates a start anchor node.
   const new();
 
@@ -387,7 +387,7 @@ class StartAnchorNode extends Node {
 }
 
 /// An AST node matching the end of input (the `$` anchor).
-class EndAnchorNode extends Node {
+final class EndAnchorNode extends Node {
   /// Creates an end anchor node.
   const new();
 

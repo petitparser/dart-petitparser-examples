@@ -10,7 +10,7 @@ import 'utils/checks.dart';
 final parser = SmalltalkParserDefinition();
 final grammar = parser;
 
-class NodeCollector extends Visitor {
+final class NodeCollector extends Visitor {
   static List<Node> allNodes(Node node) {
     final visitor = NodeCollector();
     visitor.visit(node);

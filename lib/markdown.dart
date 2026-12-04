@@ -26,12 +26,12 @@ export 'src/markdown/grammar.dart';
 export 'src/markdown/highlighter.dart';
 export 'src/markdown/html_renderer.dart';
 
-final _defaultParser = MarkdownGrammarDefinition().build();
 const _defaultRenderer = MarkdownHtmlRenderer();
 const _defaultHighlighter = MarkdownHighlighter();
 
 /// Parses the [input] Markdown text into a strongly typed [DocumentNode].
-DocumentNode parseMarkdown(String input) => _defaultParser.parse(input).value;
+DocumentNode parseMarkdown(String input) =>
+    MarkdownGrammarDefinition.defaultParser.parse(input).value;
 
 /// Parses [input] Markdown and renders it to an HTML string.
 String markdownToHtml(String input) {

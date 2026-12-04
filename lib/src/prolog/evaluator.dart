@@ -115,7 +115,7 @@ final class Rule {
 ///
 /// Supports unification via [match] and variable substitution via [substitute].
 @immutable
-abstract class Node {
+sealed class Node {
   /// Const constructor for subclasses.
   const new();
 
@@ -136,7 +136,7 @@ abstract class Node {
 /// final x = Variable('X');
 /// ```
 @immutable
-class Variable extends Node {
+final class Variable extends Node {
   /// Creates a variable with the given [name].
   const new(this.name);
 
@@ -185,7 +185,7 @@ class Variable extends Node {
 /// print(term.arguments); // [john, mary]
 /// ```
 @immutable
-class Term extends Node {
+base class Term extends Node {
   /// Parses a string into a [Term].
   factory parse(String rules) => termParser.parse(rules).value;
 
@@ -241,7 +241,7 @@ class Term extends Node {
 
 /// The Prolog `true` goal, which succeeds unconditionally with no substitutions.
 @immutable
-class True extends Term {
+final class True extends Term {
   /// Creates an unconditional `true` term.
   const new() : super._('true', const []);
 
@@ -260,7 +260,7 @@ class True extends Term {
 /// const atom = Value('apple');
 /// ```
 @immutable
-class Value extends Term {
+final class Value extends Term {
   /// Creates an atomic constant with the given [name].
   const new(String name) : super._(name, const []);
 
@@ -291,7 +291,7 @@ class Value extends Term {
 /// ]);
 /// ```
 @immutable
-class Conjunction extends Term {
+final class Conjunction extends Term {
   /// Creates a conjunction from an iterable [list] of goal nodes.
   factory(Iterable<Node> list) => Conjunction._(list.toList(growable: false));
 

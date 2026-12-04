@@ -240,80 +240,103 @@ mixin DartStatementGrammar
   // Loops
   // ---------------------------------------------------------------------------
 
-  Parser<StatementNode> forStatement() =>
-      seq5(
-        ref0(awaitToken).optional(),
-        ref0(forToken),
-        ref1(token, '('),
-        ref0(forLoopParts),
-        seq2(ref1(token, ')'), ref0(statement)),
-      ).map5((awaitKw, _, _, parts, closeAndBody) {
-        if (parts is ForPartsClassic) {
-          return ForStatementNode(
-            initialization: parts.init,
-            condition: parts.condition,
-            updates: parts.updates,
-            body: closeAndBody.$2,
-          );
-        } else if (parts is ForPartsIn) {
-          return ForInStatementNode(
-            variable: parts.variable,
-            pattern: parts.pattern,
-            iterable: parts.iterable,
-            body: closeAndBody.$2,
-            isAsync: awaitKw != null,
-          );
-        }
-        throw StateError('Invalid for loop parts');
-      });
+  Parser<StatementNode> forStatement() => [
+    seq5(
+      ref0(awaitToken).optional(),
+      ref0(forToken),
+      ref1(token, '('),
+      ref0(forInParts),
+      seq2(ref1(token, ')'), ref0(statement)),
+    ).map5(
+      (awaitKw, _, _, parts, closeAndBody) => ForInStatementNode(
+        variable: parts.variable,
+        pattern: parts.pattern,
+        iterable: parts.iterable,
+        body: closeAndBody.$2,
+        isAsync: awaitKw != null,
+      ),
+    ),
+    seq5(
+      ref0(forToken),
+      ref1(token, '('),
+      ref0(classicForParts),
+      ref1(token, ')'),
+      ref0(statement),
+    ).map5(
+      (_, _, parts, _, body) => ForStatementNode(
+        initialization: parts.init,
+        condition: parts.condition,
+        updates: parts.updates,
+        body: body,
+      ),
+    ),
+  ].toChoiceParser();
 
   @override
-  Parser<Object> forLoopParts() => [
+  Parser<
+    ({
+      VariableDeclarationStatementNode? variable,
+      PatternNode? pattern,
+      ExpressionNode iterable,
+    })
+  >
+  forInParts() => [
     // Pattern for-in: for (var (a, b) in iterable)
     seq3(
       (ref0(varToken) | ref0(finalToken)) & ref0(outerPattern),
       ref0(inToken),
       ref0(expression),
     ).map3(
-      (p, _, iter) => ForPartsIn(pattern: p[1] as PatternNode, iterable: iter),
+      (p, _, iter) =>
+          (variable: null, pattern: p[1] as PatternNode, iterable: iter),
     ),
     // Variable for-in: for (var x in iterable)
     seq3(
       ref0(variableDeclaration),
       ref0(inToken),
       ref0(expression),
-    ).map3((decl, _, iter) => ForPartsIn(variable: decl, iterable: iter)),
+    ).map3((decl, _, iter) => (variable: decl, pattern: null, iterable: iter)),
     // Identifier for-in: for (x in iterable)
     seq3(ref0(identifier), ref0(inToken), ref0(expression)).map3(
-      (id, _, iter) => ForPartsIn(
+      (id, _, iter) => (
         variable: VariableDeclarationStatementNode(
           variables: [VariableDeclaratorNode(name: id)],
         ),
+        pattern: null,
         iterable: iter,
       ),
     ),
-    // Traditional for: for (init; cond; updates)
-    seq5(
-      [
-        ref0(variableDeclarationStatement),
-        (ref0(expression).optional() & ref1(token, ';')).map(
-          (l) => l[0] != null
-              ? ExpressionStatementNode(l[0] as ExpressionNode)
-              : null,
-        ),
-      ].toChoiceParser(),
-      ref0(expression).optional(),
-      ref1(token, ';'),
-      ref0(expression)
-          .plusSeparated(ref1(token, ','))
-          .map((l) => l.elements)
-          .optionalWith(const <ExpressionNode>[]),
-      epsilon(),
-    ).map5(
-      (init, cond, _, updates, _) =>
-          ForPartsClassic(init: init, condition: cond, updates: updates),
-    ),
   ].toChoiceParser();
+
+  @override
+  Parser<
+    ({
+      StatementNode? init,
+      ExpressionNode? condition,
+      List<ExpressionNode> updates,
+    })
+  >
+  classicForParts() =>
+      seq5(
+        [
+          ref0(variableDeclarationStatement),
+          (ref0(expression).optional() & ref1(token, ';')).map(
+            (l) => l[0] != null
+                ? ExpressionStatementNode(l[0] as ExpressionNode)
+                : null,
+          ),
+        ].toChoiceParser(),
+        ref0(expression).optional(),
+        ref1(token, ';'),
+        ref0(expression)
+            .plusSeparated(ref1(token, ','))
+            .map((l) => l.elements)
+            .optionalWith(const <ExpressionNode>[]),
+        epsilon(),
+      ).map5(
+        (init, cond, _, updates, _) =>
+            (init: init, condition: cond, updates: updates),
+      );
 
   Parser<WhileStatementNode> whileStatement() =>
       seq5(

@@ -88,7 +88,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
         return result;
       });
 
-  Parser<LiteralNode<dynamic>> arrayItem() => <Parser<LiteralNode>>[
+  Parser<LiteralNode<dynamic>> arrayItem() => <Parser<LiteralNode<dynamic>>>[
     ref0(literal),
     ref0(symbolLiteralArray),
     ref0(arrayLiteralArray),
@@ -214,9 +214,6 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
         return cascade;
       });
 
-  Parser<(Token<String>, (List<Token<String>>, List<ValueNode>))>
-  cascadeMessage() => seq2(ref1(token, ';'), ref0(message));
-
   Parser<String> character() => seq2(char(r'$'), any()).flatten();
 
   Parser<LiteralValueNode<String>> characterLiteral() =>
@@ -286,7 +283,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
   Parser<Token<String>> keywordToken() =>
       ref2(token, ref0(keyword), 'keyword selector');
 
-  Parser<LiteralNode<dynamic>> literal() => <Parser<LiteralNode>>[
+  Parser<LiteralNode<dynamic>> literal() => <Parser<LiteralNode<dynamic>>>[
     ref0(numberLiteral),
     ref0(stringLiteral),
     ref0(characterLiteral),

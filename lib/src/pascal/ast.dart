@@ -64,7 +64,7 @@ abstract interface class PascalVisitor<R, C> {
 }
 
 /// A complete Pascal program.
-class ProgramNode extends PascalNode {
+final class ProgramNode extends PascalNode {
   const new({
     required this.name,
     required this.parameters,
@@ -84,7 +84,7 @@ class ProgramNode extends PascalNode {
 }
 
 /// A Pascal block containing declarations and a compound statement.
-class BlockNode extends PascalNode {
+final class BlockNode extends PascalNode {
   const new({
     this.labels = const [],
     this.constants = const [],
@@ -116,7 +116,7 @@ class BlockNode extends PascalNode {
 }
 
 /// A constant definition: `name = value;`.
-class ConstantDefinitionNode extends PascalNode {
+final class ConstantDefinitionNode extends PascalNode {
   const new({required this.name, required this.value});
 
   final String name;
@@ -131,7 +131,7 @@ class ConstantDefinitionNode extends PascalNode {
 }
 
 /// A type definition: `name = type;`.
-class TypeDefinitionNode extends PascalNode {
+final class TypeDefinitionNode extends PascalNode {
   const new({required this.name, required this.type});
 
   final String name;
@@ -146,7 +146,7 @@ class TypeDefinitionNode extends PascalNode {
 }
 
 /// A variable declaration: `var x, y: Integer;`.
-class VariableDeclarationNode extends PascalNode {
+final class VariableDeclarationNode extends PascalNode {
   const new({required this.names, required this.type});
 
   final List<String> names;
@@ -161,7 +161,7 @@ class VariableDeclarationNode extends PascalNode {
 }
 
 /// A formal parameter in a procedure or function heading.
-class FormalParameterNode extends PascalNode {
+final class FormalParameterNode extends PascalNode {
   const new({
     required this.names,
     this.type,
@@ -185,7 +185,7 @@ class FormalParameterNode extends PascalNode {
 }
 
 /// A procedure declaration.
-class ProcedureNode extends PascalNode {
+final class ProcedureNode extends PascalNode {
   const new({
     required this.name,
     this.parameters = const [],
@@ -205,7 +205,7 @@ class ProcedureNode extends PascalNode {
 }
 
 /// A function declaration.
-class FunctionNode extends PascalNode {
+final class FunctionNode extends PascalNode {
   const new({
     required this.name,
     this.parameters = const [],
@@ -236,7 +236,7 @@ sealed class TypeNode extends PascalNode {
 }
 
 /// A simple named type, e.g. `Integer`, `Real`, `Boolean`.
-class SimpleTypeNode extends TypeNode {
+final class SimpleTypeNode extends TypeNode {
   const new(this.name);
 
   final String name;
@@ -247,7 +247,7 @@ class SimpleTypeNode extends TypeNode {
 }
 
 /// A subrange type, e.g. `1..100` or `'a'..'z'`.
-class SubrangeTypeNode extends TypeNode {
+final class SubrangeTypeNode extends TypeNode {
   const new({required this.start, required this.end});
 
   final ExpressionNode start;
@@ -262,7 +262,7 @@ class SubrangeTypeNode extends TypeNode {
 }
 
 /// An enumerated type, e.g. `(Red, Green, Blue)`.
-class EnumeratedTypeNode extends TypeNode {
+final class EnumeratedTypeNode extends TypeNode {
   const new(this.values);
 
   final List<String> values;
@@ -273,7 +273,7 @@ class EnumeratedTypeNode extends TypeNode {
 }
 
 /// A pointer type, e.g. `^Integer` or `^Node`.
-class PointerTypeNode extends TypeNode {
+final class PointerTypeNode extends TypeNode {
   const new(this.baseType);
 
   final TypeNode baseType;
@@ -287,7 +287,7 @@ class PointerTypeNode extends TypeNode {
 }
 
 /// An array type, e.g. `array [1..10] of Integer`.
-class ArrayTypeNode extends TypeNode {
+final class ArrayTypeNode extends TypeNode {
   const new({required this.indices, required this.elementType});
 
   final List<TypeNode> indices;
@@ -302,7 +302,7 @@ class ArrayTypeNode extends TypeNode {
 }
 
 /// A record type, e.g. `record x, y: Real; end`.
-class RecordTypeNode extends TypeNode {
+final class RecordTypeNode extends TypeNode {
   const new({required this.fields});
 
   final List<VariableDeclarationNode> fields;
@@ -316,7 +316,7 @@ class RecordTypeNode extends TypeNode {
 }
 
 /// A set type, e.g. `set of Char`.
-class SetTypeNode extends TypeNode {
+final class SetTypeNode extends TypeNode {
   const new(this.baseType);
 
   final TypeNode baseType;
@@ -330,7 +330,7 @@ class SetTypeNode extends TypeNode {
 }
 
 /// A file type, e.g. `file of Integer`.
-class FileTypeNode extends TypeNode {
+final class FileTypeNode extends TypeNode {
   const new(this.baseType);
 
   final TypeNode? baseType;
@@ -355,7 +355,7 @@ sealed class StatementNode extends PascalNode {
 }
 
 /// A compound statement: `begin s1; s2; end`.
-class CompoundStatementNode extends StatementNode {
+final class CompoundStatementNode extends StatementNode {
   const new({super.label, required this.statements});
 
   final List<StatementNode> statements;
@@ -369,7 +369,7 @@ class CompoundStatementNode extends StatementNode {
 }
 
 /// An assignment statement: `variable := expression`.
-class AssignmentStatementNode extends StatementNode {
+final class AssignmentStatementNode extends StatementNode {
   const new({super.label, required this.variable, required this.value});
 
   final ExpressionNode variable;
@@ -384,7 +384,7 @@ class AssignmentStatementNode extends StatementNode {
 }
 
 /// A procedure statement / invocation: `WriteLn('hello')`.
-class ProcedureStatementNode extends StatementNode {
+final class ProcedureStatementNode extends StatementNode {
   const new({super.label, required this.name, this.arguments = const []});
 
   final String name;
@@ -399,7 +399,7 @@ class ProcedureStatementNode extends StatementNode {
 }
 
 /// An `if` statement: `if condition then thenStatement [else elseStatement]`.
-class IfStatementNode extends StatementNode {
+final class IfStatementNode extends StatementNode {
   const new({
     super.label,
     required this.condition,
@@ -420,7 +420,7 @@ class IfStatementNode extends StatementNode {
 }
 
 /// A `case` statement: `case expr of const: stmt; ... end`.
-class CaseStatementNode extends StatementNode {
+final class CaseStatementNode extends StatementNode {
   const new({super.label, required this.expression, required this.cases});
 
   final ExpressionNode expression;
@@ -435,7 +435,7 @@ class CaseStatementNode extends StatementNode {
 }
 
 /// A single element in a case statement: `const1, const2: stmt`.
-class CaseElementNode extends PascalNode {
+final class CaseElementNode extends PascalNode {
   const new({required this.constants, required this.statement});
 
   final List<ExpressionNode> constants;
@@ -450,7 +450,7 @@ class CaseElementNode extends PascalNode {
 }
 
 /// A `while` loop: `while condition do statement`.
-class WhileStatementNode extends StatementNode {
+final class WhileStatementNode extends StatementNode {
   const new({super.label, required this.condition, required this.statement});
 
   final ExpressionNode condition;
@@ -465,7 +465,7 @@ class WhileStatementNode extends StatementNode {
 }
 
 /// A `repeat` loop: `repeat s1; s2 until condition`.
-class RepeatStatementNode extends StatementNode {
+final class RepeatStatementNode extends StatementNode {
   const new({super.label, required this.statements, required this.condition});
 
   final List<StatementNode> statements;
@@ -480,7 +480,7 @@ class RepeatStatementNode extends StatementNode {
 }
 
 /// A `for` loop: `for variable := initial to/downto final do statement`.
-class ForStatementNode extends StatementNode {
+final class ForStatementNode extends StatementNode {
   const new({
     super.label,
     required this.variable,
@@ -505,7 +505,7 @@ class ForStatementNode extends StatementNode {
 }
 
 /// A `with` statement: `with r1, r2 do statement`.
-class WithStatementNode extends StatementNode {
+final class WithStatementNode extends StatementNode {
   const new({super.label, required this.records, required this.statement});
 
   final List<ExpressionNode> records;
@@ -520,7 +520,7 @@ class WithStatementNode extends StatementNode {
 }
 
 /// A `goto` statement: `goto label`.
-class GotoStatementNode extends StatementNode {
+final class GotoStatementNode extends StatementNode {
   const new({super.label, required this.targetLabel});
 
   final String targetLabel;
@@ -531,7 +531,7 @@ class GotoStatementNode extends StatementNode {
 }
 
 /// An empty statement.
-class EmptyStatementNode extends StatementNode {
+final class EmptyStatementNode extends StatementNode {
   const new({super.label});
 
   @override
@@ -549,7 +549,7 @@ sealed class ExpressionNode extends PascalNode {
 }
 
 /// A binary expression: `left operator right`.
-class BinaryExpressionNode extends ExpressionNode {
+final class BinaryExpressionNode extends ExpressionNode {
   const new({required this.operator, required this.left, required this.right});
 
   final String operator;
@@ -565,7 +565,7 @@ class BinaryExpressionNode extends ExpressionNode {
 }
 
 /// A unary expression: `+x`, `-x`, `not b`.
-class UnaryExpressionNode extends ExpressionNode {
+final class UnaryExpressionNode extends ExpressionNode {
   const new({required this.operator, required this.operand});
 
   final String operator;
@@ -580,7 +580,7 @@ class UnaryExpressionNode extends ExpressionNode {
 }
 
 /// A simple variable identifier: `x`.
-class VariableExpressionNode extends ExpressionNode {
+final class VariableExpressionNode extends ExpressionNode {
   const new(this.name);
 
   final String name;
@@ -591,7 +591,7 @@ class VariableExpressionNode extends ExpressionNode {
 }
 
 /// An array element access: `arr[i, j]`.
-class ArrayAccessExpressionNode extends ExpressionNode {
+final class ArrayAccessExpressionNode extends ExpressionNode {
   const new({required this.array, required this.indices});
 
   final ExpressionNode array;
@@ -606,7 +606,7 @@ class ArrayAccessExpressionNode extends ExpressionNode {
 }
 
 /// A record field access: `rec.field`.
-class FieldAccessExpressionNode extends ExpressionNode {
+final class FieldAccessExpressionNode extends ExpressionNode {
   const new({required this.record, required this.field});
 
   final ExpressionNode record;
@@ -621,7 +621,7 @@ class FieldAccessExpressionNode extends ExpressionNode {
 }
 
 /// A pointer dereference: `ptr^`.
-class PointerDereferenceExpressionNode extends ExpressionNode {
+final class PointerDereferenceExpressionNode extends ExpressionNode {
   const new(this.pointer);
 
   final ExpressionNode pointer;
@@ -635,7 +635,7 @@ class PointerDereferenceExpressionNode extends ExpressionNode {
 }
 
 /// A function invocation: `Sin(x)` or `Func(a, b)`.
-class FunctionCallExpressionNode extends ExpressionNode {
+final class FunctionCallExpressionNode extends ExpressionNode {
   const new({required this.name, this.arguments = const []});
 
   final String name;
@@ -650,7 +650,7 @@ class FunctionCallExpressionNode extends ExpressionNode {
 }
 
 /// A literal value (number, string, char, nil, boolean).
-class LiteralExpressionNode extends ExpressionNode {
+final class LiteralExpressionNode extends ExpressionNode {
   const new({required this.raw, required this.value});
 
   final String raw;
@@ -662,7 +662,7 @@ class LiteralExpressionNode extends ExpressionNode {
 }
 
 /// A set literal: `[1, 2..5, 8]`.
-class SetExpressionNode extends ExpressionNode {
+final class SetExpressionNode extends ExpressionNode {
   const new(this.elements);
 
   final List<SetElementNode> elements;
@@ -676,7 +676,7 @@ class SetExpressionNode extends ExpressionNode {
 }
 
 /// A single element or range in a set literal: `e` or `e1..e2`.
-class SetElementNode extends PascalNode {
+final class SetElementNode extends PascalNode {
   const new({required this.start, this.end});
 
   final ExpressionNode start;

@@ -3,7 +3,7 @@ import 'package:petitparser/petitparser.dart';
 import 'visitor.dart';
 
 /// Abstract base class for all Smalltalk Abstract Syntax Tree (AST) nodes.
-abstract class Node {
+sealed class Node {
   /// Dispatches execution to [visitor] based on concrete node type.
   void accept(Visitor visitor);
 }
@@ -77,7 +77,7 @@ mixin HasSelector implements Node {
 /// final method = parser.parse('factorial ^ self <= 1 ifTrue: [ 1 ] ifFalse: [ self * (self - 1) factorial ]').value;
 /// print(method.selector); // 'factorial'
 /// ```
-class MethodNode extends Node with HasSelector {
+final class MethodNode extends Node with HasSelector {
   /// Creates a method node.
   new();
 
@@ -95,7 +95,7 @@ class MethodNode extends Node with HasSelector {
 }
 
 /// An AST node representing a method annotation or compiler pragma (`<primitive: 123>`).
-class PragmaNode extends Node with HasSelector, IsSurrounded {
+final class PragmaNode extends Node with HasSelector, IsSurrounded {
   /// Creates a pragma node.
   new();
 
@@ -107,7 +107,7 @@ class PragmaNode extends Node with HasSelector, IsSurrounded {
 }
 
 /// An AST node representing a block or method body containing temporaries and statements.
-class SequenceNode extends Node with HasStatements {
+final class SequenceNode extends Node with HasStatements {
   /// Creates a sequence node.
   new();
 
@@ -119,7 +119,7 @@ class SequenceNode extends Node with HasStatements {
 }
 
 /// An AST node representing a method return statement (`^ value`).
-class ReturnNode extends Node with IsStatement {
+final class ReturnNode extends Node with IsStatement {
   /// Creates a return statement with caret token [caret] and returned [value].
   new(this.caret, this.value);
 
@@ -134,13 +134,13 @@ class ReturnNode extends Node with IsStatement {
 }
 
 /// Abstract base class for AST expressions that produce a value.
-abstract class ValueNode extends Node with IsStatement, IsSurrounded {
+sealed class ValueNode extends Node with IsStatement, IsSurrounded {
   /// Creates a value node.
   new();
 }
 
 /// An AST node representing a runtime dynamic array expression (`{ 1 + 2. 'hello' }`).
-class ArrayNode extends ValueNode with HasStatements {
+final class ArrayNode extends ValueNode with HasStatements {
   /// Creates a dynamic array node.
   new();
 
@@ -149,7 +149,7 @@ class ArrayNode extends ValueNode with HasStatements {
 }
 
 /// An AST node representing variable assignment (`variable := value`).
-class AssignmentNode extends ValueNode {
+final class AssignmentNode extends ValueNode {
   /// Creates an assignment of [value] to [variable] via [assignment] operator token.
   new(this.variable, this.assignment, this.value);
 
@@ -167,7 +167,7 @@ class AssignmentNode extends ValueNode {
 }
 
 /// An AST node representing a Smalltalk block closure (`[ :arg | arg + 1 ]`).
-class BlockNode extends ValueNode {
+final class BlockNode extends ValueNode {
   /// Creates a block closure node with [body].
   new(this.body);
 
@@ -185,7 +185,7 @@ class BlockNode extends ValueNode {
 }
 
 /// An AST node representing a message cascade (`receiver msg1; msg2`).
-class CascadeNode extends ValueNode {
+final class CascadeNode extends ValueNode {
   /// Creates a cascade node.
   new();
 
@@ -203,7 +203,7 @@ class CascadeNode extends ValueNode {
 }
 
 /// Base class for literal constants in Smalltalk.
-abstract class LiteralNode<T> extends ValueNode {
+sealed class LiteralNode<T> extends ValueNode {
   /// Creates a literal node holding [value].
   new(this.value);
 
@@ -212,7 +212,7 @@ abstract class LiteralNode<T> extends ValueNode {
 }
 
 /// An AST node representing a literal array constant (`#(1 2 'three')` or `#[1 2 3]`).
-class LiteralArrayNode<T> extends LiteralNode<List<T>> {
+final class LiteralArrayNode<T> extends LiteralNode<List<T>> {
   /// Creates a literal array node with element [values].
   new(this.values) : super(values.map((value) => value.value).toList());
 
@@ -224,7 +224,7 @@ class LiteralArrayNode<T> extends LiteralNode<List<T>> {
 }
 
 /// An AST node representing an atomic literal value (numbers, strings, booleans, symbols, nil).
-class LiteralValueNode<T> extends LiteralNode<T> {
+final class LiteralValueNode<T> extends LiteralNode<T> {
   /// Creates a literal value node from [token] and parsed [value].
   new(this.token, T value) : super(value);
 
@@ -239,7 +239,7 @@ class LiteralValueNode<T> extends LiteralNode<T> {
 ///
 /// Supports unary (`receiver printString`), binary (`receiver + arg`), and
 /// keyword (`receiver at: 1 put: 'value'`) message sends.
-class MessageNode extends ValueNode with HasSelector {
+final class MessageNode extends ValueNode with HasSelector {
   /// Creates a message send node with target [receiver].
   new(this.receiver);
 
@@ -254,7 +254,7 @@ class MessageNode extends ValueNode with HasSelector {
 }
 
 /// An AST node representing a variable reference.
-class VariableNode extends ValueNode {
+final class VariableNode extends ValueNode {
   /// Creates a variable node with identifier [token].
   new(this.token);
 

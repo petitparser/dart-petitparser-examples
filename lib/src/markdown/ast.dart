@@ -15,7 +15,7 @@ sealed class MarkdownNode {
 }
 
 /// The root node of a Markdown document containing top-level [blocks].
-class DocumentNode extends MarkdownNode {
+final class DocumentNode extends MarkdownNode {
   const new(this.blocks, {super.start, super.stop});
 
   /// The list of block-level elements in this document.
@@ -43,7 +43,7 @@ sealed class BlockNode extends MarkdownNode {
 }
 
 /// An ATX or Setext heading with a [level] (1-6) and [content].
-class HeadingNode extends BlockNode {
+final class HeadingNode extends BlockNode {
   const new(this.level, this.content, {super.start, super.stop});
 
   /// The heading depth, from 1 (`#`) to 6 (`######`).
@@ -68,7 +68,7 @@ class HeadingNode extends BlockNode {
 }
 
 /// A standard text paragraph block containing inline [content].
-class ParagraphNode extends BlockNode {
+final class ParagraphNode extends BlockNode {
   const new(this.content, {super.start, super.stop});
 
   /// The inline content inside this paragraph.
@@ -90,7 +90,7 @@ class ParagraphNode extends BlockNode {
 }
 
 /// A blockquote (`>`) containing nested block-level [children].
-class BlockquoteNode extends BlockNode {
+final class BlockquoteNode extends BlockNode {
   const new(this.children, {super.start, super.stop});
 
   /// The nested block nodes inside this blockquote.
@@ -113,7 +113,7 @@ class BlockquoteNode extends BlockNode {
 }
 
 /// A code block delimited by fences (``` or ~~~), with optional language [info].
-class FencedCodeBlockNode extends BlockNode {
+final class FencedCodeBlockNode extends BlockNode {
   const new(this.code, {this.info, super.start, super.stop});
 
   /// The raw code contents.
@@ -138,7 +138,7 @@ class FencedCodeBlockNode extends BlockNode {
 }
 
 /// A code block indented by 4 spaces or 1 tab.
-class IndentedCodeBlockNode extends BlockNode {
+final class IndentedCodeBlockNode extends BlockNode {
   const new(this.code, {super.start, super.stop});
 
   /// The raw code contents.
@@ -161,7 +161,7 @@ class IndentedCodeBlockNode extends BlockNode {
 }
 
 /// A horizontal rule / thematic break (`---`, `***`, `___`).
-class ThematicBreakNode extends BlockNode {
+final class ThematicBreakNode extends BlockNode {
   const new({super.start, super.stop});
 
   @override
@@ -178,7 +178,7 @@ class ThematicBreakNode extends BlockNode {
 }
 
 /// An unordered bullet list (`-`, `*`, `+`).
-class BulletListNode extends BlockNode {
+final class BulletListNode extends BlockNode {
   const new(this.items, {this.isTight = true, super.start, super.stop});
 
   /// The list items.
@@ -206,7 +206,7 @@ class BulletListNode extends BlockNode {
 }
 
 /// An ordered enumerated list (`1.`, `2.`).
-class OrderedListNode extends BlockNode {
+final class OrderedListNode extends BlockNode {
   const new(
     this.items, {
     this.startNumber = 1,
@@ -248,7 +248,7 @@ class OrderedListNode extends BlockNode {
 }
 
 /// An individual item inside an ordered or bullet list.
-class ListItemNode extends BlockNode {
+final class ListItemNode extends BlockNode {
   const new(
     this.children, {
     this.isTask,
@@ -293,7 +293,7 @@ class ListItemNode extends BlockNode {
 enum TableAlignment { none, left, center, right }
 
 /// A GFM table with rows and column alignments.
-class TableNode extends BlockNode {
+final class TableNode extends BlockNode {
   const new(this.rows, this.alignments, {super.start, super.stop});
 
   /// All rows in the table, where the first row is typically the header.
@@ -326,7 +326,7 @@ class TableNode extends BlockNode {
 }
 
 /// A row inside a [TableNode].
-class TableRowNode extends BlockNode {
+final class TableRowNode extends BlockNode {
   const new(this.cells, {this.isHeader = false, super.start, super.stop});
 
   /// The cells in this row.
@@ -354,7 +354,7 @@ class TableRowNode extends BlockNode {
 }
 
 /// An individual cell inside a [TableRowNode].
-class TableCellNode extends BlockNode {
+final class TableCellNode extends BlockNode {
   const new(this.content, {super.start, super.stop});
 
   /// The inline content inside this cell.
@@ -376,7 +376,7 @@ class TableCellNode extends BlockNode {
 }
 
 /// Raw block-level HTML.
-class HtmlBlockNode extends BlockNode {
+final class HtmlBlockNode extends BlockNode {
   const new(this.rawHtml, {super.start, super.stop});
 
   /// The raw HTML string.
@@ -398,7 +398,7 @@ class HtmlBlockNode extends BlockNode {
 }
 
 /// A link reference definition block (`[label]: url "title"`).
-class LinkReferenceDefinitionNode extends BlockNode {
+final class LinkReferenceDefinitionNode extends BlockNode {
   const new(this.label, this.url, {this.title, super.start, super.stop});
 
   /// The reference label case-folded for matching.
@@ -436,7 +436,7 @@ sealed class InlineNode extends MarkdownNode {
 }
 
 /// Plain literal text.
-class TextNode extends InlineNode {
+final class TextNode extends InlineNode {
   const new(this.text, {super.start, super.stop});
 
   /// The text content.
@@ -457,7 +457,7 @@ class TextNode extends InlineNode {
 }
 
 /// Emphasis (`*text*` or `_text_`).
-class EmphasisNode extends InlineNode {
+final class EmphasisNode extends InlineNode {
   const new(this.child, {super.start, super.stop});
 
   /// The emphasized content.
@@ -478,7 +478,7 @@ class EmphasisNode extends InlineNode {
 }
 
 /// Strong emphasis (`**text**` or `__text__`).
-class StrongNode extends InlineNode {
+final class StrongNode extends InlineNode {
   const new(this.child, {super.start, super.stop});
 
   /// The strongly emphasized content.
@@ -499,7 +499,7 @@ class StrongNode extends InlineNode {
 }
 
 /// GFM strikethrough (`~~text~~`).
-class StrikethroughNode extends InlineNode {
+final class StrikethroughNode extends InlineNode {
   const new(this.child, {super.start, super.stop});
 
   /// The struck-through content.
@@ -521,7 +521,7 @@ class StrikethroughNode extends InlineNode {
 }
 
 /// Inline code span (`` `code` ``).
-class CodeSpanNode extends InlineNode {
+final class CodeSpanNode extends InlineNode {
   const new(this.code, {super.start, super.stop});
 
   /// The literal code text inside the span.
@@ -542,7 +542,7 @@ class CodeSpanNode extends InlineNode {
 }
 
 /// A hyperlink (`[text](url "title")`).
-class LinkNode extends InlineNode {
+final class LinkNode extends InlineNode {
   const new(this.text, this.url, {this.title, super.start, super.stop});
 
   /// The link text or nested inline nodes.
@@ -573,7 +573,7 @@ class LinkNode extends InlineNode {
 }
 
 /// An embedded image (`![alt](url "title")`).
-class ImageNode extends InlineNode {
+final class ImageNode extends InlineNode {
   const new(this.alt, this.url, {this.title, super.start, super.stop});
 
   /// The image alt text or nested inline nodes.
@@ -604,7 +604,7 @@ class ImageNode extends InlineNode {
 }
 
 /// An automatic link (`<https://example.com>` or `<user@domain.com>`).
-class AutolinkNode extends InlineNode {
+final class AutolinkNode extends InlineNode {
   const new(this.url, {this.isEmail = false, super.start, super.stop});
 
   /// The linked URL or email address.
@@ -629,7 +629,7 @@ class AutolinkNode extends InlineNode {
 }
 
 /// A line break, either a hard break (`<br />`) or soft break (`\n`).
-class LineBreakNode extends InlineNode {
+final class LineBreakNode extends InlineNode {
   const new({this.isHard = false, super.start, super.stop});
 
   /// Whether this is a hard line break (created with 2 trailing spaces or `\`).
@@ -651,7 +651,7 @@ class LineBreakNode extends InlineNode {
 }
 
 /// A composite sequence of consecutive [children] inline nodes.
-class CompositeInlineNode extends InlineNode {
+final class CompositeInlineNode extends InlineNode {
   const new(this.children, {super.start, super.stop});
 
   /// The sequence of inline nodes.
@@ -674,7 +674,7 @@ class CompositeInlineNode extends InlineNode {
 }
 
 /// Raw inline HTML element (`<span>`, `<code>`, etc.).
-class RawHtmlInlineNode extends InlineNode {
+final class RawHtmlInlineNode extends InlineNode {
   const new(this.rawHtml, {super.start, super.stop});
 
   /// The raw HTML string.

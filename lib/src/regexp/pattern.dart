@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 /// A [Pattern] implementation powered by a regular expression engine.
 ///
 /// Subclasses provide the matching logic through [tryMatch].
-abstract class RegexpPattern implements Pattern {
+abstract base class RegexpPattern implements Pattern {
   @override
   Iterable<Match> allMatches(String input, [int start = 0]) sync* {
     while (start <= input.length) {
@@ -29,12 +29,12 @@ abstract class RegexpPattern implements Pattern {
 
   /// Returns the end index (exclusive) of the longest prefix of [input] matched
   /// by this pattern, or `-1` if no prefix of [input] matches.
-  @internal
+  @protected
   int tryMatch(String input, int start, int end);
 }
 
 /// A [Match] produced by a [RegexpPattern].
-class RegexpMatch implements Match {
+final class RegexpMatch implements Match {
   /// Creates a match for [pattern] against [input] spanning from [start] to [end].
   new(this.pattern, this.input, this.start, this.end);
 

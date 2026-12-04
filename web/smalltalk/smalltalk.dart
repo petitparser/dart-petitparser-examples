@@ -71,7 +71,7 @@ int countNodes(Node node) {
   return visitor.count;
 }
 
-class NodeCountVisitor extends Visitor {
+final class NodeCountVisitor extends Visitor {
   var count = 0;
 
   @override
@@ -81,7 +81,7 @@ class NodeCountVisitor extends Visitor {
   }
 }
 
-class HtmlAstVisitor extends Visitor {
+final class HtmlAstVisitor extends Visitor {
   final buffer = StringBuffer();
   var _indent = 0;
 

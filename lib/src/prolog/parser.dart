@@ -6,9 +6,7 @@ import 'evaluator.dart';
 final _definition = PrologParserDefinition();
 
 /// A parser that reads Prolog rules into a list of [Rule] clauses.
-final Parser<List<Rule>> rulesParser = _definition
-    .buildFrom(_definition.rules())
-    .end();
+final Parser<List<Rule>> rulesParser = _definition.build();
 
 /// A parser that reads a Prolog query into a [Term].
 final Parser<Term> termParser = _definition.buildFrom(_definition.term()).end();

@@ -17,7 +17,7 @@ import 'ast.dart';
 ///   }
 /// }
 /// ```
-abstract class Visitor {
+abstract base class Visitor {
   /// Visits [node] by dispatching to its `accept` method.
   void visit(Node node) => node.accept(this);
 

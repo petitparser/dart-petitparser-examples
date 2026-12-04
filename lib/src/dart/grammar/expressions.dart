@@ -15,8 +15,25 @@ mixin DartExpressionGrammar
   /// Abstract block statement reference needed for function closures.
   Parser<BlockStatementNode> block();
 
-  /// Abstract for-loop parts reference needed for collection for-elements.
-  Parser<Object> forLoopParts();
+  /// Abstract classic for-loop parts reference needed for collection for-elements.
+  Parser<
+    ({
+      StatementNode? init,
+      ExpressionNode? condition,
+      List<ExpressionNode> updates,
+    })
+  >
+  classicForParts();
+
+  /// Abstract for-in parts reference needed for collection for-elements.
+  Parser<
+    ({
+      VariableDeclarationStatementNode? variable,
+      PatternNode? pattern,
+      ExpressionNode iterable,
+    })
+  >
+  forInParts();
 
   /// The main expression production.
   @override
@@ -558,32 +575,37 @@ mixin DartExpressionGrammar
         .map((expr) => (expr, null as PatternNode?, null as ExpressionNode?)),
   ].toChoiceParser();
 
-  Parser<CollectionElementNode> forElement() =>
-      seq5(
-        ref0(awaitToken).optional(),
-        ref0(forToken),
-        ref1(token, '('),
-        ref0(forLoopParts),
-        seq2(ref1(token, ')'), ref0(collectionElement)),
-      ).map5((awaitKw, _, _, parts, closeAndBody) {
-        if (parts is ForPartsClassic) {
-          return ForElementNode(
-            initialization: parts.init,
-            condition: parts.condition,
-            updates: parts.updates,
-            body: closeAndBody.$2,
-          );
-        } else if (parts is ForPartsIn) {
-          return ForInElementNode(
-            variable: parts.variable,
-            pattern: parts.pattern,
-            iterable: parts.iterable,
-            body: closeAndBody.$2,
-            isAsync: awaitKw != null,
-          );
-        }
-        throw StateError('Invalid for loop parts');
-      });
+  Parser<CollectionElementNode> forElement() => [
+    seq5(
+      ref0(awaitToken).optional(),
+      ref0(forToken),
+      ref1(token, '('),
+      ref0(forInParts),
+      seq2(ref1(token, ')'), ref0(collectionElement)),
+    ).map5(
+      (awaitKw, _, _, parts, closeAndBody) => ForInElementNode(
+        variable: parts.variable,
+        pattern: parts.pattern,
+        iterable: parts.iterable,
+        body: closeAndBody.$2,
+        isAsync: awaitKw != null,
+      ),
+    ),
+    seq5(
+      ref0(forToken),
+      ref1(token, '('),
+      ref0(classicForParts),
+      ref1(token, ')'),
+      ref0(collectionElement),
+    ).map5(
+      (_, _, parts, _, body) => ForElementNode(
+        initialization: parts.init,
+        condition: parts.condition,
+        updates: parts.updates,
+        body: body,
+      ),
+    ),
+  ].toChoiceParser();
 
   // ---------------------------------------------------------------------------
   // Switch Expression (Dart 3)

@@ -31,7 +31,7 @@ sealed class BibTeXNode {
 /// print(entry.getField('author')?.rawValue); // 'Donald E. Knuth'
 /// ```
 @immutable
-class BibTeXEntry extends BibTeXNode {
+final class BibTeXEntry extends BibTeXNode {
   /// Creates a BibTeX entry with [type], citation [key], and [fields].
   const new({required this.type, required this.key, this.fields = const []});
 
@@ -88,7 +88,7 @@ class BibTeXEntry extends BibTeXNode {
 
 /// Models a `@string{name = value}` macro definition.
 @immutable
-class BibTeXString extends BibTeXNode {
+final class BibTeXString extends BibTeXNode {
   /// Creates a BibTeX string definition from [field].
   const new(this.field);
 
@@ -108,7 +108,7 @@ class BibTeXString extends BibTeXNode {
 
 /// Models a `@preamble{...}` directive.
 @immutable
-class BibTeXPreamble extends BibTeXNode {
+final class BibTeXPreamble extends BibTeXNode {
   /// Creates a BibTeX preamble directive with [value].
   const new(this.value);
 
@@ -128,7 +128,7 @@ class BibTeXPreamble extends BibTeXNode {
 
 /// Models a BibTeX comment (`@comment{...}`, `% ...`, or interstitial text).
 @immutable
-class BibTeXComment extends BibTeXNode {
+final class BibTeXComment extends BibTeXNode {
   /// Creates a BibTeX comment with [text].
   const new(this.text);
 

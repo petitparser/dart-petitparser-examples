@@ -19,7 +19,7 @@ import 'normalize.dart';
 /// print(field); // 'author = {Donald E. Knuth}'
 /// ```
 @immutable
-class BibTeXField {
+final class BibTeXField {
   /// Creates a BibTeX field with [rawKey] and [rawValue].
   new(this.rawKey, this.rawValue);
 
