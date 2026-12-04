@@ -4,7 +4,6 @@
 .DS_Store
 .idea/
 .opencode/
-.packages
 .pub/
 *.iml
 coverage/

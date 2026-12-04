@@ -2,10 +2,11 @@
 .config/
 .dart_tool/
 .DS_Store
+.github/
 .idea/
 .opencode/
-.packages
 .pub/
+.vscode/
 *.iml
 AGENTS.md
 analysis_options.yaml
