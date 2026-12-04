@@ -27,6 +27,10 @@ class RegexpParserDefinition extends GrammarDefinition<Node> {
       ref0(charClassItem)
           .plus()
           .map((items) => items.reduce(AlternationNode.new));
+  Parser<Node> charClassEscapeClass() =>
+      anyOf(escapeClasses.keys.join())
+          .skip(before: char(r'\'))
+          .map((char) => escapeClasses[char] ?? LiteralNode(char));
   Parser<String> charClassChar() => [
     any().skip(before: char(r'\')).map((char) => escapeChars[char] ?? char),
     noneOf(']'),
@@ -37,6 +41,7 @@ class RegexpParserDefinition extends GrammarDefinition<Node> {
     ref0(charClassChar),
   ).map3((start, _, end) => RangeNode(start, end));
   Parser<Node> charClassItem() => [
+    ref0(charClassEscapeClass),
     ref0(charClassRange),
     ref0(charClassChar).map(LiteralNode.new),
   ].toChoiceParser();

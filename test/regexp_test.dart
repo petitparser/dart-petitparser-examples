@@ -104,6 +104,23 @@ void main() {
         Node.fromString(r'[^a-c]'),
         ComplementNode(RangeNode('a', 'c')),
       );
+      expectedEqual(Node.fromString(r'[\s]'), Node.fromString(r'\s'));
+      expectedEqual(Node.fromString(r'[\d]'), Node.fromString(r'\d'));
+      expectedEqual(Node.fromString(r'[\w]'), Node.fromString(r'\w'));
+      expectedEqual(
+        Node.fromString(r'[^/\s]'),
+        ComplementNode(
+          AlternationNode(LiteralNode('/'), Node.fromString(r'\s')),
+        ),
+      );
+    });
+    test('url pattern stops at whitespace', () {
+      final nfa = Nfa.fromString(r'https?://[^/\s]+');
+      final matches = nfa
+          .allMatches('Visit https://dart.dev and http://example.org')
+          .map((m) => m.group(0))
+          .toList();
+      check(matches).deepEquals(['https://dart.dev', 'http://example.org']);
     });
     test('invalid range throws ArgumentError', () {
       check(() => RangeNode('z', 'a')).throws<ArgumentError>();

@@ -17,7 +17,7 @@
       background-color: #ffffff;
       white-space: pre-wrap;
       word-break: break-all;
-      min-height: 8rem;
+      min-height: 4.8rem;
     }
     .match-highlight {
       background-color: rgba(14, 95, 142, 0.2);
@@ -152,6 +152,10 @@
     tr.state-row-active {
       background-color: rgba(14, 95, 142, 0.12) !important;
     }
+    .ast-panel {
+      max-height: 400px;
+      white-space: normal;
+    }
   </style>
 </head>
 <body>
@@ -211,9 +215,7 @@
 
     <div class="card">
       <h2>3. AST Visualization</h2>
-      <div class="output-panel" style="max-height: 400px;">
-        <div id="ast-container"></div>
-      </div>
+      <div id="ast-container" class="output-panel ast-panel"></div>
     </div>
 
     <div class="card">
