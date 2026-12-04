@@ -77,6 +77,7 @@ void run(
           }
         } catch (error) {
           stdout.writeln('\t$error');
+          exitCode = 1;
           return;
         }
       }

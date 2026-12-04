@@ -142,7 +142,7 @@ const mathInput =
     '  -sign(x) * (2.0 ^ (3.0 ^ 2.0)) / (4.0 * atan(1.0))'
     '  + (+acos(-0.5)) * tan(pi / 6.0)'
     ') - ('
-    '  (e ^ -(x ^ 2 + y ^ 2)) / (sqrt(2.0 * pi) * (1.0 + abs(sin(z))))'
+    '  (e ^ (-(x ^ 2 + y ^ 2))) / (sqrt(2.0 * pi) * (1.0 + abs(sin(z))))'
     ')';
 
 final pascalParser = pascal_example.PascalParserDefinition().build();

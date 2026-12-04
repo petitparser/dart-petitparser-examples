@@ -103,5 +103,28 @@ void main() {
         check(res.stdout.toString()).contains('OK');
       },
     );
+
+    test(
+      'runs verification mode cleanly with --no-benchmark --filter example',
+      () async {
+        final res = await Process.run(dartExecutable, [
+          'bin/benchmark/benchmark.dart',
+          '--no-benchmark',
+          '--filter',
+          'example',
+        ]);
+        check(res.exitCode).equals(0);
+        final output = res.stdout.toString();
+        check(output).contains('example - math\tOK');
+        final lines = output
+            .split('\n')
+            .where((line) => line.trim().isNotEmpty)
+            .toList();
+        check(lines).isNotEmpty;
+        for (final line in lines) {
+          check(line).endsWith('\tOK');
+        }
+      },
+    );
   });
 }
