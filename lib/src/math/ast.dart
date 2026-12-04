@@ -1,5 +1,8 @@
 /// An abstract mathematical expression that can be evaluated.
 sealed class Expression {
+  /// Const constructor for subclasses.
+  const new();
+
   /// Evaluates this expression using the variable bindings in [variables].
   num eval(Map<String, num> variables);
 }
@@ -7,7 +10,7 @@ sealed class Expression {
 /// A literal numeric value expression.
 final class Value extends Expression {
   /// Creates a literal numeric [value] expression.
-  new(this.value);
+  const new(this.value);
 
   /// The literal numeric value.
   final num value;
@@ -22,7 +25,7 @@ final class Value extends Expression {
 /// A named variable expression resolved from a variable map.
 final class Variable extends Expression {
   /// Creates a variable expression referencing [name].
-  new(this.name);
+  const new(this.name);
 
   /// The name of the variable to look up.
   final String name;
@@ -38,7 +41,7 @@ final class Variable extends Expression {
 /// A function or operator application expression.
 final class Application extends Expression {
   /// Creates a function application with [name], [arguments], and evaluation [function].
-  new(this.name, this.arguments, this.function);
+  const new(this.name, this.arguments, this.function);
 
   /// The name of the operator or function.
   final String name;

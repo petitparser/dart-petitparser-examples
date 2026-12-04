@@ -214,7 +214,7 @@ final class HtmlAstVisitor extends Visitor {
   }
 
   @override
-  void visitLiteralArrayNode(LiteralArrayNode node) {
+  void visitLiteralArrayNode(LiteralArrayNode<Object?> node) {
     _writeNodeHeader('LiteralArrayNode');
     if (node.values.isNotEmpty) {
       _nested(() {
@@ -229,7 +229,7 @@ final class HtmlAstVisitor extends Visitor {
   }
 
   @override
-  void visitLiteralValueNode(LiteralValueNode node) {
+  void visitLiteralValueNode(LiteralValueNode<Object?> node) {
     if (node.value is String) {
       writer.writeLiteralNode('LiteralValueNode', node.value.toString());
     } else {

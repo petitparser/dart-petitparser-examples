@@ -67,12 +67,12 @@ abstract base class Visitor {
   }
 
   /// Visits a [LiteralArrayNode] and traverses its element values.
-  void visitLiteralArrayNode(LiteralArrayNode node) {
+  void visitLiteralArrayNode(LiteralArrayNode<Object?> node) {
     node.values.forEach(visit);
   }
 
   /// Visits a [LiteralValueNode].
-  void visitLiteralValueNode(LiteralValueNode node) {}
+  void visitLiteralValueNode(LiteralValueNode<Object?> node) {}
 
   /// Visits a [MessageNode] and traverses its receiver and argument expressions.
   void visitMessageNode(MessageNode node) {

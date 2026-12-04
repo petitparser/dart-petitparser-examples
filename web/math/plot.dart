@@ -1149,7 +1149,7 @@ late final WebGLPlotter plotter;
 final camera = OrbitCamera();
 PlotMode currentMode = PlotMode.auto;
 
-Expression expression = Value(double.nan);
+Expression expression = const Value(double.nan);
 
 bool get is3DActive => switch (currentMode) {
   PlotMode.mode2d => false,
@@ -1214,7 +1214,7 @@ void update() {
     error.textContent = '';
     error.style.display = 'none';
   } on Object catch (exception) {
-    expression = Value(double.nan);
+    expression = const Value(double.nan);
     error.textContent = exception is ParserException
         ? '${exception.message} at ${exception.failure.toPositionString()}'
         : exception.toString();
