@@ -8,7 +8,7 @@ import 'ast.dart';
 /// For example:
 ///
 /// ```dart
-/// class VariableCollector extends Visitor {
+/// final class VariableCollector extends Visitor {
 ///   final names = <String>[];
 ///
 ///   @override

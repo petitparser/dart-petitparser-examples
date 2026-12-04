@@ -5,6 +5,9 @@
 /// For example:
 ///
 /// ```dart
+/// import 'package:petitparser/stream.dart';
+/// import 'package:petitparser_examples/bibtex.dart';
+///
 /// for (final entry in nodeParser.parseIterable(content).whereType<BibTeXEntry>()) {
 ///   print(entry.key);
 ///   print(entry['title']);
