@@ -807,6 +807,18 @@ pre code {
 	color: var(--color-accent);
 }
 
+.badge-warning {
+	background-color: #fff3cd;
+	color: #856404;
+	border: 1px solid #ffe69c;
+}
+
+.stats .badge-warning {
+	color: #856404;
+	margin-left: 0.6rem;
+	vertical-align: baseline;
+}
+
 /* --- Alerts & Errors --- */
 .error,
 .alert-error {

@@ -145,7 +145,10 @@ Future<void> loadFromUrl(String rawUrl) async {
         .toDart;
     if (requestId != _currentRequestId) return;
     if (!response.ok) {
-      throw Exception('HTTP error ${response.status}: ${response.statusText}');
+      final statusDetail = response.statusText.isEmpty
+          ? ''
+          : ' ${response.statusText}';
+      throw FormatException('HTTP ${response.status}$statusDetail');
     }
 
     final totalBytes = int.tryParse(
@@ -210,12 +213,13 @@ Future<void> loadFromUrl(String rawUrl) async {
     progressBar.style.width = '100%';
     loadingIndicator.style.display = 'none';
     final loadedMb = (loadedBytes / (1024 * 1024)).toStringAsFixed(1);
-    final errorSummary = errorCount > 0
-        ? ' (<span>$errorCount</span> parse errors skipped)'
+    final errorLabel = errorCount == 1 ? 'parse error' : 'parse errors';
+    final errorBadge = errorCount > 0
+        ? ' <span class="badge badge-warning">$errorCount $errorLabel skipped</span>'
         : '';
     stats.style.display = 'block';
     stats.innerHTML =
-        'Streamed <span>$loadedMb MB</span> and parsed <span>${allEntries.length}</span> entries in <span>${watch.elapsedMilliseconds} ms</span>$errorSummary.'
+        'Streamed <span>$loadedMb MB</span> and parsed <span>${allEntries.length}</span> entries in <span>${watch.elapsedMilliseconds} ms</span>.$errorBadge'
             .toJS;
 
     populateFilters();
@@ -223,7 +227,8 @@ Future<void> loadFromUrl(String rawUrl) async {
     controls.style.display = 'block';
   } catch (e) {
     if (requestId != _currentRequestId) return;
-    _showUrlError('Failed to load or parse: $e');
+    final detail = e is FormatException ? e.message : '$e';
+    _showUrlError('Failed to load or parse: $detail');
   } finally {
     if (_activeController == controller) {
       _activeController = null;

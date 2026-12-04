@@ -87,7 +87,18 @@ class BibTeXDefinition extends GrammarDefinition<List<BibTeXNode>> {
     char('=').trim(),
     ref0(fieldValue),
   ).map3((key, _, value) => BibTeXField(key, value));
-  Parser<String> fieldValue() => [
+  Parser<String> fieldValue() => seq2(
+    ref0(fieldValuePart),
+    seq2(
+      seq3(
+        whitespace().starString(),
+        char('#'),
+        whitespace().starString(),
+      ).map3((before, op, after) => '$before$op$after'),
+      ref0(fieldValuePart),
+    ).map2((sep, part) => '$sep$part').star(),
+  ).map2((first, rest) => rest.isEmpty ? first : '$first${rest.join()}');
+  Parser<String> fieldValuePart() => [
     ref0(fieldValueInQuotes),
     ref0(fieldValueInBraces),
     rawString,
@@ -138,11 +149,11 @@ class BibTeXDefinition extends GrammarDefinition<List<BibTeXNode>> {
 
   // Basic strings
   final type = letter().plusString(message: 'type expected');
-  final citeKey = pattern('-a-zA-Z0-9_:./')
+  final citeKey = pattern('^ \t\n\r,{}()')
       .plusString(message: 'citation key expected');
   final fieldName = pattern('a-zA-Z0-9_-')
       .plusString(message: 'field name expected');
-  final rawString = pattern('a-zA-Z0-9')
+  final rawString = pattern('^ \t\n\r"#%\'(),={}')
       .plusString(message: 'raw string expected');
 
   // Other tokens

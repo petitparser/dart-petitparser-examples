@@ -113,6 +113,41 @@ void main() {
       check(entry.key).equals('c1');
       check(entry['title']).equals('Note');
     });
+
+    test('macro names with underscores, hyphens, and ampersands', () {
+      const source =
+          '@article{a1,\n'
+          '\tjournal = TOG_SIGGRAPHASIA,\n'
+          '\tvenue = CG&A,\n'
+          '\tpublisher = dagstuhl-lzi}';
+      final entry = parser.parse(source).value.single as BibTeXEntry;
+      check(entry['journal']).equals('TOG_SIGGRAPHASIA');
+      check(entry['venue']).equals('CG&A');
+      check(entry['publisher']).equals('dagstuhl-lzi');
+      check(entry.toString()).equals(source);
+    });
+
+    test('string concatenation with # preserves raw value', () {
+      const source =
+          '@incollection{AarKorMic2005,\n'
+          '\tauthor = Aarts #and# Korst_JHM #and# {Last, First},\n'
+          '\tnote = {Supervised by } # Knowles}';
+      final entry = parser.parse(source).value.single as BibTeXEntry;
+      check(entry.getField('author')?.rawValue)
+          .equals('Aarts #and# Korst_JHM #and# {Last, First}');
+      check(entry.getField('note')?.rawValue)
+          .equals('{Supervised by } # Knowles');
+      check(entry.toString()).equals(source);
+    });
+
+    test('citation keys with + and | parse cleanly', () {
+      const source =
+          '@article{Mattausch:2015:CHC+RT, year = 2015}\n'
+          '@inproceedings{Plachetka:1998:POV||RAY, year = 1998}';
+      final entries = parser.parse(source).value.whereType<BibTeXEntry>();
+      check(entries.map((e) => e.key))
+          .deepEquals(['Mattausch:2015:CHC+RT', 'Plachetka:1998:POV||RAY']);
+    });
   });
 
   group('dashes in grammar', () {
