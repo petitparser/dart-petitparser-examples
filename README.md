@@ -53,7 +53,7 @@ void main() {
 }
 ```
 
-Try the interactive [BibTeX Browser & Search](web/bibtex/bibtex.html) to download, search, filter, and export citations from real-world `.bib` files directly in the browser.
+Try the interactive [BibTeX Browser & Search](https://petitparser.github.io/examples/bibtex/bibtex.html) to download, search, filter, and export citations from real-world `.bib` files directly in the browser.
 
 ### Dart
 
@@ -119,7 +119,7 @@ void main() {
 }
 ```
 
-Try the interactive [Markdown Parser & Syntax Highlighter](web/markdown/markdown.html) for live in-browser preview, syntax highlighting, and HTML rendering.
+Try the interactive [Markdown Parser & Syntax Highlighter](https://petitparser.github.io/examples/markdown/markdown.html) for live in-browser preview, syntax highlighting, and HTML rendering.
 
 ### Math
 
@@ -139,6 +139,7 @@ void main() {
 A grammar for Pascal following the 1978 Apple Pascal Standard.
 
 ```dart
+import 'package:petitparser/petitparser.dart';
 import 'package:petitparser_examples/pascal.dart';
 
 void main() {
@@ -192,7 +193,7 @@ void main() {
 }
 ```
 
-Try the interactive [Python AST Visualizer](web/python/python.html) to parse and inspect Python syntax trees in the browser.
+Try the interactive [Python AST Visualizer](https://petitparser.github.io/examples/python/python.html) to parse and inspect Python syntax trees in the browser.
 
 ### Regular Expressions
 
@@ -214,6 +215,7 @@ void main() {
 A complete Smalltalk grammar exported from the original PetitParser implementation in Smalltalk, foundational to the [Helvetia Language Workbench](https://www.lukas-renggli.ch/smalltalk/helvetia).
 
 ```dart
+import 'package:petitparser/petitparser.dart';
 import 'package:petitparser_examples/smalltalk.dart';
 
 void main() {
@@ -276,7 +278,7 @@ dart pub global activate webdev
 webdev serve --release
 ```
 
-Open `http://localhost:8080/` to browse the interactive playgrounds for BibTeX search & browsing, Dart grammar visualization, JSON, Lisp, Markdown live rendering & syntax highlighting, Math evaluation, Math plotting, Prolog, Python AST visualization, Regular Expressions, Smalltalk, Tabular data, URI parsing, and XML.
+Open `http://localhost:8080/` to browse the interactive playgrounds for BibTeX search & browsing, Dart grammar visualization, JSON, Lisp, Markdown live rendering & syntax highlighting, Math evaluation, Math plotting, Pascal AST visualization, Prolog, Python AST visualization, Regular Expressions, Smalltalk, Tabular data, URI parsing, and XML.
 
 ## Benchmarks
 

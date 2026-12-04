@@ -2,7 +2,12 @@
 
 ## 7.2.0 (Unpublished)
 
-- Update BibTeX parsing (`parseEntries`, `parseStream`, `parseStreamChunks`) to use the generic streaming and iteration infrastructure in `package:petitparser/stream.dart`.
+- Update to Dart 3.14 and PetitParser 7.2.
+- Refactor BibTeX into a typed `BibTeXNode` AST (`BibTeXEntry`, `BibTeXString`, `BibTeXPreamble`, `BibTeXComment`), `BibTeXField`, `normalizeFieldValue`, streaming `nodeParser` using `package:petitparser/stream.dart`, and an end-to-end streaming BibTeX web app.
+- Give exponentiation (`^`) higher precedence than unary prefix operators in the math parser, and fix postfix `!` and prefix `--` operator handling in the Dart grammar.
+- Simplify public APIs, tighten class modifiers (`sealed`, `final`, `base`), remove dead grammar rules, and update documentation examples.
+- Improve web demos with touch gestures and responsive canvas sizing in the math plotter and `<script type="text/markdown">` embedding.
+- Migrate the test suite to `package:checks` and expand test coverage across VM, Chrome JS, and Chrome Wasm.
 
 ## 7.1.0
 

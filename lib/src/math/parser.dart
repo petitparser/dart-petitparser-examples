@@ -18,7 +18,7 @@ import 'common.dart';
 /// ```dart
 /// final result = parser.parse('3 * (x + 2) ^ 2');
 /// final expression = result.value;
-/// print(expression.eval({'x': 4})); // 108.0
+/// print(expression.eval({'x': 4})); // 108
 /// ```
 final parser = () {
   final builder = ExpressionBuilder<Expression>();

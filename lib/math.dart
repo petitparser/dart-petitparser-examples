@@ -5,7 +5,7 @@
 /// ```dart
 /// final result = parser.parse('1 + 2 * 3');
 /// final value = result.value.eval({});
-/// print(value);  // 7.0
+/// print(value);  // 7
 /// ```
 library;
 
