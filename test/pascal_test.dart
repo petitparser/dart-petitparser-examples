@@ -555,6 +555,16 @@ end.''';
       check(lastStmt.arguments[1]).isA<FieldAccessExpressionNode>();
     });
 
+    test('labeled empty statement', () {
+      final prog = parser.parse('program p; begin 10: ; end.').value;
+      final stmts = prog.block.statement.statements;
+      check(stmts).length.equals(2);
+      check(stmts.first)
+          .isA<EmptyStatementNode>()
+          .has('label', (s) => s.label)
+          .equals('10');
+    });
+
     test('linter', () => check(linter(parser)).isEmpty);
 
     test('failures', () {

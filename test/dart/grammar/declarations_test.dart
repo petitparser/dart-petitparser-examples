@@ -212,6 +212,7 @@ void main() {
       check(memberDecl).isSuccess('operator ==(other) => false;');
       check(memberDecl).isSuccess('int get width => 0;');
       check(memberDecl).isSuccess('set width(int w) {}');
+      check(memberDecl).isSuccess('static void set width(int w) {}');
       check(memberDecl).isSuccess('bool operator ==(Object other) => true;');
       check(memberDecl).isSuccess('@override\n()? getTagInfo() => null;');
       check(memberDecl)

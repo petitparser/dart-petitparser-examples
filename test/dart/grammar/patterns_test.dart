@@ -152,4 +152,15 @@ void main() {
       check(pat).isSuccess('Rect(topLeft: Point(x: 0, y: 0))');
     });
   });
+
+  group('parenthesized patterns', () {
+    test('single un-named field in parentheses', () {
+      final it = Condition.it<Object?>();
+      it
+          .isA<ParenthesizedPatternNode>()
+          .has('pattern', (p) => p.pattern)
+          .isA<VariablePatternNode>();
+      check(pat).isSuccess('(var x)', value: it);
+    });
+  });
 }

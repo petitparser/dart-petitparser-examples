@@ -50,8 +50,10 @@ void main() {
     test('non-nullable types succeed fully', () {
       check(testTyp).isSuccess('int');
       check(testTyp).isSuccess('List<int?>');
+      check(testTyp).isSuccess('Function(int)');
       check(testTyp).isSuccess('void Function(int?)');
       check(testTyp).isSuccess('(int?, String)');
+      check(testTypUnended).isSuccess('(int, String)?,', position: 14);
     });
 
     test('does not consume top-level ?', () {

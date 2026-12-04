@@ -37,7 +37,10 @@ void main() {
       check(expr).isSuccess('!a');
       check(expr).isSuccess('~a');
       check(expr).isSuccess('++a');
-      check(expr).isSuccess('--a');
+      final decResult = expr.parse('--a');
+      final decNode = check(decResult.value).isA<UnaryExpressionNode>();
+      decNode.has('operator', (n) => n.operator).equals('--');
+      decNode.has('operand', (n) => n.operand).isA<IdentifierNode>();
     });
 
     test('await and throw', () {
@@ -117,7 +120,11 @@ void main() {
 
     test('equality and bitwise', () {
       check(expr).isSuccess('a == b');
-      check(expr).isSuccess('a != b');
+      final neqResult = expr.parse('a != b');
+      final neqNode = check(neqResult.value).isA<BinaryExpressionNode>();
+      neqNode.has('operator', (n) => n.operator).equals('!=');
+      neqNode.has('left', (n) => n.left).isA<IdentifierNode>();
+      neqNode.has('right', (n) => n.right).isA<IdentifierNode>();
       check(expr).isSuccess('a & b');
       check(expr).isSuccess('a ^ b');
       check(expr).isSuccess('a | b');

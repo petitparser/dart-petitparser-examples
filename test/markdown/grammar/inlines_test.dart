@@ -14,6 +14,9 @@ void main() {
       check(p)
           .isSuccess('``foo ` bar``', value: const CodeSpanNode('foo ` bar'));
       check(p).isSuccess('` foo `', value: const CodeSpanNode('foo'));
+      check(
+        p,
+      ).isSuccess('```foo `` bar```', value: const CodeSpanNode('foo `` bar'));
       check(p).isFailure('`foo');
     });
 
@@ -116,6 +119,15 @@ void main() {
       );
     });
 
+    test('hardLineBreak and rawHtmlInline', () {
+      final hb = grammar.buildFrom(grammar.hardLineBreak()).end();
+      check(hb).isSuccess('  \n', value: const LineBreakNode(isHard: true));
+      check(hb).isSuccess('\\\n', value: const LineBreakNode(isHard: true));
+
+      final html = grammar.buildFrom(grammar.rawHtmlInline()).end();
+      check(html).isSuccess('<span>', value: const RawHtmlInlineNode('<span>'));
+    });
+
     test('inlines composite sequence', () {
       final p = grammar.buildFrom(grammar.inlines()).end();
       check(p).isSuccess(
@@ -135,6 +147,7 @@ void main() {
           EmphasisNode(TextNode('italic')),
         ]),
       );
+      check(p).isSuccess('a*b', value: const TextNode('a*b'));
     });
   });
 }

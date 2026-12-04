@@ -556,6 +556,47 @@ def identity[T: str](x: T) -> T:
         check(mc.guard).isA<ConstantNode>();
         check(mc.toString()).contains('MatchCaseNode');
       });
+
+      test('toString representations', () {
+        check(
+          const FunctionDefNode(
+            name: 'fn',
+            args: ArgumentsNode(),
+            body: [PassNode()],
+          ).toString(),
+        ).contains('FunctionDefNode(name: fn');
+        check(const ClassDefNode(name: 'C', body: [PassNode()]).toString())
+            .contains('ClassDefNode(name: C');
+        check(const ReturnNode(ConstantNode(1)).toString())
+            .equals('ReturnNode(ConstantNode(1))');
+        check(
+          const MatchNode(
+            subject: NameNode('x'),
+            cases: [
+              MatchCaseNode(pattern: MatchStarNode(), body: [PassNode()]),
+            ],
+          ).toString(),
+        ).contains('MatchNode(subject: NameNode(x), cases: 1)');
+        check(const ImportNode([AliasNode(name: 'sys')]).toString())
+            .contains('ImportNode');
+        check(const ExprStatementNode(NameNode('x')).toString())
+            .equals('ExprStatementNode(NameNode(x))');
+        check(const MatchSequenceNode([]).toString())
+            .equals('MatchSequenceNode([])');
+        check(const MatchStarNode('rest').toString())
+            .equals('MatchStarNode(rest)');
+        check(const ArgNode(arg: 'x', annotation: NameNode('int')).toString())
+            .equals('ArgNode(x: NameNode(int))');
+        check(
+          const ExceptHandlerNode(
+            type: NameNode('Exception'),
+            name: 'e',
+            body: [PassNode()],
+          ).toString(),
+        ).contains('ExceptHandlerNode');
+        check(const TypeVarParamNode('T').toString())
+            .equals('TypeVarParamNode(T)');
+      });
     });
   });
 }

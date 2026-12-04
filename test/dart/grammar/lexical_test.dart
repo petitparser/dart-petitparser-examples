@@ -249,4 +249,10 @@ void main() {
       check(str).isSuccess(r"'hello ' '$name'");
     });
   });
+
+  group('token helper', () {
+    test('rejects invalid token input', () {
+      check(() => grammar.token(123)).throws<ArgumentError>();
+    });
+  });
 }

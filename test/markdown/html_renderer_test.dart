@@ -368,5 +368,16 @@ void main() {
       check(doc.accept(renderer))
           .equals('<h1>Title</h1>\n<p>Hello world.</p>\n<hr />');
     });
+
+    test('renders tight list item with non-paragraph block child', () {
+      const list = BulletListNode([
+        ListItemNode([
+          ParagraphNode(TextNode('Item')),
+          IndentedCodeBlockNode('code\n'),
+        ]),
+      ]);
+      check(list.accept(renderer))
+          .equals('<ul>\n<li>Item<pre><code>code\n</code></pre></li>\n</ul>');
+    });
   });
 }

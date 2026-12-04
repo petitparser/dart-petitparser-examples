@@ -59,7 +59,10 @@ mixin DartExpressionGrammar
             UnaryExpressionNode(operator: '--', operand: val, isPrefix: false),
       )
       ..postfix(
-        ref1(token, '!'),
+        ref1(
+          token,
+          (char('!') & char('=').not()).flatten(message: '! expected'),
+        ),
         (val, _) =>
             UnaryExpressionNode(operator: '!', operand: val, isPrefix: false),
       )
@@ -109,6 +112,10 @@ mixin DartExpressionGrammar
     // Group 2: Prefix operators
     builder.group()
       ..prefix(
+        ref1(token, '--'),
+        (op, val) => UnaryExpressionNode(operator: '--', operand: val),
+      )
+      ..prefix(
         ref1(token, '-'),
         (op, val) => UnaryExpressionNode(operator: '-', operand: val),
       )
@@ -123,10 +130,6 @@ mixin DartExpressionGrammar
       ..prefix(
         ref1(token, '++'),
         (op, val) => UnaryExpressionNode(operator: '++', operand: val),
-      )
-      ..prefix(
-        ref1(token, '--'),
-        (op, val) => UnaryExpressionNode(operator: '--', operand: val),
       )
       ..prefix(ref0(awaitToken), (op, val) => AwaitExpressionNode(val))
       ..prefix(ref0(throwToken), (op, val) => ThrowExpressionNode(val));

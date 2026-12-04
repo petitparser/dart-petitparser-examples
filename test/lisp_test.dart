@@ -244,6 +244,7 @@ void main() {
       check(exec('(let ((a 1) (b 2)) b)')).equals(2);
       check(exec('(let ((a 1) (b 2)) (+ a b))')).equals(3);
       check(exec('(let ((a 1) (b 2)) (+ a b) 4)')).equals(4);
+      check(() => exec('(let (12) 1)')).throws<ArgumentError>();
     });
     group('Print', () {
       final buffer = StringBuffer();

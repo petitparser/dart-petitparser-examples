@@ -215,6 +215,9 @@ void main() {
     test('preserves dashes in URLs and DOIs', () {
       check(normalizeFieldValue('{https://example.com/foo--bar}', key: 'url'))
           .equals('https://example.com/foo--bar');
+      check(
+        normalizeFieldValue(r'{https://example.com/foo--bar\&baz}', key: 'url'),
+      ).equals('https://example.com/foo--bar&baz');
       check(normalizeFieldValue('{10.1007/978-3-540-27836-8--53}', key: 'doi'))
           .equals('10.1007/978-3-540-27836-8--53');
     });

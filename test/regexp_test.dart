@@ -385,6 +385,19 @@ void main() {
       check(() => Node.fromString(r'[z-a]')).throws<ArgumentError>();
       check(() => Node.fromString(r'[9-0]')).throws<ArgumentError>();
     });
+
+    test('complement over epsilon NFAs', () {
+      final alt = ComplementNode(
+        AlternationNode(LiteralNode('a'), LiteralNode('b')),
+      ).toNfa();
+      check(alt.matchAsPrefix('c')?.group(0)).equals('c');
+      check(alt.matchAsPrefix('a')).isNull;
+
+      final opt = ComplementNode(QuantificationNode(LiteralNode('a'), 0, 1))
+          .toNfa();
+      check(opt.matchAsPrefix('b')?.group(0)).equals('b');
+      check(opt.matchAsPrefix('a')).isNull;
+    });
   });
   test('linter', () {
     check(linter(nodeParser)).isEmpty;

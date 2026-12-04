@@ -257,5 +257,9 @@ void main() {
       check(c1 as Object).not(Condition.it()..equals(const Value('a')));
       check(c1.toString()).equals('a, b');
     });
+
+    test('token helper rejects invalid parser type', () {
+      check(() => PrologParserDefinition().token(123)).throws<ArgumentError>();
+    });
   });
 }

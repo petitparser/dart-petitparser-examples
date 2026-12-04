@@ -209,4 +209,10 @@ void main() {
       check(fStrParser).isSuccess('f"{{literal}}"');
     });
   });
+
+  group('token helper', () {
+    test('rejects invalid token input', () {
+      check(() => grammar.token(123)).throws<ArgumentError>();
+    });
+  });
 }

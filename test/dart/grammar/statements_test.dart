@@ -95,6 +95,7 @@ void main() {
     test('for-in loops', () {
       check(stmt).isSuccess('for (var x in items) print(x);');
       check(stmt).isSuccess('for (final String s in strings) print(s);');
+      check(stmt).isSuccess('for (x in items) print(x);');
       check(stmt).isSuccess('await for (var event in stream) print(event);');
     });
 
@@ -163,6 +164,10 @@ void main() {
       check(stmt).isSuccess(
         '{\n  int outer() {\n    int inner() => 1;\n    return inner();\n  }\n}',
       );
+    });
+
+    test('labeled statements', () {
+      check(stmt).isSuccess('outer: while (true) { break outer; }');
     });
   });
 }

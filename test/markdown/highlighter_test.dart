@@ -89,5 +89,48 @@ void main() {
       final html = highlighter.highlight('1 < 2 & 3 > 0');
       check(html).contains('1 &lt; 2 &amp; 3 &gt; 0');
     });
+
+    test('highlightMarkdown top-level helper and HighlightSpan.toString', () {
+      check(highlightMarkdown('')).equals('');
+      check(highlightMarkdown('# Hi')).contains('hl-heading');
+      check(const HighlightSpan(0, 4, 'hl-code').toString())
+          .equals('HighlightSpan(0, 4, hl-code)');
+    });
+
+    test('highlights nested spans inside headings', () {
+      final html = highlighter.highlight('# Title with **bold** end');
+      check(html).contains(
+        '<span class="hl-heading">Title with <span class="hl-bold">**bold**</span> end</span>',
+      );
+    });
+
+    test(
+      'highlights indented code, thematic breaks, ordered lists, and HTML',
+      () {
+        check(highlighter.highlight('    final x = 1;\n'))
+            .contains('<span class="hl-code">    final x = 1;\n</span>');
+        check(highlighter.highlight('---'))
+            .contains('<span class="hl-punct">---</span>');
+        check(highlighter.highlight('1. first\n2. second\n'))
+            .contains('<span class="hl-list">1. </span>');
+        check(highlighter.highlight('<div>\nhi\n</div>'))
+            .contains('<span class="hl-code">&lt;div&gt;</span>\nhi\n');
+        check(
+          highlighter.highlight('[ref]: https://example.com'),
+        ).contains('<span class="hl-link">[ref]: https://example.com</span>');
+        check(highlighter.highlight('Hello <span>hi</span>'))
+            .contains('<span class="hl-code">&lt;span&gt;</span>');
+      },
+    );
+
+    test('highlights indented markers and trailing fenced code spaces', () {
+      check(highlighter.highlight('  > quoted'))
+          .contains('<span class="hl-blockquote">&gt; </span>quoted');
+      check(highlighter.highlight('```\ncode\n```  '))
+          .contains('<span class="hl-punct">```</span>');
+      check(highlighter.highlight('  -  [x] done')).contains(
+        '<span class="hl-list">- </span> <span class="hl-task">[x]</span>',
+      );
+    });
   });
 }

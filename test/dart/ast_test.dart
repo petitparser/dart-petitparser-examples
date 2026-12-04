@@ -677,5 +677,95 @@ void main() {
         check(objP.toString()).contains('ObjectPatternNode');
       });
     });
+
+    test('toString representations', () {
+      const annotation = AnnotationNode(
+        name: 'override',
+        arguments: [ArgumentNode(value: IntegerLiteralNode(1))],
+      );
+      check(annotation.toString()).equals(
+        'AnnotationNode(@override([ArgumentNode(IntegerLiteralNode(1))]))',
+      );
+      check(const CompilationUnitNode().toString())
+          .equals('CompilationUnitNode(directives: 0, declarations: 0)');
+      check(const ClassDeclarationNode(name: 'C').toString())
+          .equals('ClassDeclarationNode(C, modifiers: [])');
+      check(const BlockStatementNode([]).toString())
+          .equals('BlockStatementNode(0 statements)');
+      check(
+        const VariableDeclarationStatementNode(
+          variables: [VariableDeclaratorNode(name: 'x')],
+        ).toString(),
+      ).contains('VariableDeclarationStatementNode');
+      check(
+        const PatternVariableDeclarationStatementNode(
+          keyword: 'final',
+          pattern: VariablePatternNode(name: 'x'),
+          expression: IntegerLiteralNode(1),
+        ).toString(),
+      ).contains('PatternVariableDeclarationStatementNode');
+      check(
+        const ForInStatementNode(
+          iterable: IdentifierNode('items'),
+          body: EmptyStatementNode(),
+        ).toString(),
+      ).equals('ForInStatementNode()');
+      check(const WildcardPatternNode().toString())
+          .equals('WildcardPatternNode(null)');
+      check(const RecordPatternNode(fields: []).toString())
+          .equals('RecordPatternNode([])');
+      check(
+        const UnaryExpressionNode(
+          operator: '-',
+          operand: IdentifierNode('x'),
+        ).toString(),
+      ).equals('UnaryExpressionNode(-IdentifierNode(x))');
+      check(
+        const IfNullExpressionNode(
+          left: IdentifierNode('a'),
+          right: IdentifierNode('b'),
+        ).toString(),
+      ).equals('IfNullExpressionNode(IdentifierNode(a) ?? IdentifierNode(b))');
+      check(const EmptyFunctionBodyNode().toString())
+          .equals('EmptyFunctionBodyNode()');
+      check(const AwaitExpressionNode(IdentifierNode('f')).toString())
+          .equals('AwaitExpressionNode(IdentifierNode(f))');
+      check(
+        const SwitchExpressionNode(
+          expression: IdentifierNode('x'),
+          cases: [
+            SwitchExpressionCaseNode(
+              pattern: WildcardPatternNode(),
+              body: IntegerLiteralNode(0),
+            ),
+          ],
+        ).toString(),
+      ).contains('SwitchExpressionNode');
+      check(
+        const SwitchExpressionCaseNode(
+          pattern: WildcardPatternNode(),
+          body: IntegerLiteralNode(0),
+        ).toString(),
+      ).contains('SwitchExpressionCaseNode');
+      check(
+        const ExpressionElementNode(
+          IntegerLiteralNode(1),
+          isNullAware: true,
+        ).toString(),
+      ).equals('ExpressionElementNode(?IntegerLiteralNode(1))');
+      check(
+        const ForElementNode(body: ExpressionElementNode(IntegerLiteralNode(1)))
+            .toString(),
+      ).equals('ForElementNode()');
+      check(
+        const ForInElementNode(
+          iterable: IdentifierNode('items'),
+          body: ExpressionElementNode(IntegerLiteralNode(1)),
+        ).toString(),
+      ).equals('ForInElementNode()');
+      check(
+        const FunctionExpressionNode(body: EmptyFunctionBodyNode()).toString(),
+      ).equals('FunctionExpressionNode([])');
+    });
   });
 }

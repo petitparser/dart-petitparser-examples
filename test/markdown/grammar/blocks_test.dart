@@ -28,6 +28,20 @@ void main() {
           ]),
         ),
       );
+      check(p).isSuccess(
+        '## **bold**   ',
+        value: const HeadingNode(2, StrongNode(TextNode('bold'))),
+      );
+      check(p).isSuccess(
+        '## Heading **bold**   ',
+        value: const HeadingNode(
+          2,
+          CompositeInlineNode([
+            TextNode('Heading '),
+            StrongNode(TextNode('bold')),
+          ]),
+        ),
+      );
     });
 
     test('thematicBreak', () {
@@ -124,6 +138,22 @@ void main() {
             ], isHeader: false),
           ],
           [TableAlignment.left, TableAlignment.right],
+        ),
+      );
+      check(p).isSuccess(
+        'A | B\n--- | ---\n1 | 2',
+        value: const TableNode(
+          [
+            TableRowNode([
+              TableCellNode(TextNode('A')),
+              TableCellNode(TextNode('B')),
+            ], isHeader: true),
+            TableRowNode([
+              TableCellNode(TextNode('1')),
+              TableCellNode(TextNode('2')),
+            ], isHeader: false),
+          ],
+          [TableAlignment.none, TableAlignment.none],
         ),
       );
     });
