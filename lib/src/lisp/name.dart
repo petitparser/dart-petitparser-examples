@@ -2,7 +2,7 @@
 ///
 /// This provides essentially the behavior of the built-in [Symbol], but
 /// allows access and printing of the underlying string.
-class Name {
+final class Name {
   /// Factory for new symbol cells.
   factory(String name) =>
       _interned.putIfAbsent(name, () => Name._internal(name));

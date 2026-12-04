@@ -4,8 +4,10 @@ import 'evaluator.dart';
 import 'name.dart';
 import 'types.dart';
 
-class NativeEnvironment extends Environment {
-  new([super.owner]) {
+/// An environment pre-populated with Lisp built-in forms and primitives.
+final class NativeEnvironment extends Environment {
+  /// Creates a native environment with an optional owning [owner] and output [printer].
+  new([super.owner, this.printer = print]) {
     // basic functions
     define(Name('define'), _define);
     define(Name('lambda'), _lambda);
@@ -45,6 +47,9 @@ class NativeEnvironment extends Environment {
     define(Name('cdr'), _cdr);
     define(Name('cdr!'), _cdrSet);
   }
+
+  /// Callback invoked by the Lisp `print` primitive.
+  final Printer printer;
 
   static dynamic _define(Environment env, dynamic args) {
     if (args.head is Name) {
@@ -99,7 +104,7 @@ class NativeEnvironment extends Environment {
   static dynamic _set(Environment env, dynamic args) =>
       env[args.head] = eval(env, args.tail.head);
 
-  static dynamic _print(Environment env, dynamic args) {
+  dynamic _print(Environment env, dynamic args) {
     final buffer = StringBuffer();
     while (args != null) {
       buffer.write(eval(env, args.head));

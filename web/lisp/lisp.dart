@@ -11,7 +11,10 @@ final environment = document.querySelector('#environment') as HTMLElement;
 final evaluate = document.querySelector('#evaluate') as HTMLButtonElement;
 final reset = document.querySelector('#reset') as HTMLButtonElement;
 
-final root = NativeEnvironment();
+final root = NativeEnvironment(null, (object) {
+  console.append(document.createTextNode(object.toString()));
+  console.append(document.createElement('br'));
+});
 final standard = StandardEnvironment(root);
 Environment user = standard.create();
 
@@ -63,10 +66,6 @@ void main() {
   presetMap?.onClick.listen((_) => loadPreset('map'));
   presetWhile?.onClick.listen((_) => loadPreset('while'));
 
-  printer = (object) {
-    console.append(document.createTextNode(object.toString()));
-    console.append(document.createElement('br'));
-  };
   evaluate.onClick.listen((event) {
     output.classList.value = '';
     console.textContent = '';

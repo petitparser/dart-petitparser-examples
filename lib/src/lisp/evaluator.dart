@@ -30,7 +30,11 @@ dynamic evalArguments(Environment env, dynamic args) => switch (args) {
 };
 
 /// Reads and evaluates a [script].
-dynamic evalString(Parser parser, Environment env, String script) {
+dynamic evalString(
+  Parser<List<dynamic>> parser,
+  Environment env,
+  String script,
+) {
   dynamic result;
   for (final cell in parser.parse(script).value) {
     result = eval(env, cell);

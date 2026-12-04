@@ -97,7 +97,7 @@ class LispParserDefinition extends GrammarDefinition<List<dynamic>> {
 
   Parser<void> comment() => seq2(char(';'), pattern('^\r\n').starString());
 
-  Parser<dynamic> bracket(String brackets, Parser parser) => parser
+  Parser<dynamic> bracket(String brackets, Parser<dynamic> parser) => parser
       .trim(ref0(space))
       .skip(before: char(brackets[0]), after: char(brackets[1]));
 }

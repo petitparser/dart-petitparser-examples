@@ -6,7 +6,7 @@ import 'package:petitparser_examples/lisp.dart';
 
 /// Read, evaluate, print loop.
 void evalInteractive(
-  Parser parser,
+  Parser<List<dynamic>> parser,
   Environment env,
   Stream<String> input,
   IOSink output,

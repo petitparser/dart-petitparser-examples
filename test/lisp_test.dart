@@ -248,23 +248,20 @@ void main() {
     });
     group('Print', () {
       final buffer = StringBuffer();
-      setUp(() {
-        printer = buffer.write;
-      });
-      tearDown(() {
-        printer = print;
-        buffer.clear();
-      });
+      final printEnv = StandardEnvironment(
+        NativeEnvironment(null, buffer.write),
+      );
+      setUp(buffer.clear);
       test('empty', () {
-        check(exec('(print)')).isNull;
+        check(exec('(print)', printEnv.create())).isNull;
         check(buffer.toString()).isEmpty;
       });
       test('elements', () {
-        check(exec('(print 1 2 3)')).isNull;
+        check(exec('(print 1 2 3)', printEnv.create())).isNull;
         check(buffer.toString()).equals('123');
       });
       test('expression', () {
-        check(exec('(print (+ 1 2) " " (+ 3 4))')).isNull;
+        check(exec('(print (+ 1 2) " " (+ 3 4))', printEnv.create())).isNull;
         check(buffer.toString()).equals('3 7');
       });
     });

@@ -1,5 +1,5 @@
 /// The basic data structure of LISP.
-class Cons {
+final class Cons {
   /// Constructs a cons.
   new([this.car, this.cdr]);
 

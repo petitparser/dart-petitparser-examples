@@ -1,7 +1,7 @@
 import 'name.dart';
 
 /// Environment of bindings.
-class Environment {
+base class Environment {
   /// Constructor for the nested environment.
   new([this._owner]) : _bindings = {};
 

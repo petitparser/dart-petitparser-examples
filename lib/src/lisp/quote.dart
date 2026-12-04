@@ -1,5 +1,5 @@
 /// A quoted datum.
-class Quote {
+final class Quote {
   /// Constructs as a quote.
   new(this.datum);
 
