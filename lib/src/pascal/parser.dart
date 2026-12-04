@@ -49,65 +49,63 @@ class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
       ).optional().map((values) {
         if (values == null) return const EmptyStatementNode();
         final (label, stmt) = values;
-        if (stmt == null) return EmptyStatementNode(label: label);
-        if (label != null) {
-          return switch (stmt) {
-            final CompoundStatementNode cs => CompoundStatementNode(
-              label: label,
-              statements: cs.statements,
-            ),
-            final AssignmentStatementNode a => AssignmentStatementNode(
-              label: label,
-              variable: a.variable,
-              value: a.value,
-            ),
-            final ProcedureStatementNode p => ProcedureStatementNode(
-              label: label,
-              name: p.name,
-              arguments: p.arguments,
-            ),
-            final IfStatementNode i => IfStatementNode(
-              label: label,
-              condition: i.condition,
-              thenStatement: i.thenStatement,
-              elseStatement: i.elseStatement,
-            ),
-            final CaseStatementNode c => CaseStatementNode(
-              label: label,
-              expression: c.expression,
-              cases: c.cases,
-            ),
-            final WhileStatementNode w => WhileStatementNode(
-              label: label,
-              condition: w.condition,
-              statement: w.statement,
-            ),
-            final RepeatStatementNode r => RepeatStatementNode(
-              label: label,
-              statements: r.statements,
-              condition: r.condition,
-            ),
-            final ForStatementNode f => ForStatementNode(
-              label: label,
-              variable: f.variable,
-              initialValue: f.initialValue,
-              isDownTo: f.isDownTo,
-              finalValue: f.finalValue,
-              statement: f.statement,
-            ),
-            final WithStatementNode wt => WithStatementNode(
-              label: label,
-              records: wt.records,
-              statement: wt.statement,
-            ),
-            final GotoStatementNode g => GotoStatementNode(
-              label: label,
-              targetLabel: g.targetLabel,
-            ),
-            EmptyStatementNode _ => EmptyStatementNode(label: label),
-          };
-        }
-        return stmt;
+        final body = stmt ?? const EmptyStatementNode();
+        if (label == null) return body;
+        return switch (body) {
+          final CompoundStatementNode cs => CompoundStatementNode(
+            label: label,
+            statements: cs.statements,
+          ),
+          final AssignmentStatementNode a => AssignmentStatementNode(
+            label: label,
+            variable: a.variable,
+            value: a.value,
+          ),
+          final ProcedureStatementNode p => ProcedureStatementNode(
+            label: label,
+            name: p.name,
+            arguments: p.arguments,
+          ),
+          final IfStatementNode i => IfStatementNode(
+            label: label,
+            condition: i.condition,
+            thenStatement: i.thenStatement,
+            elseStatement: i.elseStatement,
+          ),
+          final CaseStatementNode c => CaseStatementNode(
+            label: label,
+            expression: c.expression,
+            cases: c.cases,
+          ),
+          final WhileStatementNode w => WhileStatementNode(
+            label: label,
+            condition: w.condition,
+            statement: w.statement,
+          ),
+          final RepeatStatementNode r => RepeatStatementNode(
+            label: label,
+            statements: r.statements,
+            condition: r.condition,
+          ),
+          final ForStatementNode f => ForStatementNode(
+            label: label,
+            variable: f.variable,
+            initialValue: f.initialValue,
+            isDownTo: f.isDownTo,
+            finalValue: f.finalValue,
+            statement: f.statement,
+          ),
+          final WithStatementNode wt => WithStatementNode(
+            label: label,
+            records: wt.records,
+            statement: wt.statement,
+          ),
+          final GotoStatementNode g => GotoStatementNode(
+            label: label,
+            targetLabel: g.targetLabel,
+          ),
+          EmptyStatementNode() => EmptyStatementNode(label: label),
+        };
       });
 
   Parser<String> statementLabel() => seq2(
@@ -565,8 +563,10 @@ class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
         [ref1(token, '+'), ref1(token, '-')].toChoiceParser().optional(),
         ref0(term).plusSeparated(ref1(token, 'or')),
       ).plus().map((list) {
-        ExpressionNode? result;
-        for (final (prefix, termsSep) in list) {
+        ExpressionNode buildTerm(
+          (String?, SeparatedList<ExpressionNode, String>) item,
+        ) {
+          final (prefix, termsSep) = item;
           final terms = termsSep.elements;
           var termExpr = terms.first;
           for (var i = 1; i < terms.length; i++) {
@@ -576,18 +576,20 @@ class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
               right: terms[i],
             );
           }
-          if (prefix != null) {
-            termExpr = UnaryExpressionNode(operator: prefix, operand: termExpr);
-          }
-          result = result == null
-              ? termExpr
-              : BinaryExpressionNode(
-                  operator: '+',
-                  left: result,
-                  right: termExpr,
-                );
+          return prefix != null
+              ? UnaryExpressionNode(operator: prefix, operand: termExpr)
+              : termExpr;
         }
-        return result ?? (throw StateError('Expression expected'));
+
+        var result = buildTerm(list.first);
+        for (var i = 1; i < list.length; i++) {
+          result = BinaryExpressionNode(
+            operator: '+',
+            left: result,
+            right: buildTerm(list[i]),
+          );
+        }
+        return result;
       });
 
   Parser<ExpressionNode> term() => ref0(factor)

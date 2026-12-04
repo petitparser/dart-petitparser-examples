@@ -1,5 +1,3 @@
-import 'package:petitparser/petitparser.dart';
-
 import 'ast.dart';
 import 'grammar.dart';
 
@@ -38,14 +36,11 @@ final class MarkdownHighlighter {
   /// Highlights [source] Markdown into HTML with syntax spans.
   ///
   /// Uses [MarkdownGrammarDefinition.defaultParser] to parse the AST and extracts
-  /// start/stop positions from the nodes. If parsing fails, returns HTML-escaped [source].
+  /// start/stop positions from the nodes.
   String highlight(String source) {
     if (source.isEmpty) return '';
-    final result = MarkdownGrammarDefinition.defaultParser.parse(source);
-    if (result is Success<DocumentNode>) {
-      return highlightAst(result.value, source);
-    }
-    return _escape(source);
+    final doc = MarkdownGrammarDefinition.defaultParser.parse(source).value;
+    return highlightAst(doc, source);
   }
 
   /// Highlights [source] using the already parsed [node] AST.

@@ -399,15 +399,7 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
               .seq(char("'")),
         ].toChoiceParser(),
       ).map((token) {
-        final parts = (token.value as List)[1] as List;
-        final nodes = <DartNode>[];
-        for (final p in parts) {
-          if (p is DartNode) {
-            nodes.add(p);
-          } else if (p is String && p.isNotEmpty) {
-            nodes.add(StringLiteralNode(p));
-          }
-        }
+        final nodes = ((token.value as List)[1] as List).cast<DartNode>();
         if (nodes.length == 1 && nodes.first is ExpressionNode) {
           return nodes.first as ExpressionNode;
         }

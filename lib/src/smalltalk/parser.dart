@@ -498,12 +498,13 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
 }
 
 num _buildNumber(String input) {
-  final values = input.split('r');
-  return values.length == 1
-      ? num.parse(values[0])
-      : values.length == 2
-      ? int.parse(values[1], radix: int.parse(values[0]))
-      : throw ArgumentError.value(input, 'number', 'Unable to parse');
+  final index = input.indexOf('r');
+  return index == -1
+      ? num.parse(input)
+      : int.parse(
+          input.substring(index + 1),
+          radix: int.parse(input.substring(0, index)),
+        );
 }
 
 String _buildString(String input) =>

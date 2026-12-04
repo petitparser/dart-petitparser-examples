@@ -414,6 +414,11 @@ void main() {
           .toNfa();
       check(opt.matchAsPrefix('b')?.group(0)).equals('b');
       check(opt.matchAsPrefix('a')).isNull;
+
+      final concat = ComplementNode(
+        ConcatenationNode(LiteralNode('a'), LiteralNode('b')),
+      ).toNfa();
+      check(concat.matchAsPrefix('a')?.group(0)).equals('a');
     });
   });
   test('linter', () {

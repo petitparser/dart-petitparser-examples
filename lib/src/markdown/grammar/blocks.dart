@@ -220,13 +220,10 @@ mixin MarkdownBlockGrammar
         stop,
       ) {
         final innerText = lines.join();
-        final innerDoc = MarkdownGrammarDefinition.defaultParser.parse(
-          innerText,
-        );
-        final children = innerDoc is Success<DocumentNode>
-            ? innerDoc.value.blocks
-            : <BlockNode>[];
-        return BlockquoteNode(children, start: start, stop: stop);
+        final innerDoc = MarkdownGrammarDefinition.defaultParser
+            .parse(innerText)
+            .value;
+        return BlockquoteNode(innerDoc.blocks, start: start, stop: stop);
       });
 
   Parser<String> blockquoteLine() =>

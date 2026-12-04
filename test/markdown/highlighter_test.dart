@@ -120,6 +120,12 @@ void main() {
         ).contains('<span class="hl-link">[ref]: https://example.com</span>');
         check(highlighter.highlight('Hello <span>hi</span>'))
             .contains('<span class="hl-code">&lt;span&gt;</span>');
+        check(
+          highlighter.highlightAst(
+            const HtmlBlockNode('<div>\nhi\n</div>', start: 0, stop: 15),
+            '<div>\nhi\n</div>',
+          ),
+        ).equals('<span class="hl-code">&lt;div&gt;\nhi\n&lt;/div&gt;</span>');
       },
     );
 
