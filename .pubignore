@@ -1,0 +1,13 @@
+.agents/
+.config/
+.dart_tool/
+.DS_Store
+.idea/
+.opencode/
+.packages
+.pub/
+*.iml
+AGENTS.md
+analysis_options.yaml
+coverage/
+doc/

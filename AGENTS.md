@@ -5,6 +5,7 @@
 - When generating new Dart code, strictly follow the style conventions defined in [Effective Dart](https://dart.dev/effective-dart).
 - Systematically prefer using `const` constructors and literals whenever possible to optimize runtime performance.
 - Prefer using the Dart MCP tool instead of running commands manually.
+- No backward compatibility is required in any part of this package. These are examples for learning; prioritize simplicity, readability, and adherence to common Dart practices.
 
 ## Comments, Documentation and Examples
   

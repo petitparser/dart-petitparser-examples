@@ -1,13 +1,12 @@
 .agents/
 .config/
 .dart_tool/
-.dart-tool/
 .DS_Store
 .idea/
+.opencode/
 .packages
 .pub/
-.pub-cache/
-.opencode/
 *.iml
 coverage/
+doc/
 pubspec.lock
