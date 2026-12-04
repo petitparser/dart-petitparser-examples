@@ -10,13 +10,6 @@ final input = document.querySelector('#input') as HTMLInputElement;
 final output = document.querySelector('#output') as HTMLElement;
 final uriParser = uri.end();
 
-String _escapeHtml(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-
 void update() {
   final text = input.value;
   if (text.trim().isEmpty) {
@@ -38,7 +31,7 @@ void update() {
       if (str.isEmpty) return;
       final subClass = isSub ? ' class="sub"' : '';
       rows.add(
-        '<tr$subClass><th>${_escapeHtml(label)}</th><td>${_escapeHtml(str)}</td></tr>',
+        '<tr$subClass><th>${escapeHtml(label)}</th><td>${escapeHtml(str)}</td></tr>',
       );
     }
 
@@ -56,10 +49,10 @@ void update() {
         final valueHtml = switch (val) {
           null => '<em>(flag / no value)</em>',
           '' => '<em>(empty)</em>',
-          final v => _escapeHtml(v),
+          final v => escapeHtml(v),
         };
         rows.add(
-          '<tr class="sub"><th>${_escapeHtml(label)}</th><td>$valueHtml</td></tr>',
+          '<tr class="sub"><th>${escapeHtml(label)}</th><td>$valueHtml</td></tr>',
         );
       }
     }

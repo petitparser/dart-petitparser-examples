@@ -100,55 +100,6 @@ Markdown supports rich inline typography:
 - Embedded images: ![Dart Logo](https://dart.dev/assets/img/logo/dart-64.png "Dart")''',
 };
 
-String _escape(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-
-String formatAst(Object? node, [int indent = 0]) {
-  final pad = '  ' * indent;
-  if (node == null) return '<span class="node-val">null</span>';
-  if (node is num || node is bool) {
-    return '<span class="node-val">$node</span>';
-  }
-  if (node is String) {
-    return '<span class="node-str">"${_escape(node)}"</span>';
-  }
-  if (node is List) {
-    if (node.isEmpty) return '[]';
-    final items = node
-        .map((e) {
-          final childPad = '  ' * (indent + 1);
-          final formatted = formatAst(e, indent + 1);
-          return '$childPad$formatted';
-        })
-        .join(',\n');
-    return '[\n$items\n$pad]';
-  }
-  if (node is MarkdownNode) {
-    final typeName = _nodeName(node);
-    final props = _nodeProperties(node);
-    if (props.isEmpty) {
-      return '<span class="node-type">$typeName</span>()';
-    }
-    final buffer = StringBuffer();
-    buffer.write('<span class="node-type">$typeName</span>(\n');
-    final propStrings = <String>[];
-    for (final (name, value) in props) {
-      final childPad = '  ' * (indent + 1);
-      final formatted = formatAst(value, indent + 1);
-      propStrings.add(
-        '$childPad<span class="node-prop">$name:</span> $formatted',
-      );
-    }
-    buffer.write(propStrings.join(',\n'));
-    buffer.write('\n$pad)');
-    return buffer.toString();
-  }
-  return _escape(node.toString());
-}
-
 String _nodeName(MarkdownNode node) => switch (node) {
   DocumentNode() => 'DocumentNode',
   HeadingNode() => 'HeadingNode',
@@ -316,7 +267,11 @@ void parseAndRender() {
   panelHtmlSource.textContent = renderedHtml;
 
   // 3. Abstract Syntax Tree
-  panelAst.innerHTML = formatAst(astNode).toJS;
+  panelAst.innerHTML = formatAstHtml<MarkdownNode>(
+    astNode,
+    nodeName: _nodeName,
+    nodeProperties: _nodeProperties,
+  ).toJS;
 }
 
 void loadPreset(String key) {

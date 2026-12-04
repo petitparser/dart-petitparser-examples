@@ -62,14 +62,6 @@ String _formatChar(int codePoint) {
   return '0x${codePoint.toRadixString(16).toUpperCase()}';
 }
 
-/// Escapes HTML special characters in the input [text].
-String _escapeHtml(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-
 /// Renders the given [node] AST as an HTML string.
 String _renderAst(Node node) {
   final buffer = StringBuffer();
@@ -86,13 +78,13 @@ void _renderAstNode(Node node, StringBuffer buffer) {
     case LiteralNode(:final codePoint):
       final literalStr = _formatChar(codePoint);
       buffer.write(
-        '<span class="ast-badge badge-literal">Literal: <strong>${_escapeHtml(literalStr)}</strong></span>',
+        '<span class="ast-badge badge-literal">Literal: <strong>${escapeHtml(literalStr)}</strong></span>',
       );
     case RangeNode(:final startCodePoint, :final endCodePoint):
       final startStr = _formatChar(startCodePoint);
       final endStr = _formatChar(endCodePoint);
       buffer.write(
-        '<span class="ast-badge badge-range">Range: <strong>${_escapeHtml(startStr)} &ndash; ${_escapeHtml(endStr)}</strong></span>',
+        '<span class="ast-badge badge-range">Range: <strong>${escapeHtml(startStr)} &ndash; ${escapeHtml(endStr)}</strong></span>',
       );
     case DotNode():
       buffer.write('<span class="ast-badge badge-dot">Dot (.)</span>');
@@ -289,7 +281,7 @@ void update() {
             ? _formatChar(group.start)
             : '${_formatChar(group.start)}\u2013${_formatChar(group.end)}';
         transitionsBuf.write(
-          '<span class="transition-item" data-target="$targetIdx">${_escapeHtml(label)} &rarr; <strong>S$targetIdx</strong></span> ',
+          '<span class="transition-item" data-target="$targetIdx">${escapeHtml(label)} &rarr; <strong>S$targetIdx</strong></span> ',
         );
       }
       for (final next in state.dots) {
@@ -343,17 +335,17 @@ void update() {
       final match = matches[i];
       if (match.start > lastIndex) {
         highlightHtml.write(
-          _escapeHtml(testStr.substring(lastIndex, match.start)),
+          escapeHtml(testStr.substring(lastIndex, match.start)),
         );
       }
       final matchText = testStr.substring(match.start, match.end);
       highlightHtml.write(
-        '<span class="match-highlight" id="match-$i" data-index="$i">${_escapeHtml(matchText.isEmpty ? "ε" : matchText)}</span>',
+        '<span class="match-highlight" id="match-$i" data-index="$i">${escapeHtml(matchText.isEmpty ? "ε" : matchText)}</span>',
       );
       lastIndex = match.end;
     }
     if (lastIndex < testStr.length) {
-      highlightHtml.write(_escapeHtml(testStr.substring(lastIndex)));
+      highlightHtml.write(escapeHtml(testStr.substring(lastIndex)));
     }
     highlightContainer.innerHTML = highlightHtml.toString().toJS;
 
@@ -369,7 +361,7 @@ void update() {
 
       final displayHtml = matchText.isEmpty
           ? '<em>&epsilon;</em> (empty match)'
-          : '"${_escapeHtml(matchText)}"';
+          : '"${escapeHtml(matchText)}"';
       item.innerHTML =
           '<strong>Match #$i:</strong> $displayHtml (Range: ${match.start} to ${match.end})'
               .toJS;

@@ -1,5 +1,3 @@
-import 'dart:js_interop';
-
 import 'package:petitparser/petitparser.dart';
 import 'package:petitparser_examples/smalltalk.dart';
 import 'package:web/web.dart' hide Node;
@@ -81,45 +79,16 @@ final class NodeCountVisitor extends Visitor {
   }
 }
 
-String _escapeHtml(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-
 final class HtmlAstVisitor extends Visitor {
-  final buffer = StringBuffer();
-  var _indent = 0;
+  final writer = AstHtmlWriter();
 
-  void _writeIndent() {
-    buffer.write('  ' * _indent);
-  }
+  void _writeNodeHeader(String type, [String? extra]) =>
+      writer.writeNodeHeader(type, extra);
 
-  void _writeNodeHeader(String type, [String? extra]) {
-    _writeIndent();
-    buffer.write('<span class="node-type">${_escapeHtml(type)}</span>');
-    if (extra != null && extra.isNotEmpty) {
-      buffer.write(' <span class="node-val">${_escapeHtml(extra)}</span>');
-    }
-    buffer.write('\n');
-  }
+  void _writeProperty(String name, [String? value]) =>
+      writer.writeProperty(name, value);
 
-  void _writeProperty(String name, [String? value]) {
-    _writeIndent();
-    buffer.write('<span class="node-prop">${_escapeHtml(name)}:</span>');
-    if (value != null) {
-      buffer.write(' <span class="node-val">${_escapeHtml(value)}</span>\n');
-    } else {
-      buffer.write('\n');
-    }
-  }
-
-  void _nested(void Function() callback) {
-    _indent++;
-    callback();
-    _indent--;
-  }
+  void _nested(void Function() callback) => writer.nested(callback);
 
   @override
   void visitMethodNode(MethodNode node) {
@@ -262,10 +231,7 @@ final class HtmlAstVisitor extends Visitor {
   @override
   void visitLiteralValueNode(LiteralValueNode node) {
     if (node.value is String) {
-      _writeIndent();
-      buffer.write(
-        '<span class="node-type">LiteralValueNode</span> <span class="node-str">&#39;${_escapeHtml(node.value.toString())}&#39;</span>\n',
-      );
+      writer.writeLiteralNode('LiteralValueNode', node.value.toString());
     } else {
       _writeNodeHeader('LiteralValueNode', node.value.toString());
     }
@@ -301,41 +267,21 @@ final class HtmlAstVisitor extends Visitor {
 }
 
 void parseInput() {
-  final text = input.value;
-  final currentParser = parsers[production.value] ?? parsers.values.first;
-
-  final stopwatch = Stopwatch();
-  stopwatch.start();
-  try {
-    final result = currentParser.parse(text);
-    stopwatch.stop();
-
-    if (result is Success) {
-      final val = result.value;
-      final nodeCount = countNodes(val);
+  renderTimedParse<Node>(
+    parser: parsers[production.value] ?? parsers.values.first,
+    source: input.value,
+    stats: stats,
+    output: output,
+    renderHtml: (val) {
       final visitor = HtmlAstVisitor();
       visitor.visit(val);
-
-      stats.innerHTML =
-          'Parsed <span>${text.length}</span> characters into <span>$nodeCount</span> AST nodes in <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
-              .toJS;
-      output.className = '';
-      output.innerHTML = visitor.buffer.toString().toJS;
-    } else {
-      stats.innerHTML =
-          'Parse failed after <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
-              .toJS;
-      output.className = 'error';
-      output.textContent = '${result.message} at ${result.toPositionString()}';
-    }
-  } on Object catch (exception) {
-    stopwatch.stop();
-    stats.innerHTML =
-        'Parse error after <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
-            .toJS;
-    output.className = 'error';
-    output.textContent = exception.toString();
-  }
+      return visitor.writer.buffer.toString();
+    },
+    formatStats: (val, text, elapsed) {
+      final nodeCount = countNodes(val);
+      return 'Parsed <span>${text.length}</span> characters into <span>$nodeCount</span> AST nodes in <span>$elapsed &micro;s</span>.';
+    },
+  );
 }
 
 void setPreset(String key, String prod) {

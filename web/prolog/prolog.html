@@ -44,9 +44,9 @@ ancestor(X, Y) :- parent_child(X, Y).
 ancestor(X, Y) :- parent_child(X, Z), ancestor(Z, Y).</textarea>
 
       <h2>Query</h2>
-      <div style="display: flex; gap: 1rem; align-items: center; flex-wrap: wrap;">
-        <input type="text" id="query" value="sibling(X, felicia)" spellcheck="false" autocomplete="off" style="flex: 1; font-family: var(--font-mono); margin-bottom: 0; min-width: 220px;" />
-        <button type="button" id="ask" class="button" style="margin-bottom: 0; align-self: stretch;">Ask Query</button>
+      <div class="input-row">
+        <input type="text" id="query" value="sibling(X, felicia)" spellcheck="false" autocomplete="off" style="font-family: var(--font-mono);" />
+        <button type="button" id="ask" class="button">Ask Query</button>
       </div>
     </div>
 

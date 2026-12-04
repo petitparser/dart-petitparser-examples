@@ -40,14 +40,8 @@ void update() {
   _updateUrlHash(input.value);
 }
 
-String _escape(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-
 String inspect(Expression expr, [String indent = '']) {
-  final result = StringBuffer('$indent${_escape(expr.toString())}<br>');
+  final result = StringBuffer('$indent${escapeHtml(expr.toString())}<br>');
   if (expr is Application) {
     for (final argument in expr.arguments) {
       result.write(inspect(argument, '&nbsp;&nbsp;$indent'));

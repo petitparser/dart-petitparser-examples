@@ -1,5 +1,3 @@
-import 'dart:js_interop';
-
 import 'package:petitparser/petitparser.dart';
 import 'package:petitparser_examples/pascal.dart';
 import 'package:web/web.dart';
@@ -108,45 +106,16 @@ int countNodes(PascalNode node) {
   return count;
 }
 
-String _escape(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-
 class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
-  final buffer = StringBuffer();
-  var _indent = 0;
+  final writer = AstHtmlWriter();
 
-  void _writeIndent() {
-    buffer.write('  ' * _indent);
-  }
+  void _writeNodeHeader(String type, [String? extra]) =>
+      writer.writeNodeHeader(type, extra);
 
-  void _writeNodeHeader(String type, [String? extra, bool escapeExtra = true]) {
-    _writeIndent();
-    buffer.write('<span class="node-type">$type</span>');
-    if (extra != null && extra.isNotEmpty) {
-      final rendered = escapeExtra ? _escape(extra) : extra;
-      buffer.write(' <span class="node-val">$rendered</span>');
-    }
-    buffer.write('\n');
-  }
+  void _writeProperty(String name, [String? value]) =>
+      writer.writeProperty(name, value);
 
-  void _writeProperty(String name, [String? value]) {
-    _writeIndent();
-    buffer.write('<span class="node-prop">$name:</span>');
-    if (value != null) {
-      buffer.write(' <span class="node-val">${_escape(value)}</span>\n');
-    } else {
-      buffer.write('\n');
-    }
-  }
-
-  void _nested(void Function() callback) {
-    _indent++;
-    callback();
-    _indent--;
-  }
+  void _nested(void Function() callback) => writer.nested(callback);
 
   @override
   void visitProgram(ProgramNode node, void context) {
@@ -596,9 +565,7 @@ class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
   @override
   void visitLiteralExpression(LiteralExpressionNode node, void context) {
     if (node.raw.startsWith("'")) {
-      _writeIndent();
-      buffer.write('<span class="node-type">LiteralExpressionNode</span> ');
-      buffer.write('<span class="node-str">${_escape(node.raw)}</span>\n');
+      writer.writeLiteralNode('LiteralExpressionNode', node.raw, quoted: false);
     } else {
       _writeNodeHeader('LiteralExpressionNode', node.raw);
     }
@@ -629,41 +596,24 @@ class HtmlPascalAstVisitor implements PascalVisitor<void, void> {
 }
 
 void parseInput() {
-  final text = input.value;
-  final prod = production.value;
-  final currentParser = getParser(prod);
-
-  final stopwatch = Stopwatch()..start();
-  final result = currentParser.parse(text);
-  stopwatch.stop();
-
-  if (result is Success) {
-    final val = result.value;
-    var nodeCount = 0;
-    String formattedTree;
-
-    if (val is PascalNode) {
-      nodeCount = countNodes(val);
-      final visitor = HtmlPascalAstVisitor();
-      val.accept(visitor);
-      formattedTree = visitor.buffer.toString();
-    } else {
-      formattedTree =
-          '<span class="node-val">${_escape(val.toString())}</span>';
-    }
-
-    stats.innerHTML =
-        'Parsed <span>${text.length}</span> characters into <span>$nodeCount</span> AST nodes in <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
-            .toJS;
-    output.className = '';
-    output.innerHTML = formattedTree.toJS;
-  } else {
-    stats.innerHTML =
-        'Parse failed after <span>${stopwatch.elapsedMicroseconds} &micro;s</span>.'
-            .toJS;
-    output.className = 'error';
-    output.textContent = '${result.message} at ${result.toPositionString()}';
-  }
+  renderTimedParse<Object?>(
+    parser: getParser(production.value),
+    source: input.value,
+    stats: stats,
+    output: output,
+    renderHtml: (val) {
+      if (val is PascalNode) {
+        final visitor = HtmlPascalAstVisitor();
+        val.accept(visitor);
+        return visitor.writer.buffer.toString();
+      }
+      return '<span class="node-val">${escapeHtml(val.toString())}</span>';
+    },
+    formatStats: (val, text, elapsed) {
+      final nodeCount = val is PascalNode ? countNodes(val) : 0;
+      return 'Parsed <span>${text.length}</span> characters into <span>$nodeCount</span> AST nodes in <span>$elapsed &micro;s</span>.';
+    },
+  );
 }
 
 void setPreset(String key, String prod) {

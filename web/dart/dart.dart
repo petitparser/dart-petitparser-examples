@@ -1,5 +1,3 @@
-import 'dart:js_interop';
-
 import 'package:petitparser/petitparser.dart';
 import 'package:petitparser_examples/dart.dart';
 import 'package:web/web.dart';
@@ -190,55 +188,6 @@ String _nodeName(DartNode node) => switch (node) {
   EmptyFunctionBodyNode() => 'EmptyFunctionBody',
   AnnotationNode() => 'Annotation',
 };
-
-String formatAst(Object? node, [int indent = 0]) {
-  final pad = '  ' * indent;
-  if (node == null) return '<span class="node-val">null</span>';
-  if (node is num || node is bool) {
-    return '<span class="node-val">$node</span>';
-  }
-  if (node is String) {
-    return '<span class="node-str">"${_escape(node)}"</span>';
-  }
-  if (node is List) {
-    if (node.isEmpty) return '[]';
-    final items = node
-        .map((e) {
-          final childPad = '  ' * (indent + 1);
-          final formatted = formatAst(e, indent + 1);
-          return '$childPad$formatted';
-        })
-        .join(',\n');
-    return '[\n$items\n$pad]';
-  }
-  if (node is DartNode) {
-    final typeName = _nodeName(node);
-    final props = _nodeProperties(node);
-    if (props.isEmpty) {
-      return '<span class="node-type">$typeName</span>()';
-    }
-    final buffer = StringBuffer();
-    buffer.write('<span class="node-type">$typeName</span>(\n');
-    final propStrings = <String>[];
-    for (final (name, value) in props) {
-      final childPad = '  ' * (indent + 1);
-      final formatted = formatAst(value, indent + 1);
-      propStrings.add(
-        '$childPad<span class="node-prop">$name:</span> $formatted',
-      );
-    }
-    buffer.write(propStrings.join(',\n'));
-    buffer.write('\n$pad)');
-    return buffer.toString();
-  }
-  return _escape(node.toString());
-}
-
-String _escape(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
 
 List<(String, Object?)> _nodeProperties(DartNode node) => switch (node) {
   final CompilationUnitNode n => [
@@ -678,27 +627,17 @@ List<(String, Object?)> _nodeProperties(DartNode node) => switch (node) {
 };
 
 void parseCode() {
-  final source = input.value;
-  final prod = production.value;
-  final parser = getParser(prod);
-
-  final watch = Stopwatch()..start();
-  final result = parser.parse(source);
-  final elapsed = watch.elapsedMicroseconds;
-
-  if (result is Failure) {
-    stats.innerHTML = 'Parse failed after <span>$elapsed &micro;s</span>.'.toJS;
-    output.className = 'error';
-    output.textContent = '${result.message} at ${result.toPositionString()}';
-    return;
-  }
-
-  final val = result.value;
-  stats.innerHTML =
-      'Parsed <span>${source.length}</span> characters in <span>$elapsed &micro;s</span>.'
-          .toJS;
-  output.className = '';
-  output.innerHTML = formatAst(val).toJS;
+  renderTimedParse<Object?>(
+    parser: getParser(production.value),
+    source: input.value,
+    stats: stats,
+    output: output,
+    renderHtml: (val) => formatAstHtml<DartNode>(
+      val,
+      nodeName: _nodeName,
+      nodeProperties: _nodeProperties,
+    ),
+  );
 }
 
 void loadPreset(String key, String targetProd) {

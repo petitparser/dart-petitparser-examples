@@ -6,11 +6,6 @@
   <title>Math Plotter</title>
   <link rel="stylesheet" href="../shared/style.css">
   <style>
-    .preset-btn.active-mode {
-      background: var(--color-primary, #003962);
-      color: #ffffff;
-      border-color: var(--color-primary, #003962);
-    }
     .viewport-controls {
       display: inline-flex;
       align-items: center;
@@ -18,32 +13,6 @@
       font-size: 1.3rem;
       line-height: 1;
       color: var(--color-text);
-    }
-    .viewport-toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      cursor: pointer;
-      user-select: none;
-      line-height: 1;
-      margin: 0;
-      padding: 0;
-    }
-    .viewport-toggle input[type="checkbox"] {
-      margin: 0;
-      padding: 0;
-      width: 1.4rem;
-      height: 1.4rem;
-      cursor: pointer;
-      accent-color: var(--color-primary, #003962);
-      vertical-align: middle;
-      display: inline-block;
-      box-sizing: border-box;
-    }
-    .viewport-toggle span {
-      line-height: 1;
-      display: inline-block;
-      vertical-align: middle;
     }
     .viewport-divider {
       border-left: 1px solid var(--color-border);
@@ -78,10 +47,10 @@
         <button type="button" class="preset-btn" id="preset-saddle-3d">3D Saddle</button>
       </div>
 
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.5rem; margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.5rem;">
-        <h2 style="margin: 0;">Function <span id="formula-label">y = f<sub>t</sub>(x)</span></h2>
-        <div class="button-group" style="margin: 0;">
-          <button type="button" class="preset-btn active-mode" id="mode-auto">Auto</button>
+      <div class="card-header" style="margin-top: 1.5rem; margin-bottom: 0.5rem;">
+        <h2>Function <span id="formula-label">y = f<sub>t</sub>(x)</span></h2>
+        <div class="button-group">
+          <button type="button" class="preset-btn active" id="mode-auto">Auto</button>
           <button type="button" class="preset-btn" id="mode-2d">2D</button>
           <button type="button" class="preset-btn" id="mode-3d">3D</button>
         </div>
@@ -91,14 +60,14 @@
     </div>
 
     <div class="card" style="text-align: center;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.8rem;">
-        <h2 style="margin: 0; text-align: left;">WebGL Graph Viewport</h2>
+      <div class="card-header">
+        <h2 style="text-align: left;">WebGL Graph Viewport</h2>
         <div class="viewport-controls">
-          <label class="viewport-toggle">
+          <label class="checkbox-label">
             <input type="checkbox" id="toggle-grid" checked><span>Grid</span>
           </label>
           <span class="viewport-divider"></span>
-          <label class="viewport-toggle">
+          <label class="checkbox-label">
             <input type="checkbox" id="toggle-axis" checked><span>Axis</span>
           </label>
         </div>
@@ -106,10 +75,10 @@
       <div style="width: 100%; overflow: hidden; border-radius: 6px; border: 1px solid var(--color-border); background: #ffffff;">
         <canvas id="canvas" style="display: block; width: 100%; height: auto; max-height: 500px; aspect-ratio: 4 / 3; cursor: grab; user-select: none; touch-action: none; background: #ffffff;"></canvas>
       </div>
-      <p style="font-size: 1.3rem; color: var(--color-text-muted); margin-top: 1rem; margin-bottom: 0;">
+      <p class="hint" style="margin-top: 1rem; margin-bottom: 0;">
         Parameters: <code id="viewport-range">x &isin; [-5, 5], y &isin; [-5, 5]</code>, <code>t</code> is seconds since page load.
       </p>
-      <p style="font-size: 1.2rem; color: var(--color-text-muted); margin-top: 0.5rem; margin-bottom: 0;">
+      <p class="hint" style="font-size: 1.2rem; margin-top: 0.5rem; margin-bottom: 0;">
         <span id="interaction-hint">Drag to rotate &bull; Shift/2-finger drag to pan &bull; Pinch/scroll to zoom &bull; Double-tap to reset</span>
       </p>
     </div>

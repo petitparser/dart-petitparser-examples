@@ -574,9 +574,12 @@ input[type="submit"]:active {
 	color: var(--color-accent);
 	border: 1px solid #d1d5db;
 	border-radius: 4px;
+	white-space: nowrap;
 }
 
-.button-group .preset-btn {
+.button-group .preset-btn,
+.button-group button,
+.button-group .button {
 	margin-right: 0;
 	margin-bottom: 0;
 }
@@ -585,6 +588,75 @@ input[type="submit"]:active {
 	background-color: #f3f6fa;
 	border-color: var(--color-accent);
 	color: var(--color-primary);
+}
+
+.preset-btn.active {
+	background-color: var(--color-accent);
+	color: #ffffff;
+	border-color: var(--color-accent);
+}
+
+.preset-btn:focus-visible {
+	outline: 2px solid var(--color-accent);
+	outline-offset: 2px;
+}
+
+.input-row {
+	display: flex;
+	gap: 1rem;
+	align-items: stretch;
+	flex-wrap: wrap;
+}
+
+.input-row input {
+	flex: 1;
+	margin-bottom: 0;
+	min-width: 220px;
+}
+
+.input-row button,
+.input-row .button {
+	margin-bottom: 0;
+}
+
+.card-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.8rem;
+	margin-bottom: 1rem;
+}
+
+.card-header h2 {
+	margin: 0;
+}
+
+.card-header .button-group {
+	margin: 0;
+}
+
+.hint {
+	font-size: 1.3rem;
+	color: var(--color-text-muted);
+	margin-bottom: 1rem;
+}
+
+.checkbox-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	cursor: pointer;
+	user-select: none;
+	margin-bottom: 0;
+}
+
+.checkbox-label input[type="checkbox"] {
+	margin: 0;
+	width: 1.4rem;
+	height: 1.4rem;
+	cursor: pointer;
+	accent-color: var(--color-primary);
 }
 
 .button-group {
@@ -658,7 +730,9 @@ pre code {
 }
 
 #output.error,
-.output-panel.error {
+.output-panel.error,
+.error,
+.alert-error {
 	color: var(--color-error-text);
 	background-color: var(--color-error-bg);
 	border: 1px solid rgba(217, 83, 79, 0.3);
@@ -736,10 +810,6 @@ pre code {
 /* --- Alerts & Errors --- */
 .error,
 .alert-error {
-	color: var(--color-error-text);
-	background-color: var(--color-error-bg);
-	border: 1px solid rgba(217, 83, 79, 0.3);
-	border-left: 4px solid var(--color-error-border);
 	border-radius: 4px;
 	padding: 1.2rem 1.6rem;
 	margin-bottom: 1.5rem;

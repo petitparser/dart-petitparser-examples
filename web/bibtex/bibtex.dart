@@ -457,11 +457,11 @@ void renderPage() {
     actions.className = 'entry-actions';
 
     final toggleBtn = document.createElement('button');
-    toggleBtn.className = 'button button-outline toggle-btn';
+    toggleBtn.className = 'button button-outline button-sm';
     toggleBtn.textContent = 'Show BibTeX';
 
     final copyBtn = document.createElement('button');
-    copyBtn.className = 'button button-outline copy-btn';
+    copyBtn.className = 'button button-outline button-sm';
     copyBtn.textContent = 'Copy';
 
     actions.appendChild(toggleBtn);

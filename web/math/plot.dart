@@ -753,6 +753,78 @@ void main() {
     _drawStatic3DGridAndAxes(mvp, camera);
   }
 
+  int _appendLine(
+    int ptr,
+    double x1,
+    double y1,
+    double z1,
+    double x2,
+    double y2,
+    double z2,
+    double r,
+    double g,
+    double b,
+    double a,
+  ) {
+    if (ptr + 14 > staticLineData.length) return ptr;
+    staticLineData[ptr++] = x1;
+    staticLineData[ptr++] = y1;
+    staticLineData[ptr++] = z1;
+    staticLineData[ptr++] = r;
+    staticLineData[ptr++] = g;
+    staticLineData[ptr++] = b;
+    staticLineData[ptr++] = a;
+
+    staticLineData[ptr++] = x2;
+    staticLineData[ptr++] = y2;
+    staticLineData[ptr++] = z2;
+    staticLineData[ptr++] = r;
+    staticLineData[ptr++] = g;
+    staticLineData[ptr++] = b;
+    staticLineData[ptr++] = a;
+    return ptr;
+  }
+
+  void _drawColoredVertices(
+    Matrix4 mvp,
+    typed_data.Float32List data,
+    int length,
+    int mode,
+  ) {
+    gl.useProgram(colorProgram);
+    gl.uniformMatrix4fv(uColorMVPLoc, false, mvp.values.toJS);
+
+    gl.bindBuffer(WebGLRenderingContext.ARRAY_BUFFER, dynamicLineBuffer);
+    gl.bufferData(
+      WebGLRenderingContext.ARRAY_BUFFER,
+      typed_data.Float32List.sublistView(data, 0, length).toJS,
+      WebGLRenderingContext.DYNAMIC_DRAW,
+    );
+
+    const stride = 7 * 4;
+    gl.enableVertexAttribArray(aColorPosLoc);
+    gl.vertexAttribPointer(
+      aColorPosLoc,
+      3,
+      WebGLRenderingContext.FLOAT,
+      false,
+      stride,
+      0,
+    );
+
+    gl.enableVertexAttribArray(aColorColorLoc);
+    gl.vertexAttribPointer(
+      aColorColorLoc,
+      4,
+      WebGLRenderingContext.FLOAT,
+      false,
+      stride,
+      3 * 4,
+    );
+
+    gl.drawArrays(mode, 0, length ~/ 7);
+  }
+
   /// Draws static ground grid, back wall reference grids, and coordinate axes.
   void _drawStatic3DGridAndAxes(Matrix4 mvp, OrbitCamera camera) {
     const fixedFloorY = -3.0;
@@ -770,22 +842,7 @@ void main() {
       double b,
       double a,
     ) {
-      if (linePtr + 14 > staticLineData.length) return;
-      staticLineData[linePtr++] = x1;
-      staticLineData[linePtr++] = y1;
-      staticLineData[linePtr++] = z1;
-      staticLineData[linePtr++] = r;
-      staticLineData[linePtr++] = g;
-      staticLineData[linePtr++] = b;
-      staticLineData[linePtr++] = a;
-
-      staticLineData[linePtr++] = x2;
-      staticLineData[linePtr++] = y2;
-      staticLineData[linePtr++] = z2;
-      staticLineData[linePtr++] = r;
-      staticLineData[linePtr++] = g;
-      staticLineData[linePtr++] = b;
-      staticLineData[linePtr++] = a;
+      linePtr = _appendLine(linePtr, x1, y1, z1, x2, y2, z2, r, g, b, a);
     }
 
     const gridR = 0.82;
@@ -886,38 +943,12 @@ void main() {
 
     if (linePtr == 0) return;
 
-    gl.useProgram(colorProgram);
-    gl.uniformMatrix4fv(uColorMVPLoc, false, mvp.values.toJS);
-
-    gl.bindBuffer(WebGLRenderingContext.ARRAY_BUFFER, dynamicLineBuffer);
-    gl.bufferData(
-      WebGLRenderingContext.ARRAY_BUFFER,
-      typed_data.Float32List.sublistView(staticLineData, 0, linePtr).toJS,
-      WebGLRenderingContext.DYNAMIC_DRAW,
+    _drawColoredVertices(
+      mvp,
+      staticLineData,
+      linePtr,
+      WebGLRenderingContext.LINES,
     );
-
-    const stride = 7 * 4;
-    gl.enableVertexAttribArray(aColorPosLoc);
-    gl.vertexAttribPointer(
-      aColorPosLoc,
-      3,
-      WebGLRenderingContext.FLOAT,
-      false,
-      stride,
-      0,
-    );
-
-    gl.enableVertexAttribArray(aColorColorLoc);
-    gl.vertexAttribPointer(
-      aColorColorLoc,
-      4,
-      WebGLRenderingContext.FLOAT,
-      false,
-      stride,
-      3 * 4,
-    );
-
-    gl.drawArrays(WebGLRenderingContext.LINES, 0, linePtr ~/ 7);
   }
 
   // ==========================================
@@ -954,22 +985,7 @@ void main() {
       double b,
       double a,
     ) {
-      if (linePtr + 14 > staticLineData.length) return;
-      staticLineData[linePtr++] = x1;
-      staticLineData[linePtr++] = y1;
-      staticLineData[linePtr++] = 0.0;
-      staticLineData[linePtr++] = r;
-      staticLineData[linePtr++] = g;
-      staticLineData[linePtr++] = b;
-      staticLineData[linePtr++] = a;
-
-      staticLineData[linePtr++] = x2;
-      staticLineData[linePtr++] = y2;
-      staticLineData[linePtr++] = 0.0;
-      staticLineData[linePtr++] = r;
-      staticLineData[linePtr++] = g;
-      staticLineData[linePtr++] = b;
-      staticLineData[linePtr++] = a;
+      linePtr = _appendLine(linePtr, x1, y1, 0.0, x2, y2, 0.0, r, g, b, a);
     }
 
     if (showGrid) {
@@ -1043,53 +1059,22 @@ void main() {
       final p3x = x1 - nx1;
       final p3y = y1 - ny1;
 
-      curveTriangles2D[triPtr++] = p0x;
-      curveTriangles2D[triPtr++] = p0y;
-      curveTriangles2D[triPtr++] = 0.0;
-      curveTriangles2D[triPtr++] = r;
-      curveTriangles2D[triPtr++] = g;
-      curveTriangles2D[triPtr++] = b;
-      curveTriangles2D[triPtr++] = 1.0;
+      void addVertex(double x, double y) {
+        curveTriangles2D[triPtr++] = x;
+        curveTriangles2D[triPtr++] = y;
+        curveTriangles2D[triPtr++] = 0.0;
+        curveTriangles2D[triPtr++] = r;
+        curveTriangles2D[triPtr++] = g;
+        curveTriangles2D[triPtr++] = b;
+        curveTriangles2D[triPtr++] = 1.0;
+      }
 
-      curveTriangles2D[triPtr++] = p1x;
-      curveTriangles2D[triPtr++] = p1y;
-      curveTriangles2D[triPtr++] = 0.0;
-      curveTriangles2D[triPtr++] = r;
-      curveTriangles2D[triPtr++] = g;
-      curveTriangles2D[triPtr++] = b;
-      curveTriangles2D[triPtr++] = 1.0;
-
-      curveTriangles2D[triPtr++] = p2x;
-      curveTriangles2D[triPtr++] = p2y;
-      curveTriangles2D[triPtr++] = 0.0;
-      curveTriangles2D[triPtr++] = r;
-      curveTriangles2D[triPtr++] = g;
-      curveTriangles2D[triPtr++] = b;
-      curveTriangles2D[triPtr++] = 1.0;
-
-      curveTriangles2D[triPtr++] = p2x;
-      curveTriangles2D[triPtr++] = p2y;
-      curveTriangles2D[triPtr++] = 0.0;
-      curveTriangles2D[triPtr++] = r;
-      curveTriangles2D[triPtr++] = g;
-      curveTriangles2D[triPtr++] = b;
-      curveTriangles2D[triPtr++] = 1.0;
-
-      curveTriangles2D[triPtr++] = p1x;
-      curveTriangles2D[triPtr++] = p1y;
-      curveTriangles2D[triPtr++] = 0.0;
-      curveTriangles2D[triPtr++] = r;
-      curveTriangles2D[triPtr++] = g;
-      curveTriangles2D[triPtr++] = b;
-      curveTriangles2D[triPtr++] = 1.0;
-
-      curveTriangles2D[triPtr++] = p3x;
-      curveTriangles2D[triPtr++] = p3y;
-      curveTriangles2D[triPtr++] = 0.0;
-      curveTriangles2D[triPtr++] = r;
-      curveTriangles2D[triPtr++] = g;
-      curveTriangles2D[triPtr++] = b;
-      curveTriangles2D[triPtr++] = 1.0;
+      addVertex(p0x, p0y);
+      addVertex(p1x, p1y);
+      addVertex(p2x, p2y);
+      addVertex(p2x, p2y);
+      addVertex(p1x, p1y);
+      addVertex(p3x, p3y);
     }
 
     for (var i = 0; i < samples; i++) {
@@ -1124,68 +1109,22 @@ void main() {
 
     // Render Grid Lines
     if (linePtr > 0) {
-      gl.useProgram(colorProgram);
-      gl.uniformMatrix4fv(uColorMVPLoc, false, ortho.values.toJS);
-      gl.bindBuffer(WebGLRenderingContext.ARRAY_BUFFER, dynamicLineBuffer);
-      gl.bufferData(
-        WebGLRenderingContext.ARRAY_BUFFER,
-        typed_data.Float32List.sublistView(staticLineData, 0, linePtr).toJS,
-        WebGLRenderingContext.DYNAMIC_DRAW,
+      _drawColoredVertices(
+        ortho,
+        staticLineData,
+        linePtr,
+        WebGLRenderingContext.LINES,
       );
-
-      const stride = 7 * 4;
-      gl.enableVertexAttribArray(aColorPosLoc);
-      gl.vertexAttribPointer(
-        aColorPosLoc,
-        3,
-        WebGLRenderingContext.FLOAT,
-        false,
-        stride,
-        0,
-      );
-      gl.enableVertexAttribArray(aColorColorLoc);
-      gl.vertexAttribPointer(
-        aColorColorLoc,
-        4,
-        WebGLRenderingContext.FLOAT,
-        false,
-        stride,
-        3 * 4,
-      );
-      gl.drawArrays(WebGLRenderingContext.LINES, 0, linePtr ~/ 7);
     }
 
     // Render Curve Ribbon
     if (triPtr > 0) {
-      gl.useProgram(colorProgram);
-      gl.uniformMatrix4fv(uColorMVPLoc, false, ortho.values.toJS);
-      gl.bindBuffer(WebGLRenderingContext.ARRAY_BUFFER, dynamicLineBuffer);
-      gl.bufferData(
-        WebGLRenderingContext.ARRAY_BUFFER,
-        typed_data.Float32List.sublistView(curveTriangles2D, 0, triPtr).toJS,
-        WebGLRenderingContext.DYNAMIC_DRAW,
+      _drawColoredVertices(
+        ortho,
+        curveTriangles2D,
+        triPtr,
+        WebGLRenderingContext.TRIANGLES,
       );
-
-      const stride = 7 * 4;
-      gl.enableVertexAttribArray(aColorPosLoc);
-      gl.vertexAttribPointer(
-        aColorPosLoc,
-        3,
-        WebGLRenderingContext.FLOAT,
-        false,
-        stride,
-        0,
-      );
-      gl.enableVertexAttribArray(aColorColorLoc);
-      gl.vertexAttribPointer(
-        aColorColorLoc,
-        4,
-        WebGLRenderingContext.FLOAT,
-        false,
-        stride,
-        3 * 4,
-      );
-      gl.drawArrays(WebGLRenderingContext.TRIANGLES, 0, triPtr ~/ 7);
     }
   }
 }
@@ -1219,9 +1158,9 @@ bool get is3DActive => switch (currentMode) {
 };
 
 void updateModeUI() {
-  modeAutoBtn?.classList.toggle('active-mode', currentMode == PlotMode.auto);
-  mode2DBtn?.classList.toggle('active-mode', currentMode == PlotMode.mode2d);
-  mode3DBtn?.classList.toggle('active-mode', currentMode == PlotMode.mode3d);
+  modeAutoBtn?.classList.toggle('active', currentMode == PlotMode.auto);
+  mode2DBtn?.classList.toggle('active', currentMode == PlotMode.mode2d);
+  mode3DBtn?.classList.toggle('active', currentMode == PlotMode.mode3d);
 
   final active3D = is3DActive;
   if (formulaLabel != null) {

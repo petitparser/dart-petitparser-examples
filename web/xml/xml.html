@@ -87,8 +87,8 @@
           <input id="xpath-input" type="text" value="//book[title/@lang=&quot;en&quot;]/author/text()" spellcheck="false" autocomplete="off" style="margin-bottom: 0;" />
         </div>
         <div class="column column-25" style="margin-bottom: 0; padding-top: 2rem;">
-          <label style="cursor: pointer; display: flex; align-items: center;">
-            <input id="dom-pretty" type="checkbox" style="margin-right: 0.6rem;" />
+          <label class="checkbox-label">
+            <input id="dom-pretty" type="checkbox" />
             Pretty-print DOM
           </label>
         </div>
@@ -102,7 +102,7 @@
         <button type="button">Streaming Events (SAX)</button>
       </div>
       <div id="panel-dom" class="tab-body active">
-        <p style="font-size: 1.3rem; color: var(--color-text-muted); margin-bottom: 1rem;">
+        <p class="hint">
           Click on any element in the XML DOM to inspect its generated XPath expression.
         </p>
         <div id="dom-output" class="output-panel xml-col"></div>

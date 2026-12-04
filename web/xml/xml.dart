@@ -197,9 +197,7 @@ void selectDom(MouseEvent event) {
   }
 }
 
-const xmlPresets = {
-  'books': (
-    xml: '''<?xml version="1.0"?>
+const _booksXml = '''<?xml version="1.0"?>
 <bookshelf>
   <book>
     <title lang="en" pages="328" year="1949">Nineteen Eighty-Four</title>
@@ -215,9 +213,10 @@ const xmlPresets = {
     </title>
     <author>Daniel Kehlmann</author><publisher>Rowohlt</publisher>
   </book>
-</bookshelf>''',
-    xpath: '//book[title/@lang="en"]/author/text()',
-  ),
+</bookshelf>''';
+
+const xmlPresets = {
+  'books': (xml: _booksXml, xpath: '//book[title/@lang="en"]/author/text()'),
   'store': (
     xml: '''<?xml version="1.0" encoding="UTF-8"?>
 <store name="Tech Depot">
@@ -249,23 +248,7 @@ const xmlPresets = {
     xpath: '//@fill',
   ),
   'xpath31': (
-    xml: '''<?xml version="1.0"?>
-<bookshelf>
-  <book>
-    <title lang="en" pages="328" year="1949">Nineteen Eighty-Four</title>
-    <author>George Orwell</author>
-  </book>
-  <book>
-    <title lang="en" pages="234" year="1951">The Catcher in the Rye</title>
-    <author>J. D. Salinger</author>
-  </book>
-  <book>
-    <title lang="de" year="2005">
-      Die Vermessung der Welt
-    </title>
-    <author>Daniel Kehlmann</author><publisher>Rowohlt</publisher>
-  </book>
-</bookshelf>''',
+    xml: _booksXml,
     xpath: '//book/author/text() => sort() => string-join(", ")',
   ),
 };
