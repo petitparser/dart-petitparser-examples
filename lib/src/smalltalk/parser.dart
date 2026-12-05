@@ -67,7 +67,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
   Parser<void> scaledDecimal() =>
       seq3(ref0(scaledMantissa), char('s'), ref0(fractionalDigits).optional());
   Parser<void> scaledMantissa() =>
-      [ref0(decimalInteger), ref0(mantissa)].toChoiceParser();
+      [ref0(mantissa), ref0(decimalInteger)].toChoiceParser();
   Parser<void> fractionalDigits() => ref0(decimalInteger);
   // endregion
 
@@ -498,13 +498,18 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
 }
 
 num _buildNumber(String input) {
-  final index = input.indexOf('r');
-  return index == -1
-      ? num.parse(input)
-      : int.parse(
-          input.substring(index + 1),
-          radix: int.parse(input.substring(0, index)),
-        );
+  final radixIndex = input.indexOf('r');
+  if (radixIndex != -1) {
+    final isNegative = input.startsWith('-');
+    final radix = int.parse(input.substring(isNegative ? 1 : 0, radixIndex));
+    final value = int.parse(input.substring(radixIndex + 1), radix: radix);
+    return isNegative ? -value : value;
+  }
+  final scaledIndex = input.indexOf('s');
+  if (scaledIndex != -1) {
+    return num.parse(input.substring(0, scaledIndex));
+  }
+  return num.parse(input.replaceAll('d', 'e').replaceAll('q', 'e'));
 }
 
 String _buildString(String input) =>

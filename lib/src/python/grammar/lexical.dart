@@ -40,7 +40,7 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
     ref0(inlineWhitespace),
     ref0(comment),
     ref0(explicitLineContinuation),
-    Token.newlineParser().where((_) => _bracketNesting > 0),
+    newline().where((_) => _bracketNesting > 0),
   ].toChoiceParser();
 
   Parser<String> inlineWhitespace() => pattern(' \t').plusString();
@@ -48,11 +48,11 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   Parser<String> comment() => (char('#') & pattern('^\r\n').star()).flatten();
 
   Parser<String> explicitLineContinuation() =>
-      (char(r'\') & Token.newlineParser()).flatten();
+      (char(r'\') & newline()).flatten();
 
   /// Physical newline token or semicolon separating statements.
   Parser<String> newlineToken() =>
-      seq2(ref0(hiddenStuffWhitespace).star(), Token.newlineParser()).flatten();
+      seq2(ref0(hiddenStuffWhitespace).star(), newline()).flatten();
 
   /// Suppresses newline sensitivity within [parser] by incrementing the
   /// bracket nesting depth, allowing physical newlines as whitespace.
@@ -66,7 +66,7 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   Parser<String> blankLine() => seq3(
     pattern(' \t').star(),
     ref0(comment).optional(),
-    Token.newlineParser(),
+    newline(),
   ).flatten();
 
   /// A parser that skips zero or more blank or comment-only lines.
@@ -340,12 +340,16 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   Parser<ExpressionNode> fStringLiteral() =>
       seq2(
         [
-          'f',
-          'F',
           'fr',
           'FR',
+          'fR',
+          'Fr',
           'rf',
           'RF',
+          'rF',
+          'Rf',
+          'f',
+          'F',
         ].map(string).toChoiceParser().flatten(),
         [
           ref1(fStringDelimited, "'"),

@@ -21,7 +21,7 @@ dependencies:
   data: ^0.15.2
   meta: ^1.19.0
   more: ^4.8.1
-  petitparser: ^7.2.0
+  petitparser: ^7.3.0
   web: ^1.1.2
   xml: ^7.2.0
 dev_dependencies:

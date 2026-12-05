@@ -71,7 +71,7 @@ class RegexpParserDefinition extends GrammarDefinition<Node> {
       ..primitive(ref0(escape))
       ..primitive(ref0(other));
 
-    builder.group().wrapper(char('('), char(')'), (_, value, _) => value);
+    builder.wrapper(char('('), char(')'), (_, value, _) => value);
 
     builder.group()
       ..prefix(char('!'), (_, exp) => ComplementNode(exp))
@@ -91,7 +91,7 @@ class RegexpParserDefinition extends GrammarDefinition<Node> {
       ..left(char('|'), (left, _, right) => AlternationNode(left, right))
       ..left(char('&'), (left, _, right) => IntersectionNode(left, right));
 
-    return resolve(builder.build()).end();
+    return builder.build().end();
   }
 }
 

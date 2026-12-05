@@ -46,7 +46,7 @@ final parser = () {
       ).map2((name, args) => _createBinding(name, args)),
     );
   // Parentheses (highest precedence wrapper)
-  builder.group().wrapper(
+  builder.wrapper(
     char('(').trim(),
     char(')').trim(),
     (left, value, right) => value,
@@ -80,7 +80,7 @@ final parser = () {
       char('-').trim(),
       (a, op, b) => Application('-', [a, b], (x, y) => x - y),
     );
-  return resolve(builder.build()).end();
+  return builder.build().end();
 }();
 
 Expression _createValue(String value) => Value(num.parse(value));

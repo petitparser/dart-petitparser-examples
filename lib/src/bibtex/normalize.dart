@@ -128,7 +128,6 @@ class LatexDecoderDefinition extends GrammarDefinition<String> {
 
   /// All LaTeX commands and escapes starting with a backslash.
   Parser<String> backslashCommand() => [
-    ref0(escapedBrace),
     ref0(escapedSymbol),
     ref0(singlePunctuation),
     ref0(troffFont),
@@ -138,11 +137,8 @@ class LatexDecoderDefinition extends GrammarDefinition<String> {
     ref0(accent),
   ].toChoiceParser().skip(before: char(r'\'));
 
-  /// Escaped literal braces `\{` and `\}`.
-  Parser<String> escapedBrace() => anyOf('{}');
-
-  /// Escaped LaTeX symbols like `\&`, `\%`, `\$`, `\#`, `\_`.
-  Parser<String> escapedSymbol() => anyOf(r'&%$#_');
+  /// Escaped LaTeX symbols like `\{`, `\}`, `\&`, `\%`, `\$`, `\#`, `\_`.
+  Parser<String> escapedSymbol() => anyOf(r'{}&%$#_');
 
   /// Single-character punctuation escapes like `\\`, `\:`, `\-`, `\/`, `\–`.
   Parser<String> singlePunctuation() => [

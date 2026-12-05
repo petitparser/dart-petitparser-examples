@@ -46,9 +46,7 @@ class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
           ref0(statementGoto),
           ref0(statementExit),
         ].toChoiceParser().optional(),
-      ).optional().map((values) {
-        if (values == null) return const EmptyStatementNode();
-        final (label, stmt) = values;
+      ).map2((label, stmt) {
         final body = stmt ?? const EmptyStatementNode();
         if (label == null) return body;
         return switch (body) {
@@ -316,23 +314,20 @@ class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
       seq6(
         ref1(token, 'procedure'),
         ref0(identifier),
-        ref0(parameterList).optionalWith(const <FormalParameterNode>[]),
+        ref0(parameterList),
         ref1(token, ';'),
         ref0(block),
         ref1(token, ';'),
       ).map6(
-        (_, name, params, _, block, _) => ProcedureNode(
-          name: name,
-          parameters: params ?? const [],
-          block: block,
-        ),
+        (_, name, params, _, block, _) =>
+            ProcedureNode(name: name, parameters: params, block: block),
       );
 
   Parser<FunctionNode> blockFunction() =>
       seq8(
         ref1(token, 'function'),
         ref0(identifier),
-        ref0(parameterList).optionalWith(const <FormalParameterNode>[]),
+        ref0(parameterList),
         ref1(token, ':'),
         ref0(identifier),
         ref1(token, ';'),
@@ -341,7 +336,7 @@ class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
       ).map8(
         (_, name, params, _, returnTypeName, _, block, _) => FunctionNode(
           name: name,
-          parameters: params ?? const [],
+          parameters: params,
           returnType: SimpleTypeNode(returnTypeName),
           block: block,
         ),
@@ -673,7 +668,7 @@ class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
     ref0(identifier).map((id) => LiteralExpressionNode(raw: id, value: id)),
   ].toChoiceParser();
 
-  Parser<List<FormalParameterNode>?> parameterList() => seq3(
+  Parser<List<FormalParameterNode>> parameterList() => seq3(
     ref1(token, '('),
     seq4(
           ref1(token, 'var').optional(),
@@ -693,7 +688,7 @@ class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
         .plusSeparated(ref1(token, ';'))
         .map((sep) => sep.elements),
     ref1(token, ')'),
-  ).map3((_, params, _) => params).optional();
+  ).map3((_, params, _) => params).optionalWith(const <FormalParameterNode>[]);
 
   Parser<int> unsignedInteger() => digit()
       .plusString(message: 'unsigned integer expected')

@@ -95,18 +95,24 @@ mixin DartExpressionGrammar
           arguments: inv.$2,
         ),
       )
-      // Indexing: [index] or ?[index]
+      // Indexing: ?[index] or [index]
       ..postfix(
-        seq3(
-          [ref1(token, '?['), ref1(token, '[')].toChoiceParser(),
-          builder.loopback,
-          ref1(token, ']'),
+        builder.loopback.skip(
+          before: ref1(token, '?['),
+          after: ref1(token, ']'),
         ),
         (target, index) => IndexExpressionNode(
           target: target,
-          index: index.$2,
-          isNullAware: index.$1.value == '?[',
+          index: index,
+          isNullAware: true,
         ),
+      )
+      ..postfix(
+        builder.loopback.skip(
+          before: ref1(token, '['),
+          after: ref1(token, ']'),
+        ),
+        (target, index) => IndexExpressionNode(target: target, index: index),
       );
 
     // Group 2: Prefix operators
@@ -285,17 +291,12 @@ mixin DartExpressionGrammar
     );
 
     // Group 14: Ternary conditional (c ? t : e)
-    builder.group().postfix(
-      seq4(
-        ref1(token, '?'),
-        builder.loopback,
-        ref1(token, ':'),
-        builder.loopback,
-      ),
-      (cond, ternary) => ConditionalExpressionNode(
-        condition: cond,
-        thenExpression: ternary.$2,
-        elseExpression: ternary.$4,
+    builder.group().right(
+      builder.loopback.skip(before: ref1(token, '?'), after: ref1(token, ':')),
+      (condition, thenExpression, elseExpression) => ConditionalExpressionNode(
+        condition: condition,
+        thenExpression: thenExpression,
+        elseExpression: elseExpression,
       ),
     );
 

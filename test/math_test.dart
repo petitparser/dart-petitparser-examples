@@ -74,11 +74,15 @@ void main() {
     verify('2 ^ 2', 4);
     verify('2 ^ 0', 1);
     verify('2 ^ (-3)', 0.125);
+    verify('2 ^ -3', 0.125);
+    verify('2 ^ +3', 8);
+    verify('2 ^ --3', 8);
     verify('-2 ^ 2', -4);
     verify('(-2) ^ 2', 4);
     verify('-2 ^ 3', -8);
     verify('(-2) ^ 3', -8);
     verify('-2 ^ (-3)', -0.125);
+    verify('-2 ^ -3', -0.125);
     verify('-(2 ^ 2)', -4);
     verify('-x ^ 2', -16, variables: {'x': 4});
     verify('(-x) ^ 2', 16, variables: {'x': 4});
@@ -86,6 +90,29 @@ void main() {
     verify('+x ^ 2', 16, variables: {'x': 4});
     verify('2 ^ 2 ^ 3', 256);
     verify('-2 ^ 2 ^ 3', -256);
+    verify('2 ^ -2 ^ 3', pow(2, -8));
+    verify('-2 ^ -2 ^ 3', -pow(2, -8));
+    verify('e ^ - x ^ 2', exp(-4), variables: {'x': 2});
+    verify('e ^ -(x ^ 2 + y ^ 2)', exp(-5), variables: {'x': 1, 'y': 2});
+
+    final ast = parser.parse('e ^ - x ^ 2').value as Application;
+    check(ast.name).equals('^');
+    check(ast.arguments).length.equals(2);
+    check(ast.arguments[0]).isA<Value>().has('value', (v) => v.value).equals(e);
+    final neg = ast.arguments[1] as Application;
+    check(neg.name).equals('-');
+    check(neg.arguments).length.equals(1);
+    final inner = neg.arguments.single as Application;
+    check(inner.name).equals('^');
+    check(inner.arguments).length.equals(2);
+    check(inner.arguments[0])
+        .isA<Variable>()
+        .has('name', (v) => v.name)
+        .equals('x');
+    check(inner.arguments[1])
+        .isA<Value>()
+        .has('value', (v) => v.value)
+        .equals(2);
   });
   test('multiply', () {
     verify('2 * 3', 6);
@@ -118,6 +145,8 @@ void main() {
       check(parser).isFailure('1 +');
       check(parser).isFailure('2 *');
       check(parser).isFailure('2 ^');
+      check(parser).isFailure('2 ^ -');
+      check(parser).isFailure('2 ^ +');
     });
     test('unbalanced parentheses', () {
       check(parser).isFailure('(');
@@ -130,8 +159,6 @@ void main() {
       check(parser).isFailure('@');
       check(parser).isFailure('1 & 2');
       check(parser).isFailure('^ 2');
-      check(parser).isFailure('2 ^ -3');
-      check(parser).isFailure('2 ^ +3');
     });
   });
 }

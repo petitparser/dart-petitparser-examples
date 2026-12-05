@@ -732,6 +732,48 @@ exampleWithNumber: x
       isLiteralNode(175),
     );
     verify(
+      'NumberLiteral13',
+      '-16rAF',
+      grammar.numberLiteral,
+      parser.numberLiteral,
+      isLiteralNode(-175),
+    );
+    verify(
+      'NumberLiteral14',
+      '1.5s2',
+      grammar.numberLiteral,
+      parser.numberLiteral,
+      isLiteralNode(1.5),
+    );
+    verify(
+      'NumberLiteral15',
+      '10s',
+      grammar.numberLiteral,
+      parser.numberLiteral,
+      isLiteralNode(10),
+    );
+    verify(
+      'NumberLiteral16',
+      '-1.5s2',
+      grammar.numberLiteral,
+      parser.numberLiteral,
+      isLiteralNode(-1.5),
+    );
+    verify(
+      'NumberLiteral17',
+      '1.5d2',
+      grammar.numberLiteral,
+      parser.numberLiteral,
+      isLiteralNode(150.0),
+    );
+    verify(
+      'NumberLiteral18',
+      '1.5q-1',
+      grammar.numberLiteral,
+      parser.numberLiteral,
+      isLiteralNode(0.15),
+    );
+    verify(
       'SpecialLiteral1',
       'true',
       grammar.trueLiteral,

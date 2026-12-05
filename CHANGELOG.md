@@ -1,6 +1,6 @@
 # Changelog
 
-## 7.2.0
+## 7.3.0
 
 - Update to Dart 3.14 and PetitParser 7.2.
 - Refactor BibTeX into a typed `BibTeXNode` AST (`BibTeXEntry`, `BibTeXString`, `BibTeXPreamble`, `BibTeXComment`), `BibTeXField`, `normalizeFieldValue`, `#` string concatenation, broader macro/citation key support, streaming `nodeParser` using `package:petitparser/stream.dart`, and an end-to-end streaming BibTeX web app.
