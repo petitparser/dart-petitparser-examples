@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:test/scaffolding.dart';
 
-final dartExecutable = Platform.resolvedExecutable;
+import 'utils.dart';
 
 void main() {
   group('CLI subprocess flags', () {

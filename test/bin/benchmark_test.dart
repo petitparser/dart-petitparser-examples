@@ -8,8 +8,7 @@ import 'package:test/scaffolding.dart';
 
 import '../../bin/benchmark/benchmark.dart' as benchmark_cli;
 import '../../bin/benchmark/utils/runner.dart' as runner;
-
-final dartExecutable = Platform.resolvedExecutable;
+import 'utils.dart';
 
 void main() {
   group('benchmark ArgParser configuration', () {

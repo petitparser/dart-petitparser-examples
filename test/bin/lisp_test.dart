@@ -10,8 +10,7 @@ import 'package:petitparser_examples/lisp.dart';
 import 'package:test/scaffolding.dart';
 
 import '../../bin/lisp/lisp.dart';
-
-final dartExecutable = Platform.resolvedExecutable;
+import 'utils.dart';
 
 void main() {
   group('evalInteractive', () {
