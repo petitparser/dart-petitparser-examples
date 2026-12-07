@@ -14,7 +14,7 @@ sealed class Node {
   /// final node = Node.fromString('a*b+');
   /// print(node);
   /// ```
-  static Node fromString(String regexp) => nodeParser.parse(regexp).value;
+  static Node fromString(String regexp) => regexpParser.parse(regexp).value;
 
   /// Compiles this AST node into a nondeterministic finite automaton ([Nfa]).
   Nfa toNfa();

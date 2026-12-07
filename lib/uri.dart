@@ -1,7 +1,7 @@
 /// A simple URI parser based on RFC-3986.
 ///
 /// The accepted inputs and decomposition matches the example given in
-/// Appendix B of the standard: https://tools.ietf.org/html/rfc3986#appendix-B.
+/// Appendix B of the standard: <https://tools.ietf.org/html/rfc3986#appendix-B>.
 ///
 /// For example:
 ///

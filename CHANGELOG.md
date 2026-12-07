@@ -2,10 +2,10 @@
 
 ## 7.3.0
 
-- Update to Dart 3.14 and PetitParser 7.2.
-- Refactor BibTeX into a typed `BibTeXNode` AST (`BibTeXEntry`, `BibTeXString`, `BibTeXPreamble`, `BibTeXComment`), `BibTeXField`, `normalizeFieldValue`, `#` string concatenation, broader macro/citation key support, streaming `nodeParser` using `package:petitparser/stream.dart`, and an end-to-end streaming BibTeX web app.
-- Support shorthand escape classes (`\d`, `\D`, `\w`, `\W`, `\s`, `\S`) inside RegExp character classes, isolate Prolog `termParser` variable scopes per parse, give exponentiation (`^`) higher precedence than unary prefix operators in the math parser, and fix postfix `!` and prefix `--` operator handling in the Dart grammar.
-- Simplify public APIs, tighten class modifiers (`sealed`, `final`, `base`), replace the global Lisp `printer` with a `NativeEnvironment` constructor parameter, remove dead code, and fix documentation examples.
+- Update to Dart 3.14 and PetitParser 7.3.
+- Refactor BibTeX into a typed `BibTeXNode` AST (`BibTeXEntry`, `BibTeXString`, `BibTeXPreamble`, `BibTeXComment`), `BibTeXField`, `normalizeFieldValue`, `#` string concatenation, broader macro/citation key support, streaming `bibtexNodeParser` using `package:petitparser/stream.dart`, and an end-to-end streaming BibTeX web app with keyword search.
+- Support shorthand escape classes (`\d`, `\D`, `\w`, `\W`, `\s`, `\S`) inside RegExp character classes, isolate Prolog `termParser` variable scopes per parse, give exponentiation (`^`) higher precedence than unary prefix operators in the math parser, fix Dart postfix `!`, prefix `--`, null-aware indexing, and right-associative ternary conditional handling, fix Smalltalk negative radix, scaled decimal, and `d`/`q` exponent number parsing, and support all Python raw f-string prefixes (`fr`, `rf`, etc.) with reusable cached `parsePython` and balanced bracket-nesting rollback.
+- Simplify and clarify public APIs: rename top-level parsers (`mathParser`, `bibtexNodeParser`, `regexpParser`), hide internal `HighlightSpan` and `LatexDecoderDefinition`, tighten class and mixin modifiers (`sealed`, `final`, `base`, `base mixin ... on Node`), narrow `HasSelector.arguments` to `List<Node>`, make Prolog `Database.rules` deeply unmodifiable and Lisp `Quote` immutable, replace the global Lisp `printer` with a `NativeEnvironment` constructor parameter, remove dead code, and expand dartdoc comments across ASTs and visitors.
 - Improve web demos with HTML escaping, shared helpers/styles, aligned XML SAX/XPath namespace handling, touch gestures and responsive canvas sizing in the math plotter, and `<script type="text/markdown">` embedding.
 - Migrate the test suite to `package:checks` and expand test coverage to 100% across VM, Chrome JS, and Chrome Wasm.
 

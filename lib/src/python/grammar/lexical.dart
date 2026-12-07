@@ -56,11 +56,15 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
 
   /// Suppresses newline sensitivity within [parser] by incrementing the
   /// bracket nesting depth, allowing physical newlines as whitespace.
-  Parser<R> ignore<R>(Parser<R> parser) => seq3(
-    epsilon().map((_) => _bracketNesting++, hasSideEffects: true),
-    parser,
-    epsilon().map((_) => _bracketNesting--, hasSideEffects: true),
-  ).map3((_, body, _) => body);
+  Parser<R> ignore<R>(Parser<R> parser) =>
+      parser.callCC((continuation, context) {
+        _bracketNesting++;
+        try {
+          return continuation(context);
+        } finally {
+          _bracketNesting--;
+        }
+      });
 
   /// A parser that matches a blank or comment-only line.
   Parser<String> blankLine() => seq3(

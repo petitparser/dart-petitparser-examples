@@ -189,7 +189,7 @@ Future<void> loadFromUrl(String rawUrl) async {
     );
 
     await for (final node in chunks.parseWith(
-      nodeParser,
+      bibtexNodeParser,
       onError: (_) => errorCount++,
     )) {
       if (requestId != _currentRequestId) return;

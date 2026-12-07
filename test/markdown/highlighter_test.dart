@@ -90,11 +90,9 @@ void main() {
       check(html).contains('1 &lt; 2 &amp; 3 &gt; 0');
     });
 
-    test('highlightMarkdown top-level helper and HighlightSpan.toString', () {
+    test('highlightMarkdown top-level helper', () {
       check(highlightMarkdown('')).equals('');
       check(highlightMarkdown('# Hi')).contains('hl-heading');
-      check(const HighlightSpan(0, 4, 'hl-code').toString())
-          .equals('HighlightSpan(0, 4, hl-code)');
     });
 
     test('highlights nested spans inside headings', () {

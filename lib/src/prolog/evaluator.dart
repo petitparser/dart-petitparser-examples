@@ -52,14 +52,23 @@ final class Database {
   factory parse(String rules) => Database(rulesParser.parse(rules).value);
 
   /// Creates a database populated with [rules].
-  new(Iterable<Rule> rules) {
+  factory(Iterable<Rule> rules) {
+    final map = <String, List<Rule>>{};
     for (final rule in rules) {
-      this.rules.putIfAbsent(rule.head.name, () => []).add(rule);
+      map.putIfAbsent(rule.head.name, () => []).add(rule);
     }
+    return Database._(
+      Map<String, List<Rule>>.unmodifiable({
+        for (final MapEntry(:key, :value) in map.entries)
+          key: List<Rule>.unmodifiable(value),
+      }),
+    );
   }
 
+  const new _(this.rules);
+
   /// Map of rule head functor names to candidate rules.
-  final Map<String, List<Rule>> rules = {};
+  final Map<String, List<Rule>> rules;
 
   /// Queries the database with [goal], yielding unified solution terms.
   Iterable<Node> query(Term goal) {

@@ -44,6 +44,23 @@ void main() {
       check(whitespaceWithIgnore).isSuccess('\n');
       check(whitespaceWithIgnore).isSuccess('  \n\t  ');
     });
+
+    test('ignore rolls back bracket nesting on failure', () {
+      final failingIgnore = grammar.buildFrom(
+        grammar.ignore(grammar.hiddenWhitespace() & char('!')),
+      );
+      check(failingIgnore).isFailure('\n?');
+      check(whitespaceParser).isFailure('\n');
+    });
+
+    test('parsePython resets state after failed parses', () {
+      check(() => parsePython('x = (1 +\n')).throws<ParserException>();
+      check(() => parsePython('def f():\n    x = (\n'))
+          .throws<ParserException>();
+      check(() => parsePython('x = 1\n * 2\n')).throws<ParserException>();
+      final module = parsePython('x = 1\ny = 2\n');
+      check(module.body).length.equals(2);
+    });
   });
 
   group('identifiers', () {

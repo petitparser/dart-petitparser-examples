@@ -2,7 +2,7 @@ import 'ast.dart';
 import 'grammar.dart';
 
 /// Represents a highlighted text range with an associated CSS class.
-final class HighlightSpan implements Comparable<HighlightSpan> {
+final class _HighlightSpan implements Comparable<_HighlightSpan> {
   const new(this.start, this.stop, this.cssClass);
 
   /// Start offset in source code.
@@ -15,14 +15,11 @@ final class HighlightSpan implements Comparable<HighlightSpan> {
   final String cssClass;
 
   @override
-  int compareTo(HighlightSpan other) {
+  int compareTo(_HighlightSpan other) {
     final cmp = start.compareTo(other.start);
     if (cmp != 0) return cmp;
     return stop.compareTo(other.stop);
   }
-
-  @override
-  String toString() => 'HighlightSpan($start, $stop, $cssClass)';
 }
 
 /// A syntax highlighter for Markdown source code that uses AST position tokens.
@@ -57,11 +54,11 @@ final class MarkdownHighlighter {
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;');
 
-  static String _renderSpans(String source, List<HighlightSpan> rawSpans) {
+  static String _renderSpans(String source, List<_HighlightSpan> rawSpans) {
     if (rawSpans.isEmpty) return _escape(source);
 
     // Filter valid spans within range and deduplicate
-    final spans = <HighlightSpan>[];
+    final spans = <_HighlightSpan>[];
     for (final s in rawSpans) {
       if (s.start >= 0 && s.stop <= source.length && s.start < s.stop) {
         spans.add(s);
@@ -94,7 +91,7 @@ final class MarkdownHighlighter {
       }
 
       // Check for nested spans within this span
-      final innerSpans = <HighlightSpan>[];
+      final innerSpans = <_HighlightSpan>[];
       var nextIndex = i + 1;
       while (nextIndex < spans.length && spans[nextIndex].stop <= span.stop) {
         innerSpans.add(spans[nextIndex]);
@@ -143,7 +140,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
   new(this.source);
 
   final String source;
-  final List<HighlightSpan> spans = [];
+  final List<_HighlightSpan> spans = [];
 
   @override
   void visitDocument(DocumentNode node) {
@@ -166,7 +163,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
         hashEnd++;
       }
       if (hashEnd > start) {
-        spans.add(HighlightSpan(start, hashEnd, 'hl-punct'));
+        spans.add(_HighlightSpan(start, hashEnd, 'hl-punct'));
       }
       // Content span
       final contentStart = node.content.start ?? hashEnd;
@@ -180,7 +177,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
         contentStop--;
       }
       if (contentStart < contentStop) {
-        spans.add(HighlightSpan(contentStart, contentStop, 'hl-heading'));
+        spans.add(_HighlightSpan(contentStart, contentStop, 'hl-heading'));
       }
     }
     node.content.accept(this);
@@ -214,7 +211,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
           if (markerEnd < nextNewline && source[markerEnd] == ' ') {
             markerEnd++;
           }
-          spans.add(HighlightSpan(markerIdx, markerEnd, 'hl-blockquote'));
+          spans.add(_HighlightSpan(markerIdx, markerEnd, 'hl-blockquote'));
         }
         lineStart = nextNewline + 1;
       }
@@ -236,7 +233,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
         fenceEnd++;
       }
       if (fenceEnd > start) {
-        spans.add(HighlightSpan(start, fenceEnd, 'hl-punct'));
+        spans.add(_HighlightSpan(start, fenceEnd, 'hl-punct'));
       }
       // Info string
       final info = node.info;
@@ -244,7 +241,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
         final infoStart = source.indexOf(info, fenceEnd);
         if (infoStart != -1 && infoStart < stop) {
           spans.add(
-            HighlightSpan(infoStart, infoStart + info.length, 'hl-info'),
+            _HighlightSpan(infoStart, infoStart + info.length, 'hl-info'),
           );
         }
       }
@@ -253,7 +250,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
         final codeStart = source.indexOf(node.code, fenceEnd);
         if (codeStart != -1 && codeStart < stop) {
           spans.add(
-            HighlightSpan(codeStart, codeStart + node.code.length, 'hl-code'),
+            _HighlightSpan(codeStart, codeStart + node.code.length, 'hl-code'),
           );
         }
       }
@@ -273,7 +270,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
       }
       closeFenceStart++;
       if (closeFenceStart <= closeStart) {
-        spans.add(HighlightSpan(closeFenceStart, closeStart + 1, 'hl-punct'));
+        spans.add(_HighlightSpan(closeFenceStart, closeStart + 1, 'hl-punct'));
       }
     }
   }
@@ -282,7 +279,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
     final start = node.start;
     final stop = node.stop;
     if (start != null && stop != null && start < stop) {
-      spans.add(HighlightSpan(start, stop, className));
+      spans.add(_HighlightSpan(start, stop, className));
     }
   }
 
@@ -298,15 +295,15 @@ class _SpanCollector implements MarkdownVisitor<void> {
       final textStart = label.start ?? start + prefixLength;
       final textStop = label.stop ?? textStart;
       if (textStart > start) {
-        spans.add(HighlightSpan(start, textStart, 'hl-punct'));
+        spans.add(_HighlightSpan(start, textStart, 'hl-punct'));
       }
-      spans.add(HighlightSpan(textStart, textStop, 'hl-link'));
+      spans.add(_HighlightSpan(textStart, textStop, 'hl-link'));
 
       final destStart = source.indexOf(url, textStop);
       if (destStart != -1 && destStart < stop) {
-        spans.add(HighlightSpan(textStop, destStart, 'hl-punct'));
-        spans.add(HighlightSpan(destStart, destStart + url.length, 'hl-url'));
-        spans.add(HighlightSpan(destStart + url.length, stop, 'hl-punct'));
+        spans.add(_HighlightSpan(textStop, destStart, 'hl-punct'));
+        spans.add(_HighlightSpan(destStart, destStart + url.length, 'hl-url'));
+        spans.add(_HighlightSpan(destStart + url.length, stop, 'hl-punct'));
       }
     }
     label.accept(this);
@@ -356,7 +353,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
         mEnd++;
       }
       if (mEnd > mStart) {
-        spans.add(HighlightSpan(mStart, mEnd, 'hl-list'));
+        spans.add(_HighlightSpan(mStart, mEnd, 'hl-list'));
       }
 
       // Check for task checkbox [x] or [ ]
@@ -367,7 +364,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
           boxStart++;
         }
         if (boxStart + 3 <= stop && source[boxStart] == '[') {
-          spans.add(HighlightSpan(boxStart, boxStart + 3, 'hl-task'));
+          spans.add(_HighlightSpan(boxStart, boxStart + 3, 'hl-task'));
         }
       }
     }
@@ -384,7 +381,7 @@ class _SpanCollector implements MarkdownVisitor<void> {
       // Highlight pipes '|' across table rows
       for (var i = start; i < stop; i++) {
         if (source[i] == '|') {
-          spans.add(HighlightSpan(i, i + 1, 'hl-table'));
+          spans.add(_HighlightSpan(i, i + 1, 'hl-table'));
         }
       }
     }

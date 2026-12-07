@@ -50,6 +50,12 @@ void main() {
       error.has('message', (e) => e.message).equals('end of input expected');
       error.has('offset', (e) => e.offset).equals(0);
     });
+    test('rules map and lists are unmodifiable', () {
+      final db = Database.parse('foo(a).');
+      check(() => db.rules['bar'] = const []).throws<UnsupportedError>();
+      check(() => db.rules.values.first.add(const Rule(True(), True())))
+          .throws<UnsupportedError>();
+    });
   });
   group('term', () {
     test('linter', () {

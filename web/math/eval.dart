@@ -22,7 +22,7 @@ void _updateUrlHash(String value) {
 void update() {
   tree.textContent = '';
   try {
-    final parseResult = parser.parse(input.value);
+    final parseResult = mathParser.parse(input.value);
     if (parseResult is Failure) {
       result.textContent = '';
       error.textContent =

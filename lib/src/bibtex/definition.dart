@@ -6,7 +6,7 @@ import 'node.dart';
 /// Grammar definition for BibTeX files.
 ///
 /// Adapted from the grammar published by Oscar Nierstrasz at
-/// https://twitter.com/onierstrasz/status/1621600391946289155.
+/// <https://twitter.com/onierstrasz/status/1621600391946289155>.
 class BibTeXDefinition extends GrammarDefinition<List<BibTeXNode>> {
   @override
   Parser<List<BibTeXNode>> start() => ref0(nodes).end();

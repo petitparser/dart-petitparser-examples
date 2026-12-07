@@ -92,7 +92,7 @@ void main() {
     });
 
     test('Math', () {
-      final expression = parser.parse('sqrt(16) + 2 ^ 3').value;
+      final expression = mathParser.parse('sqrt(16) + 2 ^ 3').value;
       check(expression.eval({})).equals(12.0);
     });
 

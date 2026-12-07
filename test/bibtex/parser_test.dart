@@ -124,9 +124,9 @@ const realWorldFixture = r'''
 void main() {
   final documentParser = BibTeXDefinition().build();
 
-  group('nodeParser', () {
+  group('bibtexNodeParser', () {
     test('parses a single entry', () {
-      final result = nodeParser.parse('@article{k1, title = "Hello"}');
+      final result = bibtexNodeParser.parse('@article{k1, title = "Hello"}');
       check(result).isA<Success>();
       final entry = result.value as BibTeXEntry;
       check(entry.key).equals('k1');
@@ -148,7 +148,7 @@ void main() {
 
     test('parseStream emits all node types progressively', () async {
       final nodes = <BibTeXNode>[];
-      await for (final node in nodeParser.parseStream(input)) {
+      await for (final node in bibtexNodeParser.parseStream(input)) {
         nodes.add(node);
       }
       check(nodes).length.equals(8);
@@ -165,7 +165,7 @@ void main() {
     });
 
     test('parseIterable provides synchronous lazy iterable of all nodes', () {
-      final nodes = nodeParser.parseIterable(input).toList();
+      final nodes = bibtexNodeParser.parseIterable(input).toList();
       check(nodes).length.equals(8);
       check(nodes.whereType<BibTeXEntry>().map((e) => e.key))
           .deepEquals(['e1', 'e2', 'e3']);
@@ -181,7 +181,7 @@ void main() {
           ' Entry"}\n\n% Mid\n@book',
           '{c2, title = "Second Chunked"}\n',
         ]);
-        final nodes = await nodeParser.parseStreamChunks(chunks).toList();
+        final nodes = await bibtexNodeParser.parseStreamChunks(chunks).toList();
         final entries = nodes.whereType<BibTeXEntry>().toList();
         check(entries).length.equals(2);
         check(entries[0].key).equals('c1');
@@ -197,7 +197,7 @@ void main() {
         final controller = StreamController<String>();
         final emitted = <BibTeXNode>[];
         final subscription = controller.stream
-            .parseWith(nodeParser)
+            .parseWith(bibtexNodeParser)
             .listen(emitted.add);
 
         controller.add(
@@ -232,7 +232,7 @@ void main() {
     );
 
     test('parseStreamChunks handles empty stream', () async {
-      final nodes = await nodeParser
+      final nodes = await bibtexNodeParser
           .parseStreamChunks(const Stream.empty())
           .toList();
       check(nodes).isEmpty;
@@ -244,7 +244,7 @@ void main() {
         const malformed =
             '@123{foo,}\n@article{k1, title = {Ok}}\n@article{, bad}\n';
         final syncErrors = <Failure>[];
-        final syncEntries = nodeParser
+        final syncEntries = bibtexNodeParser
             .parseIterable(malformed, onError: syncErrors.add)
             .whereType<BibTeXEntry>()
             .toList();
@@ -258,7 +258,7 @@ void main() {
                   '@article{k1, title = {Ok}}\n',
                   '@article{, bad}\n',
                 ])
-                .parseWith(nodeParser, onError: chunkErrors.add)
+                .parseWith(bibtexNodeParser, onError: chunkErrors.add)
                 .where((n) => n is BibTeXEntry)
                 .cast<BibTeXEntry>()
                 .toList();
@@ -280,7 +280,7 @@ void main() {
           '{Freeform comment}\n@article{k2, title = {Second}}\n',
         ]);
         final entries = await chunks
-            .parseWith(nodeParser, onError: (_) {})
+            .parseWith(bibtexNodeParser, onError: (_) {})
             .where((n) => n is BibTeXEntry)
             .cast<BibTeXEntry>()
             .toList();
@@ -300,7 +300,7 @@ void main() {
       final chunks = Stream.fromIterable([
         for (var i = 0; i < mixed.length; i++) mixed[i],
       ]);
-      final nodes = await nodeParser
+      final nodes = await bibtexNodeParser
           .parseStreamChunks(chunks, onError: (_) {})
           .toList();
       check(nodes).length.equals(7);
@@ -320,7 +320,7 @@ void main() {
     late final List<BibTeXNode> nodes;
     late final List<BibTeXEntry> entries;
     setUpAll(() {
-      nodes = nodeParser.parseIterable(syntheticBibTeX).toList();
+      nodes = bibtexNodeParser.parseIterable(syntheticBibTeX).toList();
       entries = nodes.whereType<BibTeXEntry>().toList();
     });
 
@@ -380,7 +380,7 @@ void main() {
 
   group('real-world literatur.bib pattern', () {
     test('parses full fixture with comments and trailing commas', () {
-      final entries = nodeParser
+      final entries = bibtexNodeParser
           .parseIterable(realWorldFixture)
           .whereType<BibTeXEntry>()
           .toList();
@@ -409,7 +409,7 @@ void main() {
     });
 
     test('streams real-world fixture', () async {
-      final streamed = await nodeParser
+      final streamed = await bibtexNodeParser
           .parseStream(realWorldFixture)
           .where((n) => n is BibTeXEntry)
           .cast<BibTeXEntry>()
@@ -417,22 +417,12 @@ void main() {
       check(streamed).length.equals(3);
       check(streamed[2].key).equals('aljazzar-leue-aij2011');
     });
-
-    test('parses full /tmp/literatur.bib if present', () {
-      final file = File('/tmp/literatur.bib');
-      if (!file.existsSync()) return;
-      final entries = nodeParser
-          .parseIterable(file.readAsStringSync(), onError: (_) {})
-          .whereType<BibTeXEntry>()
-          .toList();
-      check(entries).length.equals(2304);
-    }, testOn: 'vm');
   });
 
   group('web application examples configuration', () {
     test('web/bibtex/bibtex.html declares valid example buttons', () {
       final file = File('web/bibtex/bibtex.html');
-      if (!file.existsSync()) return;
+      check(file.existsSync()).isTrue;
       final html = file.readAsStringSync();
       check(html).contains('class="examples-bar"');
       check(html).contains(

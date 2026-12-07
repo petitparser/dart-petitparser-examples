@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 
 /// Base class for all Abstract Syntax Tree (AST) nodes in Markdown.
 sealed class MarkdownNode {
+  /// Const constructor for subclasses.
   const new({this.start, this.stop});
 
   /// The character offset where this node starts in the source, if tracked.
@@ -16,6 +17,7 @@ sealed class MarkdownNode {
 
 /// The root node of a Markdown document containing top-level [blocks].
 final class DocumentNode extends MarkdownNode {
+  /// Creates a [DocumentNode].
   const new(this.blocks, {super.start, super.stop});
 
   /// The list of block-level elements in this document.
@@ -39,11 +41,13 @@ final class DocumentNode extends MarkdownNode {
 
 /// Base class for all block-level Markdown elements.
 sealed class BlockNode extends MarkdownNode {
+  /// Const constructor for subclasses.
   const new({super.start, super.stop});
 }
 
 /// An ATX or Setext heading with a [level] (1-6) and [content].
 final class HeadingNode extends BlockNode {
+  /// Creates a [HeadingNode].
   const new(this.level, this.content, {super.start, super.stop});
 
   /// The heading depth, from 1 (`#`) to 6 (`######`).
@@ -69,6 +73,7 @@ final class HeadingNode extends BlockNode {
 
 /// A standard text paragraph block containing inline [content].
 final class ParagraphNode extends BlockNode {
+  /// Creates a [ParagraphNode].
   const new(this.content, {super.start, super.stop});
 
   /// The inline content inside this paragraph.
@@ -91,6 +96,7 @@ final class ParagraphNode extends BlockNode {
 
 /// A blockquote (`>`) containing nested block-level [children].
 final class BlockquoteNode extends BlockNode {
+  /// Creates a [BlockquoteNode].
   const new(this.children, {super.start, super.stop});
 
   /// The nested block nodes inside this blockquote.
@@ -114,6 +120,7 @@ final class BlockquoteNode extends BlockNode {
 
 /// A code block delimited by fences (``` or ~~~), with optional language [info].
 final class FencedCodeBlockNode extends BlockNode {
+  /// Creates a [FencedCodeBlockNode].
   const new(this.code, {this.info, super.start, super.stop});
 
   /// The raw code contents.
@@ -139,6 +146,7 @@ final class FencedCodeBlockNode extends BlockNode {
 
 /// A code block indented by 4 spaces or 1 tab.
 final class IndentedCodeBlockNode extends BlockNode {
+  /// Creates an [IndentedCodeBlockNode].
   const new(this.code, {super.start, super.stop});
 
   /// The raw code contents.
@@ -162,6 +170,7 @@ final class IndentedCodeBlockNode extends BlockNode {
 
 /// A horizontal rule / thematic break (`---`, `***`, `___`).
 final class ThematicBreakNode extends BlockNode {
+  /// Creates a [ThematicBreakNode].
   const new({super.start, super.stop});
 
   @override
@@ -179,6 +188,7 @@ final class ThematicBreakNode extends BlockNode {
 
 /// An unordered bullet list (`-`, `*`, `+`).
 final class BulletListNode extends BlockNode {
+  /// Creates a [BulletListNode].
   const new(this.items, {this.isTight = true, super.start, super.stop});
 
   /// The list items.
@@ -207,6 +217,7 @@ final class BulletListNode extends BlockNode {
 
 /// An ordered enumerated list (`1.`, `2.`).
 final class OrderedListNode extends BlockNode {
+  /// Creates an [OrderedListNode].
   const new(
     this.items, {
     this.startNumber = 1,
@@ -249,6 +260,7 @@ final class OrderedListNode extends BlockNode {
 
 /// An individual item inside an ordered or bullet list.
 final class ListItemNode extends BlockNode {
+  /// Creates a [ListItemNode].
   const new(
     this.children, {
     this.isTask,
@@ -294,6 +306,7 @@ enum TableAlignment { none, left, center, right }
 
 /// A GFM table with rows and column alignments.
 final class TableNode extends BlockNode {
+  /// Creates a [TableNode].
   const new(this.rows, this.alignments, {super.start, super.stop});
 
   /// All rows in the table, where the first row is typically the header.
@@ -327,6 +340,7 @@ final class TableNode extends BlockNode {
 
 /// A row inside a [TableNode].
 final class TableRowNode extends BlockNode {
+  /// Creates a [TableRowNode].
   const new(this.cells, {this.isHeader = false, super.start, super.stop});
 
   /// The cells in this row.
@@ -355,6 +369,7 @@ final class TableRowNode extends BlockNode {
 
 /// An individual cell inside a [TableRowNode].
 final class TableCellNode extends BlockNode {
+  /// Creates a [TableCellNode].
   const new(this.content, {super.start, super.stop});
 
   /// The inline content inside this cell.
@@ -377,6 +392,7 @@ final class TableCellNode extends BlockNode {
 
 /// Raw block-level HTML.
 final class HtmlBlockNode extends BlockNode {
+  /// Creates a [HtmlBlockNode].
   const new(this.rawHtml, {super.start, super.stop});
 
   /// The raw HTML string.
@@ -399,6 +415,7 @@ final class HtmlBlockNode extends BlockNode {
 
 /// A link reference definition block (`[label]: url "title"`).
 final class LinkReferenceDefinitionNode extends BlockNode {
+  /// Creates a [LinkReferenceDefinitionNode].
   const new(this.label, this.url, {this.title, super.start, super.stop});
 
   /// The reference label case-folded for matching.
@@ -432,11 +449,13 @@ final class LinkReferenceDefinitionNode extends BlockNode {
 
 /// Base class for all inline Markdown elements.
 sealed class InlineNode extends MarkdownNode {
+  /// Const constructor for subclasses.
   const new({super.start, super.stop});
 }
 
 /// Plain literal text.
 final class TextNode extends InlineNode {
+  /// Creates a [TextNode].
   const new(this.text, {super.start, super.stop});
 
   /// The text content.
@@ -458,6 +477,7 @@ final class TextNode extends InlineNode {
 
 /// Emphasis (`*text*` or `_text_`).
 final class EmphasisNode extends InlineNode {
+  /// Creates an [EmphasisNode].
   const new(this.child, {super.start, super.stop});
 
   /// The emphasized content.
@@ -479,6 +499,7 @@ final class EmphasisNode extends InlineNode {
 
 /// Strong emphasis (`**text**` or `__text__`).
 final class StrongNode extends InlineNode {
+  /// Creates a [StrongNode].
   const new(this.child, {super.start, super.stop});
 
   /// The strongly emphasized content.
@@ -500,6 +521,7 @@ final class StrongNode extends InlineNode {
 
 /// GFM strikethrough (`~~text~~`).
 final class StrikethroughNode extends InlineNode {
+  /// Creates a [StrikethroughNode].
   const new(this.child, {super.start, super.stop});
 
   /// The struck-through content.
@@ -522,6 +544,7 @@ final class StrikethroughNode extends InlineNode {
 
 /// Inline code span (`` `code` ``).
 final class CodeSpanNode extends InlineNode {
+  /// Creates a [CodeSpanNode].
   const new(this.code, {super.start, super.stop});
 
   /// The literal code text inside the span.
@@ -543,6 +566,7 @@ final class CodeSpanNode extends InlineNode {
 
 /// A hyperlink (`[text](url "title")`).
 final class LinkNode extends InlineNode {
+  /// Creates a [LinkNode].
   const new(this.text, this.url, {this.title, super.start, super.stop});
 
   /// The link text or nested inline nodes.
@@ -574,6 +598,7 @@ final class LinkNode extends InlineNode {
 
 /// An embedded image (`![alt](url "title")`).
 final class ImageNode extends InlineNode {
+  /// Creates an [ImageNode].
   const new(this.alt, this.url, {this.title, super.start, super.stop});
 
   /// The image alt text or nested inline nodes.
@@ -605,6 +630,7 @@ final class ImageNode extends InlineNode {
 
 /// An automatic link (`<https://example.com>` or `<user@domain.com>`).
 final class AutolinkNode extends InlineNode {
+  /// Creates an [AutolinkNode].
   const new(this.url, {this.isEmail = false, super.start, super.stop});
 
   /// The linked URL or email address.
@@ -630,6 +656,7 @@ final class AutolinkNode extends InlineNode {
 
 /// A line break, either a hard break (`<br />`) or soft break (`\n`).
 final class LineBreakNode extends InlineNode {
+  /// Creates a [LineBreakNode].
   const new({this.isHard = false, super.start, super.stop});
 
   /// Whether this is a hard line break (created with 2 trailing spaces or `\`).
@@ -652,6 +679,7 @@ final class LineBreakNode extends InlineNode {
 
 /// A composite sequence of consecutive [children] inline nodes.
 final class CompositeInlineNode extends InlineNode {
+  /// Creates a [CompositeInlineNode].
   const new(this.children, {super.start, super.stop});
 
   /// The sequence of inline nodes.
@@ -675,6 +703,7 @@ final class CompositeInlineNode extends InlineNode {
 
 /// Raw inline HTML element (`<span>`, `<code>`, etc.).
 final class RawHtmlInlineNode extends InlineNode {
+  /// Creates a [RawHtmlInlineNode].
   const new(this.rawHtml, {super.start, super.stop});
 
   /// The raw HTML string.
@@ -697,30 +726,81 @@ final class RawHtmlInlineNode extends InlineNode {
 
 /// Visitor interface for traversing [MarkdownNode] trees.
 abstract interface class MarkdownVisitor<R> {
+  /// Visits a [DocumentNode].
   R visitDocument(DocumentNode node);
+
+  /// Visits a [HeadingNode].
   R visitHeading(HeadingNode node);
+
+  /// Visits a [ParagraphNode].
   R visitParagraph(ParagraphNode node);
+
+  /// Visits a [BlockquoteNode].
   R visitBlockquote(BlockquoteNode node);
+
+  /// Visits a [FencedCodeBlockNode].
   R visitFencedCodeBlock(FencedCodeBlockNode node);
+
+  /// Visits an [IndentedCodeBlockNode].
   R visitIndentedCodeBlock(IndentedCodeBlockNode node);
+
+  /// Visits a [ThematicBreakNode].
   R visitThematicBreak(ThematicBreakNode node);
+
+  /// Visits a [BulletListNode].
   R visitBulletList(BulletListNode node);
+
+  /// Visits an [OrderedListNode].
   R visitOrderedList(OrderedListNode node);
+
+  /// Visits a [ListItemNode].
   R visitListItem(ListItemNode node);
+
+  /// Visits a [TableNode].
   R visitTable(TableNode node);
+
+  /// Visits a [TableRowNode].
   R visitTableRow(TableRowNode node);
+
+  /// Visits a [TableCellNode].
   R visitTableCell(TableCellNode node);
+
+  /// Visits a [HtmlBlockNode].
   R visitHtmlBlock(HtmlBlockNode node);
+
+  /// Visits a [LinkReferenceDefinitionNode].
   R visitLinkReferenceDefinition(LinkReferenceDefinitionNode node);
+
+  /// Visits a [TextNode].
   R visitText(TextNode node);
+
+  /// Visits an [EmphasisNode].
   R visitEmphasis(EmphasisNode node);
+
+  /// Visits a [StrongNode].
   R visitStrong(StrongNode node);
+
+  /// Visits a [StrikethroughNode].
   R visitStrikethrough(StrikethroughNode node);
+
+  /// Visits a [CodeSpanNode].
   R visitCodeSpan(CodeSpanNode node);
+
+  /// Visits a [LinkNode].
   R visitLink(LinkNode node);
+
+  /// Visits an [ImageNode].
   R visitImage(ImageNode node);
+
+  /// Visits an [AutolinkNode].
   R visitAutolink(AutolinkNode node);
+
+  /// Visits a [LineBreakNode].
   R visitLineBreak(LineBreakNode node);
+
+  /// Visits a [CompositeInlineNode].
   R visitCompositeInline(CompositeInlineNode node);
+
+  /// Visits a [RawHtmlInlineNode].
   R visitRawHtmlInline(RawHtmlInlineNode node);
 }

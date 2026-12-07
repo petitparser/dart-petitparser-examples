@@ -9,7 +9,7 @@ sealed class Node {
 }
 
 /// Mixin for AST nodes that contain a sequence of statements and separator periods.
-mixin HasStatements implements Node {
+base mixin HasStatements on Node {
   /// The statements contained within this node.
   final List<IsStatement> statements = [];
 
@@ -18,10 +18,10 @@ mixin HasStatements implements Node {
 }
 
 /// Marker mixin for AST nodes that can appear as statements.
-mixin IsStatement implements Node;
+base mixin IsStatement on Node;
 
 /// Mixin for AST nodes delimited by enclosing opening and closing tokens.
-mixin IsSurrounded implements Node {
+base mixin IsSurrounded on Node {
   /// Opening boundary tokens.
   final List<Token> beforeToken = [];
 
@@ -48,12 +48,12 @@ enum SelectorType {
 }
 
 /// Mixin for AST nodes that have a message or method selector.
-mixin HasSelector implements Node {
+base mixin HasSelector on Node {
   /// Tokens comprising the selector name.
   final List<Token> selectorToken = [];
 
   /// The arguments associated with this selector.
-  List get arguments;
+  List<Node> get arguments;
 
   /// The full selector string combined from [selectorToken].
   String get selector => selectorToken.map((token) => token.input).join();

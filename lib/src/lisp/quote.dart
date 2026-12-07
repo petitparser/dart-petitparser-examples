@@ -1,8 +1,11 @@
+import 'package:meta/meta.dart';
+
 /// A quoted datum.
+@immutable
 final class Quote {
-  /// Constructs as a quote.
-  new(this.datum);
+  /// Constructs a quote for [datum].
+  const new(this.datum);
 
   /// The quoted datum.
-  dynamic datum;
+  final dynamic datum;
 }

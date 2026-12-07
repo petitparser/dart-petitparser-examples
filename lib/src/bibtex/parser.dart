@@ -14,7 +14,9 @@ final _definition = BibTeXDefinition();
 /// For example:
 ///
 /// ```dart
-/// final result = nodeParser.parse('@article{k, title = "A"}');
+/// final result = bibtexNodeParser.parse('@article{k, title = "A"}');
 /// print(result.value);
 /// ```
-final Parser<BibTeXNode> nodeParser = _definition.buildFrom(_definition.node());
+final Parser<BibTeXNode> bibtexNodeParser = _definition.buildFrom(
+  _definition.node(),
+);

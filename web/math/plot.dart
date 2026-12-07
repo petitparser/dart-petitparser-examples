@@ -1208,7 +1208,7 @@ void resize(Event event) {
 void update() {
   final source = input.value;
   try {
-    final parsed = parser.parse(source).value;
+    final parsed = mathParser.parse(source).value;
     validateVariables(parsed);
     expression = parsed;
     error.textContent = '';

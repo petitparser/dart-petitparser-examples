@@ -8,7 +8,7 @@
 /// For example:
 ///
 /// ```dart
-/// final parser = nodeParser;
+/// final parser = regexpParser;
 /// final result = parser.parse('a*b+');
 /// print(result.value);
 /// ```

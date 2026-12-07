@@ -12,14 +12,14 @@ void verify(
   Map<String, num> variables = const {},
   double epsilon = 0.00001,
 }) {
-  final ast = parser.parse(input).value;
+  final ast = mathParser.parse(input).value;
   check(ast.eval(variables)).isCloseTo(result, epsilon);
   check(ast.toString()).isNotNull();
 }
 
 void main() {
   test('linter', () {
-    check(linter(parser, excludedRules: {})).isEmpty;
+    check(linter(mathParser, excludedRules: {})).isEmpty;
   });
   test('number', () {
     verify('0', 0);
@@ -61,9 +61,9 @@ void main() {
     verify('pow(2, 3)', pow(2, 3));
   });
   test('unknown functions throw ArgumentError', () {
-    check(() => parser.parse('unknown(1)')).throws<ArgumentError>();
-    check(() => parser.parse('unknown(1, 2)')).throws<ArgumentError>();
-    check(() => parser.parse('foo(1, 2, 3)')).throws<ArgumentError>();
+    check(() => mathParser.parse('unknown(1)')).throws<ArgumentError>();
+    check(() => mathParser.parse('unknown(1, 2)')).throws<ArgumentError>();
+    check(() => mathParser.parse('foo(1, 2, 3)')).throws<ArgumentError>();
   });
   test('prefix', () {
     verify('+2', 2);
@@ -95,7 +95,7 @@ void main() {
     verify('e ^ - x ^ 2', exp(-4), variables: {'x': 2});
     verify('e ^ -(x ^ 2 + y ^ 2)', exp(-5), variables: {'x': 1, 'y': 2});
 
-    final ast = parser.parse('e ^ - x ^ 2').value as Application;
+    final ast = mathParser.parse('e ^ - x ^ 2').value as Application;
     check(ast.name).equals('^');
     check(ast.arguments).length.equals(2);
     check(ast.arguments[0]).isA<Value>().has('value', (v) => v.value).equals(e);
@@ -139,26 +139,26 @@ void main() {
   });
   group('failures', () {
     test('empty', () {
-      check(parser).isFailure('');
+      check(mathParser).isFailure('');
     });
     test('trailing operator', () {
-      check(parser).isFailure('1 +');
-      check(parser).isFailure('2 *');
-      check(parser).isFailure('2 ^');
-      check(parser).isFailure('2 ^ -');
-      check(parser).isFailure('2 ^ +');
+      check(mathParser).isFailure('1 +');
+      check(mathParser).isFailure('2 *');
+      check(mathParser).isFailure('2 ^');
+      check(mathParser).isFailure('2 ^ -');
+      check(mathParser).isFailure('2 ^ +');
     });
     test('unbalanced parentheses', () {
-      check(parser).isFailure('(');
-      check(parser).isFailure('(1 + 2');
-      check(parser).isFailure('1 + 2)');
-      check(parser).isFailure('()');
+      check(mathParser).isFailure('(');
+      check(mathParser).isFailure('(1 + 2');
+      check(mathParser).isFailure('1 + 2)');
+      check(mathParser).isFailure('()');
     });
     test('invalid tokens', () {
-      check(parser).isFailure('1.');
-      check(parser).isFailure('@');
-      check(parser).isFailure('1 & 2');
-      check(parser).isFailure('^ 2');
+      check(mathParser).isFailure('1.');
+      check(mathParser).isFailure('@');
+      check(mathParser).isFailure('1 & 2');
+      check(mathParser).isFailure('^ 2');
     });
   });
 }

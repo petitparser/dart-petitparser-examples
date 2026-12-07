@@ -271,9 +271,9 @@ BibTeX is a reference management format commonly used alongside LaTeX documents 
 
 ### Key Parser Features
 
-- **Chunked Streaming**: Uses `nodeParser` with `package:petitparser/stream.dart` (`parseWith`) to stream and parse multi-megabyte `.bib` files progressively with abort and progress support.
+- **Chunked Streaming**: Uses `bibtexNodeParser` with `package:petitparser/stream.dart` (`parseWith`) to stream and parse multi-megabyte `.bib` files progressively with abort and progress support.
 - **Sealed Typed AST**: Models `@article`/`@inproceedings` entries (`BibTeXEntry`), `@string` macros (`BibTeXString`), `@preamble` (`BibTeXPreamble`), and `@comment` (`BibTeXComment`) as immutable `BibTeXNode` subclasses.
-- **Nested Delimiters & LaTeX Decoding**: Handles `"..."` and nested `{...}` values, converting LaTeX accents, formatting commands, dashes, and HTML entities via `normalizeFieldValue` and `LatexDecoderDefinition`.
+- **Nested Delimiters & LaTeX Decoding**: Handles `"..."` and nested `{...}` values, converting LaTeX accents, formatting commands, dashes, and HTML entities via `normalizeFieldValue`.
 - **Diacritic-Insensitive Search**: Normalizes and folds diacritics so queries like `Muller` match `M\"uller` / `Müller`.
       </script>
     </div>

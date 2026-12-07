@@ -27,7 +27,7 @@ void main() {
 
     test('lookup methods on parsed entry', () {
       final entry =
-          nodeParser
+          bibtexNodeParser
                   .parse('@article{k, Title = {My Title}, author = "Me"}')
                   .value
               as BibTeXEntry;
@@ -55,7 +55,7 @@ void main() {
           '\tMonth = jun,\n'
           '\tYear = 2010,\n'
           '\tUrl = {http://scg.unibe.ch/archive/papers/Reng10cDynamicGrammars.pdf}}';
-      final entry = nodeParser.parse(input).value as BibTeXEntry;
+      final entry = bibtexNodeParser.parse(input).value as BibTeXEntry;
       check(entry['title'])
           .equals('Practical Dynamic Grammars for Dynamic Languages');
       check(entry['author']).equals(

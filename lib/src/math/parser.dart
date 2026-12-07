@@ -16,11 +16,11 @@ import 'common.dart';
 /// For example:
 ///
 /// ```dart
-/// final result = parser.parse('3 * (x + 2) ^ 2');
+/// final result = mathParser.parse('3 * (x + 2) ^ 2');
 /// final expression = result.value;
 /// print(expression.eval({'x': 4})); // 108
 /// ```
-final parser = () {
+final mathParser = () {
   final builder = ExpressionBuilder<Expression>();
   builder
     // Numbers

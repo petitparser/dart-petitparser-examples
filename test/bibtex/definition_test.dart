@@ -13,7 +13,7 @@ void main() {
     final definition = BibTeXDefinition();
     for (final p in [
       parser,
-      nodeParser,
+      bibtexNodeParser,
       definition.buildFrom(definition.entry()),
     ]) {
       check(linter(p, excludedRules: {'Duplicate parser'}, excludedTypes: {}))

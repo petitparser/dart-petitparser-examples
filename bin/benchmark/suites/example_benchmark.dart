@@ -118,7 +118,7 @@ const prologInput =
     '    bst_member(Key, Right).\n'
     'bst_insert(Key, nil, tree(Key, nil, nil)).';
 
-final mathParser = math_example.parser;
+final mathParser = math_example.mathParser;
 const mathInput =
     'atan2('
     '  max('

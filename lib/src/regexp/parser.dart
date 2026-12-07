@@ -100,7 +100,7 @@ class RegexpParserDefinition extends GrammarDefinition<Node> {
 /// For example:
 ///
 /// ```dart
-/// final node = nodeParser.parse('a(b|c)*').value;
+/// final node = regexpParser.parse('a(b|c)*').value;
 /// print(node);
 /// ```
-final nodeParser = RegexpParserDefinition().build();
+final regexpParser = RegexpParserDefinition().build();

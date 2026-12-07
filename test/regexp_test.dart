@@ -345,22 +345,22 @@ void main() {
       check(emptyMatch.end).equals(3);
     });
   });
-  group('nodeParser failures & malformed input', () {
+  group('regexpParser failures & malformed input', () {
     test('unclosed parenthesis', () {
-      check(nodeParser).isFailure('(');
-      check(nodeParser).isFailure('(a');
-      check(nodeParser).isFailure('a(b');
-      check(nodeParser).isFailure('a(b(c)');
-      check(nodeParser).isFailure('((a)');
+      check(regexpParser).isFailure('(');
+      check(regexpParser).isFailure('(a');
+      check(regexpParser).isFailure('a(b');
+      check(regexpParser).isFailure('a(b(c)');
+      check(regexpParser).isFailure('((a)');
       check(() => Node.fromString('(')).throws<ParserException>();
       check(() => Node.fromString('(abc')).throws<ParserException>();
     });
 
     test('unexpected closing parenthesis', () {
-      check(nodeParser).isFailure(')');
-      check(nodeParser).isFailure('a)');
-      check(nodeParser).isFailure('a)b');
-      check(nodeParser).isFailure('((a)))');
+      check(regexpParser).isFailure(')');
+      check(regexpParser).isFailure('a)');
+      check(regexpParser).isFailure('a)b');
+      check(regexpParser).isFailure('((a)))');
       check(() => Node.fromString(')')).throws<ParserException>();
       check(() => Node.fromString('a)b')).throws<ParserException>();
     });
@@ -422,7 +422,7 @@ void main() {
     });
   });
   test('linter', () {
-    check(linter(nodeParser)).isEmpty;
+    check(linter(regexpParser)).isEmpty;
   });
 }
 

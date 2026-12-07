@@ -14,7 +14,7 @@ import 'package:petitparser/petitparser.dart';
 ///
 /// ```dart
 /// final result = query.parse('foo=1&bar=&baz');
-/// print(result.value); // [('foo', '1'), ('bar', ''), ('baz', null)]
+/// print(result.value); // [(foo, 1), (bar, ), (baz, null)]
 /// ```
 final query = _param
     .plusSeparated('&'.toParser())

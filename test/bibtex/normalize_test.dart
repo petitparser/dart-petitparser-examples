@@ -1,6 +1,8 @@
 import 'package:checks/checks.dart';
 import 'package:petitparser/reflection.dart';
 import 'package:petitparser_examples/bibtex.dart';
+import 'package:petitparser_examples/src/bibtex/normalize.dart'
+    show LatexDecoderDefinition;
 import 'package:test/scaffolding.dart';
 
 void main() {

@@ -32,7 +32,7 @@ dart pub add petitparser petitparser_examples
 
 ### BibTeX
 
-Parses [BibTeX](https://en.wikipedia.org/wiki/BibTeX) files into sealed, strongly typed `BibTeXNode` objects (`BibTeXEntry`, `BibTeXString`, `BibTeXPreamble`, `BibTeXComment`), with lazy LaTeX accent/HTML-entity decoding via `normalizeFieldValue` and lazy/chunked streaming via `nodeParser` and `package:petitparser/stream.dart`.
+Parses [BibTeX](https://en.wikipedia.org/wiki/BibTeX) files into sealed, strongly typed `BibTeXNode` objects (`BibTeXEntry`, `BibTeXString`, `BibTeXPreamble`, `BibTeXComment`), with lazy LaTeX accent/HTML-entity decoding via `normalizeFieldValue` and lazy/chunked streaming via `bibtexNodeParser` and `package:petitparser/stream.dart`.
 
 ```dart
 import 'package:petitparser_examples/bibtex.dart';
@@ -135,7 +135,7 @@ A mathematical expression evaluator built using `ExpressionBuilder`. Handles ope
 import 'package:petitparser_examples/math.dart';
 
 void main() {
-  final expression = parser.parse('sqrt(16) + 2 ^ 3').value;
+  final expression = mathParser.parse('sqrt(16) + 2 ^ 3').value;
   print(expression.eval({})); // 12.0
 }
 ```

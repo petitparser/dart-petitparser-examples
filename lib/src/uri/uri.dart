@@ -18,7 +18,7 @@ import 'query.dart' as lib_query;
 /// print(value.hostname); // 'example.com'
 /// print(value.port);     // '8080'
 /// print(value.path);     // '/path'
-/// print(value.params);   // [('a', '1'), ('b', '2')]
+/// print(value.params);   // [(a, 1), (b, 2)]
 /// ```
 final uri =
     seq5(

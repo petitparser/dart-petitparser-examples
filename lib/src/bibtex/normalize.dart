@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart';
 import 'package:petitparser/petitparser.dart';
 
 /// Normalizes a raw BibTeX field value to a clean display string.
@@ -69,6 +70,7 @@ bool _isEnclosed(String text, String open, String close) {
 }
 
 /// Grammar definition for decoding LaTeX field values into plain display strings.
+@visibleForTesting
 class LatexDecoderDefinition extends GrammarDefinition<String> {
   /// Creates a decoder definition with optional [convertDashes] support.
   const new({this.convertDashes = true});

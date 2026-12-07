@@ -46,21 +46,23 @@ void main() {
       check(cell.toString()).equals('(3 4 . 5)');
     });
     test('Quote', () {
-      final quote = Quote('datum_value');
+      const quote = Quote('datum_value');
       check(quote).isA<Quote>();
       check(quote.datum).equals('datum_value');
 
-      quote.datum = 42;
-      check(quote.datum).equals(42);
+      const intQuote = Quote(42);
+      check(intQuote.datum).equals(42);
 
-      quote.datum = null;
-      check(quote.datum).isNull;
+      const nullQuote = Quote(null);
+      check(nullQuote.datum).isNull;
 
-      quote.datum = ['nested', 'list'];
-      check(quote.datum).isA<List<dynamic>>().deepEquals(['nested', 'list']);
+      const listQuote = Quote(['nested', 'list']);
+      check(listQuote.datum)
+          .isA<List<dynamic>>()
+          .deepEquals(['nested', 'list']);
 
-      final innerQuote = Quote('inner');
-      final outerQuote = Quote(innerQuote);
+      const innerQuote = Quote('inner');
+      const outerQuote = Quote(innerQuote);
       check(outerQuote.datum).isA<Quote>();
       check((outerQuote.datum as Quote).datum).equals('inner');
     });

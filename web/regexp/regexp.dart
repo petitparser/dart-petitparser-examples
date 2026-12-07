@@ -223,7 +223,7 @@ void update() {
 
   try {
     // 1. Parse into AST
-    final parseResult = nodeParser.parse(regexText);
+    final parseResult = regexpParser.parse(regexText);
     if (parseResult is Failure) {
       throw FormatException(
         '${parseResult.message} at ${parseResult.toPositionString()}',

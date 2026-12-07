@@ -18,6 +18,7 @@ import 'src/python/grammar.dart';
 export 'src/python/ast.dart';
 export 'src/python/grammar.dart';
 
+final _defaultParser = PythonGrammarDefinition().build();
+
 /// Parses the [input] Python source code into a [ModuleNode].
-ModuleNode parsePython(String input) =>
-    PythonGrammarDefinition().build().parse(input).value;
+ModuleNode parsePython(String input) => _defaultParser.parse(input).value;
