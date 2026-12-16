@@ -14,7 +14,7 @@ This package showcases how to model domain-specific notations, standard intercha
 
 ## Highlights
 
-- **Grammar Catalog**: Practical parser definitions ranging from small data formats like JSON, BibTeX (with streaming via `package:petitparser/stream.dart` and LaTeX decoding), CSV/TSV, and URIs to full programming languages such as Pascal, Python, Smalltalk, and Dart, as well as CommonMark/GFM Markdown (with AST-driven syntax highlighting and HTML rendering).
+- **Grammar Catalog**: Practical parser definitions ranging from small data formats like JSON, BibTeX (with streaming via `package:petitparser/stream.dart` and LaTeX decoding), GEDCOM (with an editable genealogy object model, syntax highlighting, and `more` graph layouts), CSV/TSV, and URIs to full programming languages such as Pascal, Python, Smalltalk, and Dart, as well as CommonMark/GFM Markdown (with AST-driven syntax highlighting and HTML rendering).
 - **Interpreters and Evaluators**: Working interpreters for Prolog with SLD-resolution search and Lisp with lexical scoping and native functions, plus an expression evaluator and WebGL 2D/3D math plotter.
 - **Automata Engine**: Regular expression parser compiling abstract syntax trees directly into non-deterministic finite automata for pattern matching.
 - **Interactive Tools**: Ready-to-use console command line REPLs and browser playgrounds, including an XML SAX/DOM and XPath 3.1 explorer.
@@ -69,6 +69,36 @@ void main() {
 ```
 
 Try the interactive [Dart Grammar Visualizer](https://petitparser.github.io/examples/dart/dart.html) to parse Dart code and explore its AST in the browser.
+
+### GEDCOM
+
+Parses [GEDCOM](https://gedcom.io/) (5.5 / 5.5.1 / 7.0) genealogy files into a lossless, editable `GedcomDocument` backed by `GedcomRecord` trees with source offsets, strongly-typed domain views (`GedcomIndividual`, `GedcomFamily`, `GedcomEvent`, `GedcomName`, `GedcomDate`, `GedcomSource`, `GedcomNote`), AST-driven syntax highlighting, validation, and family tree graphing/layout powered by `package:more/graph.dart`.
+
+```dart
+import 'package:petitparser_examples/gedcom.dart';
+
+void main() {
+  final doc = parseGedcom('''
+0 HEAD
+1 GEDC
+2 VERS 5.5.1
+0 @I1@ INDI
+1 NAME Augusta Ada /Byron/ Countess of Lovelace
+1 SEX F
+1 BIRT
+2 DATE 10 DEC 1815
+2 PLAC London, England
+0 TRLR
+''');
+
+  final ada = doc.individuals.single;
+  print(ada.displayName);      // Augusta Ada Byron Countess of Lovelace
+  print(ada.birth?.date?.year); // 1815
+  print(ada.birth?.place);     // London, England
+}
+```
+
+Try the interactive [GEDCOM Editor & Family Tree](https://petitparser.github.io/examples/gedcom/gedcom.html) to edit, validate, navigate, and visualize `.ged` files in the browser.
 
 ### JSON
 
@@ -300,7 +330,7 @@ dart pub global activate webdev
 webdev serve --release
 ```
 
-Open `http://localhost:8080/` to browse the interactive playgrounds for BibTeX search & browsing, Dart grammar visualization, JSON, Lisp, Markdown live rendering & syntax highlighting, Math evaluation, Math plotting, Pascal AST visualization, Prolog, Python AST visualization, Regular Expressions, Smalltalk, Tabular data, URI parsing, and XML.
+Open `http://localhost:8080/` to browse the interactive playgrounds for BibTeX search & browsing, Dart grammar visualization, GEDCOM editing & family tree visualization, JSON, Lisp, Markdown live rendering & syntax highlighting, Math evaluation, Math plotting, Pascal AST visualization, Prolog, Python AST visualization, Regular Expressions, Smalltalk, Tabular data, URI parsing, and XML.
 
 ## Benchmarks
 

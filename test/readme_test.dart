@@ -1,5 +1,6 @@
 import 'package:petitparser_examples/bibtex.dart';
 import 'package:petitparser_examples/dart.dart';
+import 'package:petitparser_examples/gedcom.dart';
 import 'package:petitparser_examples/json.dart';
 import 'package:petitparser_examples/lisp.dart';
 import 'package:petitparser_examples/markdown.dart';
@@ -57,6 +58,25 @@ void main() {
     test('Dart', () {
       final parser = DartGrammarDefinition().build();
       check(parser).isSuccess('void main() => print("Hello, Dart!");');
+    });
+
+    test('GEDCOM', () {
+      final doc = parseGedcom('''
+0 HEAD
+1 GEDC
+2 VERS 5.5.1
+0 @I1@ INDI
+1 NAME Augusta Ada /Byron/ Countess of Lovelace
+1 SEX F
+1 BIRT
+2 DATE 10 DEC 1815
+2 PLAC London, England
+0 TRLR
+''');
+      final ada = doc.individuals.single;
+      check(ada.displayName).equals('Augusta Ada Byron Countess of Lovelace');
+      check(ada.birth?.date?.year).equals(1815);
+      check(ada.birth?.place).equals('London, England');
     });
 
     test('JSON', () {

@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GEDCOM Editor &amp; Family Tree Visualizer</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <style>
+    .container {
+      max-width: 124rem;
+    }
+    .page-header code {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 0.1rem 0.5rem;
+      border-radius: 4px;
+    }
+
+    /* Top controls */
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1.2rem;
+    }
+    .top-bar .button-group {
+      margin-bottom: 0;
+    }
+    .file-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+    .file-actions .button-sm {
+      margin-bottom: 0;
+    }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Syntax-highlighted GEDCOM editor overlay */
+    .editor-container {
+      position: relative;
+      width: 100%;
+      height: 300px;
+      border: 1px solid #d1d5db;
+      border-radius: 4px;
+      background: #ffffff;
+      overflow: hidden;
+      margin-bottom: 0.8rem;
+    }
+    .editor-container:focus-within {
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 3px rgba(14, 95, 142, 0.15);
+    }
+    .editor-highlight,
+    .editor-input {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0 !important;
+      padding: 12px !important;
+      border: none !important;
+      outline: none !important;
+      box-sizing: border-box !important;
+      font-family: var(--font-mono) !important;
+      font-size: 13.5px !important;
+      font-weight: 400 !important;
+      line-height: 21px !important;
+      letter-spacing: 0 !important;
+      tab-size: 2 !important;
+      white-space: pre !important;
+      overflow: auto !important;
+    }
+    .editor-highlight {
+      z-index: 1;
+      background: transparent;
+      pointer-events: none;
+      color: #24292f;
+    }
+    .editor-highlight span {
+      font-family: inherit !important;
+      font-size: inherit !important;
+      line-height: inherit !important;
+      letter-spacing: inherit !important;
+    }
+    .editor-input {
+      z-index: 2;
+      background: transparent !important;
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+      caret-color: var(--color-accent) !important;
+      resize: none !important;
+    }
+    .editor-input::selection {
+      background: rgba(14, 95, 142, 0.25);
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* GEDCOM syntax classes */
+    .hl-level-0 { color: #003962; font-weight: 700 !important; }
+    .hl-level { color: #8c959f; }
+    .hl-xref { color: #0550ae; font-weight: 600 !important; }
+    .hl-tag-record { color: #8250df; font-weight: 700 !important; }
+    .hl-tag { color: #0e5f8e; font-weight: 600 !important; }
+    .hl-tag-custom { color: #9a6700; font-style: italic; }
+    .hl-pointer {
+      color: #116329;
+      font-weight: 600 !important;
+      text-decoration: underline;
+      text-decoration-style: dotted;
+    }
+    .hl-surname { color: #cf222e; font-weight: 600 !important; }
+    .hl-date { color: #953800; }
+    .hl-value { color: #24292f; }
+    .hl-active-record {
+      background-color: rgba(14, 95, 142, 0.08);
+      border-radius: 2px;
+    }
+
+    /* Editor breadcrumb & pointer click-navigation bar */
+    .editor-nav {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.8rem;
+      padding: 0.65rem 1rem;
+      background: #f8f9fa;
+      border: 1px solid var(--color-border);
+      border-radius: 4px;
+      font-size: 1.3rem;
+      margin-bottom: 1rem;
+      min-height: 3.8rem;
+    }
+    .editor-breadcrumb {
+      font-family: var(--font-mono);
+      font-size: 1.25rem;
+      color: var(--color-text);
+    }
+    .editor-breadcrumb strong {
+      color: var(--color-primary);
+    }
+    .pointer-jump {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .jump-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.25rem 0.9rem;
+      font-size: 1.25rem;
+      font-weight: 600;
+      height: auto;
+      line-height: 1.4;
+      margin: 0;
+      background: #e6f4ea;
+      color: #116329;
+      border: 1px solid #9fd4ae;
+      border-radius: 14px;
+      cursor: pointer;
+    }
+    .jump-pill:hover {
+      background: #116329;
+      color: #ffffff;
+      border-color: #116329;
+    }
+    .nav-hint {
+      font-size: 1.2rem;
+      color: var(--color-text-muted);
+    }
+
+    /* Tree toolbar & interactive SVG canvas */
+    .tree-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.8rem;
+      padding: 1rem 1.2rem;
+      background: #f8f9fa;
+      border: 1px solid var(--color-border);
+      border-radius: var(--border-radius) var(--border-radius) 0 0;
+      border-bottom: none;
+    }
+    .tree-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .tree-controls select {
+      width: auto;
+      height: 3.2rem;
+      line-height: 3.2rem;
+      font-size: 1.25rem;
+      padding: 0 3rem 0 0.9rem;
+      margin-bottom: 0;
+    }
+    .tree-controls button {
+      margin-bottom: 0;
+    }
+    .tree-canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 520px;
+      border: 1px solid var(--color-border);
+      border-radius: 0 0 var(--border-radius) var(--border-radius);
+      background:
+        radial-gradient(circle, #e2e8f0 1px, transparent 1px);
+      background-size: 20px 20px;
+      background-color: #fbfcfe;
+      overflow: hidden;
+      cursor: grab;
+      user-select: none;
+    }
+    .tree-canvas-wrap.dragging {
+      cursor: grabbing;
+    }
+    .tree-canvas-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .tree-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--color-text-muted);
+      font-size: 1.5rem;
+    }
+    .tree-person {
+      cursor: pointer;
+    }
+    .tree-person rect.card-bg {
+      transition: filter 0.15s ease, stroke-width 0.15s ease;
+    }
+    .tree-person:hover rect.card-bg {
+      filter: drop-shadow(0 3px 8px rgba(0, 57, 98, 0.18));
+    }
+    .tree-family {
+      cursor: pointer;
+    }
+    .tree-family:hover circle,
+    .tree-family:hover rect {
+      fill: #0e5f8e;
+      stroke: #003962;
+    }
+    .tree-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-top: 0.8rem;
+      font-size: 1.25rem;
+      color: var(--color-text-muted);
+    }
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.2rem;
+      align-items: center;
+    }
+    .legend-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 0.4rem;
+      vertical-align: middle;
+    }
+
+    /* Inspector Form */
+    .inspector-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 2rem;
+    }
+    @media (min-width: 64rem) {
+      .inspector-grid {
+        grid-template-columns: 1.3fr 1fr;
+      }
+    }
+    .inspector-section {
+      background: #f8f9fa;
+      border: 1px solid var(--color-border);
+      border-radius: var(--border-radius);
+      padding: 1.6rem;
+    }
+    .inspector-section h3 {
+      margin-top: 0;
+      margin-bottom: 1.2rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid var(--color-border);
+      font-size: 1.6rem;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+    @media (min-width: 42rem) {
+      .form-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+    .form-field {
+      display: flex;
+      flex-direction: column;
+    }
+    .form-field.full {
+      grid-column: 1 / -1;
+    }
+    .form-field input,
+    .form-field select,
+    .form-field textarea {
+      margin-bottom: 0;
+    }
+    .form-field textarea {
+      min-height: 90px;
+      font-family: var(--font-sans);
+    }
+    .relative-group {
+      margin-bottom: 1.4rem;
+    }
+    .relative-group-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--color-text-muted);
+      margin-bottom: 0.5rem;
+    }
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .person-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.35rem 0.9rem;
+      font-size: 1.3rem;
+      font-weight: 600;
+      height: auto;
+      line-height: 1.4;
+      margin: 0;
+      background: #ffffff;
+      color: var(--color-primary);
+      border: 1px solid #cbd5e1;
+      border-radius: 16px;
+      cursor: pointer;
+    }
+    .person-chip:hover {
+      background: #eef4fa;
+      border-color: var(--color-accent);
+      color: var(--color-primary-dark);
+    }
+    .chip-meta {
+      font-weight: 400;
+      font-size: 1.15rem;
+      color: var(--color-text-muted);
+    }
+    .event-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.8rem;
+      padding: 0.8rem 1rem;
+      background: #ffffff;
+      border: 1px solid var(--color-border);
+      border-radius: 4px;
+      margin-bottom: 0.6rem;
+      font-size: 1.35rem;
+    }
+    .event-item-meta {
+      font-size: 1.25rem;
+      color: var(--color-text-muted);
+    }
+    .danger-btn {
+      background-color: #ffffff;
+      color: #a61717;
+      border-color: #d9534f;
+    }
+    .danger-btn:hover {
+      background-color: #d9534f;
+      color: #ffffff;
+      border-color: #d9534f;
+    }
+
+    /* Directory tables */
+    .dir-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 1.35rem;
+      margin-bottom: 1.6rem;
+    }
+    .dir-table th,
+    .dir-table td {
+      text-align: left;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--color-border-light);
+    }
+    .dir-table th {
+      font-weight: 600;
+      color: var(--color-primary);
+      background: #f8f9fa;
+      border-bottom: 2px solid var(--color-border);
+    }
+    .dir-table tbody tr {
+      cursor: pointer;
+      transition: background-color 0.12s ease;
+    }
+    .dir-table tbody tr:hover {
+      background-color: #f3f6fa;
+    }
+    .dir-table tbody tr.selected-row {
+      background-color: rgba(14, 95, 142, 0.1);
+    }
+
+    /* Clickable AST record tree */
+    .ast-line {
+      cursor: pointer;
+      padding: 0.1rem 0.4rem;
+      border-radius: 3px;
+    }
+    .ast-line:hover {
+      background-color: rgba(14, 95, 142, 0.1);
+    }
+    .ast-offset {
+      color: #9ca3af;
+      font-size: 1.15rem;
+      margin-left: 0.6rem;
+    }
+
+    /* Diagnostics */
+    .diag-list {
+      margin-top: 1.2rem;
+    }
+    .diag-item {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      padding: 0.6rem 1rem;
+      border-radius: 4px;
+      margin-bottom: 0.5rem;
+      font-size: 1.3rem;
+      cursor: pointer;
+    }
+    .diag-item.warning {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      color: #92400e;
+    }
+    .diag-item.error {
+      background: var(--color-error-bg);
+      border: 1px solid rgba(217, 83, 79, 0.35);
+      color: var(--color-error-text);
+    }
+    .diag-ok {
+      padding: 0.7rem 1rem;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      border-radius: 4px;
+      font-size: 1.3rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="page-header">
+    <h1 class="project-name">GEDCOM Editor &amp; Family Tree</h1>
+    <h2 class="project-tagline">Parses, validates, edits, and visualizes GEDCOM genealogy files with live syntax highlighting, click navigation, and graph layouts powered by <code>more</code>.</h2>
+    <div class="header-nav">
+      <a class="btn" href="https://petitparser.github.io/">Website</a>
+      <a class="btn" href="../index.html">Examples</a>
+      <a class="btn" href="https://github.com/petitparser/dart-petitparser-examples/blob/main/lib/gedcom.dart" target="_blank" rel="noopener">Source</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="card">
+      <div class="top-bar">
+        <div class="button-group">
+          <button type="button" class="preset-btn active" id="btn-ada">Ada Lovelace</button>
+          <button type="button" class="preset-btn" id="btn-tudor">Tudor Dynasty</button>
+          <button type="button" class="preset-btn" id="btn-starter">Starter Tree</button>
+          <button type="button" class="preset-btn" id="btn-empty">New Empty</button>
+        </div>
+        <div class="file-actions">
+          <label for="file-import" class="button button-outline button-sm" style="margin-bottom:0;cursor:pointer;">Import .ged</label>
+          <input type="file" id="file-import" class="visually-hidden" accept=".ged,.gedcom,.txt">
+          <button type="button" class="button button-sm" id="btn-export">Download .ged</button>
+        </div>
+      </div>
+
+      <h2>Live GEDCOM Editor</h2>
+      <div class="editor-container">
+        <div id="editor-highlight" class="editor-highlight"></div>
+        <textarea id="input" class="editor-input" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+      </div>
+
+      <div class="editor-nav">
+        <div id="editor-breadcrumb" class="editor-breadcrumb">Click any line to inspect or Cmd/Ctrl+Click a <code>@POINTER@</code> to jump.</div>
+        <div id="pointer-jump" class="pointer-jump"></div>
+      </div>
+
+      <div class="stats" id="stats"></div>
+      <div id="parse-error" class="alert-error" style="display:none;padding:1rem 1.4rem;border-radius:4px;margin-top:0.8rem;"></div>
+    </div>
+
+    <div class="card tabs">
+      <div class="tab-buttons">
+        <button type="button" class="active">Family Tree</button>
+        <button type="button">Person Inspector</button>
+        <button type="button">Directory</button>
+        <button type="button">Records &amp; Validation</button>
+      </div>
+
+      <!-- Tab 1: Interactive Family Tree -->
+      <div id="panel-tree" class="tab-body active">
+        <div class="tree-toolbar">
+          <div class="tree-controls">
+            <select id="select-scope" title="Tree Scope">
+              <option value="focused">Focused (Pedigree + Descendants)</option>
+              <option value="full">Full Document Graph</option>
+            </select>
+            <select id="select-layout" title="Layout Algorithm (package:more)">
+              <option value="layered">Layered Layout (Sugiyama)</option>
+              <option value="tree">Tree Layout (Buchheim-Walker)</option>
+              <option value="radial">Radial Layout</option>
+            </select>
+            <select id="select-orientation" title="Flow Orientation">
+              <option value="ttb">Top → Bottom</option>
+              <option value="ltr">Left → Right</option>
+            </select>
+            <button type="button" class="preset-btn" id="btn-zoom-out" title="Zoom Out">−</button>
+            <button type="button" class="preset-btn" id="btn-fit" title="Fit to View">Fit</button>
+            <button type="button" class="preset-btn" id="btn-zoom-in" title="Zoom In">+</button>
+          </div>
+          <div class="tree-controls">
+            <button type="button" class="button-sm" id="btn-add-parent">+ Add Parent</button>
+            <button type="button" class="button-sm" id="btn-add-spouse">+ Add Spouse</button>
+            <button type="button" class="button-sm" id="btn-add-child">+ Add Child</button>
+            <button type="button" class="button-outline button-sm" id="btn-new-person">+ New Person</button>
+          </div>
+        </div>
+        <div id="tree-canvas" class="tree-canvas-wrap"></div>
+        <div class="tree-legend">
+          <div class="legend-items">
+            <span><span class="legend-dot" style="background:#0e5f8e;"></span>Male</span>
+            <span><span class="legend-dot" style="background:#be185d;"></span>Female</span>
+            <span><span class="legend-dot" style="background:#7c3aed;"></span>Non-binary</span>
+            <span><span class="legend-dot" style="background:#64748b;"></span>Unknown</span>
+            <span><span class="legend-dot" style="background:#d97706;"></span>Family Union</span>
+          </div>
+          <span id="tree-info">Drag to pan, scroll to zoom, click any card to focus &amp; navigate editor.</span>
+        </div>
+      </div>
+
+      <!-- Tab 2: Person & Family Inspector -->
+      <div id="panel-inspector" class="tab-body"></div>
+
+      <!-- Tab 3: Directory -->
+      <div id="panel-directory" class="tab-body">
+        <div class="input-row" style="margin-bottom:1.4rem;">
+          <input type="search" id="directory-search" placeholder="Filter people, families, places, or IDs...">
+        </div>
+        <div id="directory-content"></div>
+      </div>
+
+      <!-- Tab 4: Record Tree (AST) & Diagnostics -->
+      <div id="panel-records" class="tab-body">
+        <div id="diagnostics-panel"></div>
+        <h3 style="margin-top:1.6rem;">Lossless Record Tree (click any line to jump in editor)</h3>
+        <div id="ast-panel" class="output-panel"></div>
+      </div>
+    </div>
+
+    <div class="card markdown-body">
+      <script type="text/markdown">
+## About GEDCOM Parser & Editor
+
+This interactive tool demonstrates parsing, editing, validating, and visualizing **GEDCOM (5.5 / 5.5.1 / 7.0)** genealogy files using **PetitParser** and **`package:more`** graph layouts.
+
+### Key Features
+
+- **Lossless Hierarchical Model**: Preserves every GEDCOM tag, including vendor extensions (`_UID`, `_MARNM`) and `CONT`/`CONC` multiline continuations, while exposing strongly-typed domain views (`GedcomIndividual`, `GedcomFamily`, `GedcomEvent`, `GedcomName`, `GedcomDate`, `GedcomSource`, `GedcomNote`).
+- **Source Offsets & Click Navigation**: Every `GedcomRecord` tracks `start`/`lineStop`/`stop` offsets (excluded from equality), driving AST-based syntax highlighting, active-record shading, and bi-directional click navigation between the text editor, SVG family tree, and structured inspector.
+- **Graphing & Layout with `package:more`**: Models genealogy networks as directed bipartite graphs (`IndividualGraphNode` ↔ `FamilyGraphNode`) laid out with `LayeredLayout`, `TreeLayout`, and `RadialLayout`, plus cycle detection (`hasCycle`) and kinship path finding (`shortestPath`).
+      </script>
+    </div>
+
+    <footer>
+      Built with <a href="https://petitparser.github.io/">PetitParser</a> and <a href="https://pub.dev/packages/more">More</a>.
+    </footer>
+  </main>
+
+  <script src="gedcom.dart.js"></script>
+</body>
+</html>
