@@ -758,8 +758,8 @@ void renderFamilyTree({bool fit = false, String? anchorNodeId}) {
     final LayoutPoint start;
     final LayoutPoint end;
     if (!isDirectional) {
-      start = _anchorPoint(p1, s1, edge.source is FamilyGraphNode, p2);
-      end = _anchorPoint(p2, s2, edge.target is FamilyGraphNode, p1);
+      start = _anchorPoint(p1, s1, edge.source is GedcomFamily, p2);
+      end = _anchorPoint(p2, s2, edge.target is GedcomFamily, p1);
     } else if (orientation == LayoutOrientation.leftToRight) {
       final forward = p2.x >= p1.x;
       start = LayoutPoint(
@@ -793,10 +793,9 @@ void renderFamilyTree({bool fit = false, String? anchorNodeId}) {
   }
 
   // 2. Family union junction nodes
-  for (final node in graphLayout.graph.vertices.whereType<FamilyGraphNode>()) {
-    final pos = positions[node];
+  for (final fam in graphLayout.graph.vertices.whereType<GedcomFamily>()) {
+    final pos = positions[fam];
     if (pos == null) continue;
-    final fam = node.family;
     final isActive = activeRecordXref == fam.id;
     final marrYear = fam.marriage?.date?.year;
     final fill = isActive ? '#0e5f8e' : '#fef3c7';
@@ -829,12 +828,11 @@ void renderFamilyTree({bool fit = false, String? anchorNodeId}) {
   }
 
   // 3. Individual person cards
-  for (final node
-      in graphLayout.graph.vertices.whereType<IndividualGraphNode>()) {
-    final pos = positions[node];
+  for (final person
+      in graphLayout.graph.vertices.whereType<GedcomIndividual>()) {
+    final pos = positions[person];
     if (pos == null) continue;
-    final person = node.individual;
-    final size = sizes[node] ?? GedcomGraphLayout.defaultPersonSize;
+    final size = sizes[person] ?? GedcomGraphLayout.defaultPersonSize;
     final w = size.width;
     final h = size.height;
     final x = pos.x - w / 2.0;
@@ -893,10 +891,10 @@ void renderFamilyTree({bool fit = false, String? anchorNodeId}) {
   treeCanvas.innerHTML = svg.toString().toJS;
 
   final personCount = graphLayout.graph.vertices
-      .whereType<IndividualGraphNode>()
+      .whereType<GedcomIndividual>()
       .length;
   final familyCount = graphLayout.graph.vertices
-      .whereType<FamilyGraphNode>()
+      .whereType<GedcomFamily>()
       .length;
   treeInfo.textContent =
       'Showing $personCount people & $familyCount families (laid out in $layoutMicros µs). Double-click a person to edit.';
@@ -1418,7 +1416,7 @@ void renderKinshipPath() {
 
   for (var i = 0; i < relation.path.length; i++) {
     switch (relation.path[i]) {
-      case IndividualGraphNode(:final individual):
+      case final GedcomIndividual individual:
         final selected = individual.id == selectedPersonId ? ' selected' : '';
         final accent = _sexColor(individual.sex);
         final meta = [
@@ -1432,7 +1430,7 @@ void renderKinshipPath() {
           '<div class="kinship-card-meta">${escapeHtml(meta)}</div>'
           '</div>',
         );
-      case FamilyGraphNode(:final family):
+      case final GedcomFamily family:
         final step = relation.steps[i ~/ 2];
         final marrYear = family.marriage?.date?.year;
         final label = marrYear != null ? 'm. $marrYear' : '@${family.id}@';

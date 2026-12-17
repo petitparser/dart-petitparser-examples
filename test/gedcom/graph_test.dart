@@ -111,24 +111,18 @@ void main() {
       );
 
       check(result.focusId).equals(alice.id);
-      check(result.graph.vertices.whereType<IndividualGraphNode>().length)
+      check(result.graph.vertices.whereType<GedcomIndividual>().length)
           .equals(9);
-      check(result.graph.vertices.whereType<FamilyGraphNode>().length)
-          .equals(3);
+      check(result.graph.vertices.whereType<GedcomFamily>().length).equals(3);
 
-      final gpNode = IndividualGraphNode(doc.individuals.first);
-      final dadNode = IndividualGraphNode(
-        doc.individuals.firstWhere((p) => p.name?.given == 'Father'),
-      );
-      final aliceNode = IndividualGraphNode(alice);
-      final childNode = IndividualGraphNode(
-        doc.individuals.firstWhere((p) => p.name?.given == 'Daisy'),
-      );
+      final gp = doc.individuals.first;
+      final dad = doc.individuals.firstWhere((p) => p.name?.given == 'Father');
+      final daisy = doc.individuals.firstWhere((p) => p.name?.given == 'Daisy');
 
-      final gpY = result.layout.positions[gpNode]!.y;
-      final dadY = result.layout.positions[dadNode]!.y;
-      final aliceY = result.layout.positions[aliceNode]!.y;
-      final childY = result.layout.positions[childNode]!.y;
+      final gpY = result.layout.positions[gp]!.y;
+      final dadY = result.layout.positions[dad]!.y;
+      final aliceY = result.layout.positions[alice]!.y;
+      final childY = result.layout.positions[daisy]!.y;
 
       check(gpY).isLessThan(dadY);
       check(dadY).isLessThan(aliceY);
@@ -155,16 +149,16 @@ void main() {
       );
 
       check(result.focusId).equals(alice.id);
-      check(result.graph.vertices.whereType<IndividualGraphNode>().length)
+      check(result.graph.vertices.whereType<GedcomIndividual>().length)
           .equals(10);
       for (final v in result.graph.vertices) {
         check(result.layout.positions[v]).isNotNull();
       }
       // Spouses without recorded parents align on their partner's generation layer.
-      check(result.layout.positions[IndividualGraphNode(mom)]!.x)
-          .equals(result.layout.positions[IndividualGraphNode(dad)]!.x);
-      check(result.layout.positions[IndividualGraphNode(charlie)]!.x)
-          .equals(result.layout.positions[IndividualGraphNode(alice)]!.x);
+      check(result.layout.positions[mom]!.x)
+          .equals(result.layout.positions[dad]!.x);
+      check(result.layout.positions[charlie]!.x)
+          .equals(result.layout.positions[alice]!.x);
     });
   });
 
@@ -177,8 +171,8 @@ void main() {
       final daisy = doc.individuals.firstWhere((p) => p.name?.given == 'Daisy');
 
       final horizontal = GedcomGraphLayout.compute(doc, focus: alice);
-      final gpX = horizontal.layout.positions[IndividualGraphNode(gp)]!.x;
-      final aliceX = horizontal.layout.positions[IndividualGraphNode(alice)]!.x;
+      final gpX = horizontal.layout.positions[gp]!.x;
+      final aliceX = horizontal.layout.positions[alice]!.x;
       check(gpX).isLessThan(aliceX);
 
       final tree = GedcomGraphLayout.compute(
@@ -189,12 +183,12 @@ void main() {
       );
       check(tree.layout.positions.length).equals(tree.graph.vertices.length);
       // Tree layout flows top-down from ancestors through focus to descendants.
-      check(tree.layout.positions[IndividualGraphNode(gp)]!.y)
-          .isLessThan(tree.layout.positions[IndividualGraphNode(dad)]!.y);
-      check(tree.layout.positions[IndividualGraphNode(dad)]!.y)
-          .isLessThan(tree.layout.positions[IndividualGraphNode(alice)]!.y);
-      check(tree.layout.positions[IndividualGraphNode(alice)]!.y)
-          .isLessThan(tree.layout.positions[IndividualGraphNode(daisy)]!.y);
+      check(tree.layout.positions[gp]!.y)
+          .isLessThan(tree.layout.positions[dad]!.y);
+      check(tree.layout.positions[dad]!.y)
+          .isLessThan(tree.layout.positions[alice]!.y);
+      check(tree.layout.positions[alice]!.y)
+          .isLessThan(tree.layout.positions[daisy]!.y);
 
       final stress = GedcomGraphLayout.compute(
         doc,
@@ -210,8 +204,8 @@ void main() {
       _expectNoOverlaps(stress);
       _expectInteriorVertices(stress);
 
-      check(IndividualGraphNode(alice).toString()).contains('Alice');
-      check(FamilyGraphNode(doc.families.first).toString()).contains('F1');
+      check(alice.toString()).contains('Alice');
+      check(doc.families.first.toString()).contains('F1');
     });
 
     test('handles pedigree collapse and cross-generation marriage cleanly', () {
@@ -281,7 +275,7 @@ void main() {
         strategy: GedcomLayoutStrategy.stress,
       );
       check(result.layout.positions.length).equals(1);
-      final pos = result.layout.positions[IndividualGraphNode(solo)]!;
+      final pos = result.layout.positions[solo]!;
       check(pos.x.isFinite).isTrue;
       check(pos.y.isFinite).isTrue;
     });
@@ -332,8 +326,8 @@ void main() {
 
       final path = GedcomGraphLayout.shortestRelationshipPath(doc, gp, daisy);
       check(path).isNotNull();
-      check(path!.first).equals(IndividualGraphNode(gp));
-      check(path.last).equals(IndividualGraphNode(daisy));
+      check(path!.first).equals(gp);
+      check(path.last).equals(daisy);
 
       final noPath = GedcomGraphLayout.shortestRelationshipPath(
         doc,

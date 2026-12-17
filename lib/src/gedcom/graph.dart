@@ -6,72 +6,36 @@ import 'package:more/graph.dart';
 import 'document.dart';
 import 'model.dart';
 
-/// Vertex in a genealogy [Graph] constructed from a [GedcomDocument].
-///
-/// The family tree is represented as a directed bipartite graph whose vertices
-/// are either [IndividualGraphNode]s (people) or [FamilyGraphNode]s (marriage /
-/// union junctions), connected by [GedcomGraphEdge.spouse] and
-/// [GedcomGraphEdge.child] edges.
-@immutable
-sealed class GedcomGraphNode {
+final class _GedcomNodeStorageStrategy implements StorageStrategy<GedcomNode> {
   const new();
 
-  /// Unique cross-reference identifier of the underlying GEDCOM record.
-  String get id;
+  static bool _equals(GedcomNode a, GedcomNode b) =>
+      a.runtimeType == b.runtimeType && a.id == b.id;
+
+  static int _hashCode(GedcomNode node) =>
+      Object.hash(node.runtimeType, node.id);
+
+  @override
+  Set<GedcomNode> createSet() =>
+      LinkedHashSet<GedcomNode>(equals: _equals, hashCode: _hashCode);
+
+  @override
+  Map<GedcomNode, R> createMap<R>() =>
+      LinkedHashMap<GedcomNode, R>(equals: _equals, hashCode: _hashCode);
 }
 
-/// Graph vertex representing a [GedcomIndividual].
-@immutable
-final class IndividualGraphNode extends GedcomGraphNode {
-  /// Creates an [IndividualGraphNode] for [individual].
-  const new(this.individual);
-
-  /// The represented individual.
-  final GedcomIndividual individual;
-
-  @override
-  String get id => individual.id;
-
-  @override
-  String toString() => 'IndividualGraphNode(@$id@ ${individual.displayName})';
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) || other is IndividualGraphNode && other.id == id;
-
-  @override
-  int get hashCode => Object.hash(IndividualGraphNode, id);
-}
-
-/// Graph vertex representing a [GedcomFamily] marriage/union junction.
-@immutable
-final class FamilyGraphNode extends GedcomGraphNode {
-  /// Creates a [FamilyGraphNode] for [family].
-  const new(this.family);
-
-  /// The represented family.
-  final GedcomFamily family;
-
-  @override
-  String get id => family.id;
-
-  @override
-  String toString() => 'FamilyGraphNode(@$id@)';
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) || other is FamilyGraphNode && other.id == id;
-
-  @override
-  int get hashCode => Object.hash(FamilyGraphNode, id);
-}
+const _nodeStorage = _GedcomNodeStorageStrategy();
 
 /// Directed edge types in a genealogy [Graph].
+///
+/// The family tree is represented as a directed bipartite graph whose vertices
+/// are [GedcomIndividual]s (people) and [GedcomFamily]s (marriage / union
+/// junctions), connected by [spouse] and [child] edges.
 enum GedcomGraphEdge {
-  /// Edge from an [IndividualGraphNode] (parent/spouse) to a [FamilyGraphNode].
+  /// Edge from a [GedcomIndividual] (parent/spouse) to a [GedcomFamily].
   spouse,
 
-  /// Edge from a [FamilyGraphNode] to an [IndividualGraphNode] (child).
+  /// Edge from a [GedcomFamily] to a [GedcomIndividual] (child).
   child,
 }
 
@@ -101,14 +65,14 @@ final class GedcomGraphLayout {
   });
 
   /// The directed bipartite genealogy graph (`package:more/graph.dart`).
-  final Graph<GedcomGraphNode, GedcomGraphEdge> graph;
+  final Graph<GedcomNode, GedcomGraphEdge> graph;
 
   /// The computed 2D vertex positions, sizes, bounds, and edge routes.
-  final LayoutResult<GedcomGraphNode> layout;
+  final LayoutResult<GedcomNode> layout;
 
   /// Generation offset of each vertex (`0` = focus generation, negative =
   /// ancestors, positive = descendants) when computed in focused mode.
-  final Map<GedcomGraphNode, int> generations;
+  final Map<GedcomNode, int> generations;
 
   /// Cross-reference ID of the focused individual, if any.
   final String? focusId;
@@ -121,27 +85,29 @@ final class GedcomGraphLayout {
 
   /// Returns the rendered size for [node].
   static LayoutSize defaultSizeOf(
-    GedcomGraphNode node, {
+    GedcomNode node, {
     LayoutSize personSize = defaultPersonSize,
     LayoutSize familySize = defaultFamilySize,
   }) => switch (node) {
-    IndividualGraphNode() => personSize,
-    FamilyGraphNode() => familySize,
+    GedcomIndividual() => personSize,
+    GedcomFamily() => familySize,
   };
 
   /// Builds a directed bipartite [Graph] containing all individuals and
   /// families in [document].
-  static Graph<GedcomGraphNode, GedcomGraphEdge> buildFullGraph(
+  static Graph<GedcomNode, GedcomGraphEdge> buildFullGraph(
     GedcomDocument document,
   ) {
-    final graph = Graph<GedcomGraphNode, GedcomGraphEdge>(isDirected: true);
-    final personNodes = <String, IndividualGraphNode>{};
+    final graph = Graph<GedcomNode, GedcomGraphEdge>(
+      isDirected: true,
+      vertexStrategy: _nodeStorage,
+    );
+    final personNodes = <String, GedcomIndividual>{};
 
     for (final person in document.individuals) {
       if (person.id.isEmpty) continue;
-      final node = IndividualGraphNode(person);
-      personNodes[person.id] = node;
-      graph.addVertex(node);
+      personNodes[person.id] = person;
+      graph.addVertex(person);
     }
 
     for (final family in document.families) {
@@ -154,13 +120,12 @@ final class GedcomGraphLayout {
       ];
       if (spouses.isEmpty && children.isEmpty) continue;
 
-      final famNode = FamilyGraphNode(family);
-      graph.addVertex(famNode);
+      graph.addVertex(family);
       for (final spouse in spouses) {
-        graph.addEdge(spouse, famNode, value: GedcomGraphEdge.spouse);
+        graph.addEdge(spouse, family, value: GedcomGraphEdge.spouse);
       }
       for (final child in children) {
-        graph.addEdge(famNode, child, value: GedcomGraphEdge.child);
+        graph.addEdge(family, child, value: GedcomGraphEdge.child);
       }
     }
 
@@ -171,8 +136,8 @@ final class GedcomGraphLayout {
   /// (ancestors above, [focus] + spouses + optional siblings at generation `0`,
   /// descendants below) and computes its generational map.
   static ({
-    Graph<GedcomGraphNode, GedcomGraphEdge> graph,
-    Map<GedcomGraphNode, int> generations,
+    Graph<GedcomNode, GedcomGraphEdge> graph,
+    Map<GedcomNode, int> generations,
   })
   buildFocusedGraph(
     GedcomDocument document,
@@ -181,29 +146,28 @@ final class GedcomGraphLayout {
     int maxDescendantGenerations = 4,
     bool includeSiblings = true,
   }) {
-    final graph = Graph<GedcomGraphNode, GedcomGraphEdge>(isDirected: true);
-    final generations = <GedcomGraphNode, int>{};
-    final personNodes = <String, IndividualGraphNode>{};
-    final includedFamilies = <String, FamilyGraphNode>{};
+    final graph = Graph<GedcomNode, GedcomGraphEdge>(
+      isDirected: true,
+      vertexStrategy: _nodeStorage,
+    );
+    final generations = _nodeStorage.createMap<int>();
+    final personNodes = <String, GedcomIndividual>{};
+    final includedFamilies = <String, GedcomFamily>{};
 
-    IndividualGraphNode addPerson(GedcomIndividual person, int generation) {
-      final existing = personNodes[person.id];
-      if (existing != null) return existing;
-      final node = IndividualGraphNode(person);
-      personNodes[person.id] = node;
-      graph.addVertex(node);
-      generations[node] = generation;
-      return node;
+    void addPerson(GedcomIndividual person, int generation) {
+      if (personNodes.containsKey(person.id)) return;
+      personNodes[person.id] = person;
+      graph.addVertex(person);
+      generations[person] = generation;
     }
 
-    FamilyGraphNode addFamilyNode(GedcomFamily family, int generation) {
+    GedcomFamily addFamilyNode(GedcomFamily family, int generation) {
       final existing = includedFamilies[family.id];
       if (existing != null) return existing;
-      final node = FamilyGraphNode(family);
-      includedFamilies[family.id] = node;
-      graph.addVertex(node);
-      generations[node] = generation;
-      return node;
+      includedFamilies[family.id] = family;
+      graph.addVertex(family);
+      generations[family] = generation;
+      return family;
     }
 
     void connectFamily(GedcomFamily family, int parentGeneration) {
@@ -317,8 +281,8 @@ final class GedcomGraphLayout {
     int maxDescendantGenerations = 4,
     bool includeSiblings = true,
   }) {
-    final Graph<GedcomGraphNode, GedcomGraphEdge> graph;
-    final Map<GedcomGraphNode, int> generations;
+    final Graph<GedcomNode, GedcomGraphEdge> graph;
+    final Map<GedcomNode, int> generations;
     final String? focusId;
 
     if (!fullDocument && focus != null) {
@@ -341,29 +305,29 @@ final class GedcomGraphLayout {
     if (graph.vertices.isEmpty) {
       return GedcomGraphLayout(
         graph: graph,
-        layout: LayoutResult.empty<GedcomGraphNode>(),
+        layout: LayoutResult.empty<GedcomNode>(),
         generations: generations,
         focusId: focusId,
       );
     }
 
-    LayoutSize sizeOf(GedcomGraphNode node) =>
+    LayoutSize sizeOf(GedcomNode node) =>
         defaultSizeOf(node, personSize: personSize, familySize: familySize);
 
-    final GraphLayout<GedcomGraphNode> layoutStrategy;
+    final GraphLayout<GedcomNode> layoutStrategy;
     switch (strategy) {
       case GedcomLayoutStrategy.layered:
-        int Function(GedcomGraphNode)? layerOf;
+        int Function(GedcomNode)? layerOf;
         if (generations.isNotEmpty) {
           // Assign even ranks to individuals and odd ranks to their family
           // junctions, then compact to 0..k-1 so there are no empty layers.
-          final rawRanks = <GedcomGraphNode, int>{};
+          final rawRanks = _nodeStorage.createMap<int>();
           var minRank = 0x7fffffff;
           for (final v in graph.vertices) {
             final gen = generations[v] ?? 0;
             final rank = switch (v) {
-              IndividualGraphNode() => gen * 2,
-              FamilyGraphNode() => gen * 2 + 1,
+              GedcomIndividual() => gen * 2,
+              GedcomFamily() => gen * 2 + 1,
             };
             rawRanks[v] = rank;
             if (rank < minRank) minRank = rank;
@@ -374,7 +338,7 @@ final class GedcomGraphLayout {
           };
           layerOf = (v) => rankIndex[rawRanks[v] ?? minRank] ?? 0;
         }
-        layoutStrategy = LayeredLayout<GedcomGraphNode>(
+        layoutStrategy = LayeredLayout<GedcomNode>(
           layerOf: layerOf,
           orientation: orientation,
           ranking: RankingAlgorithm.tightened,
@@ -383,14 +347,14 @@ final class GedcomGraphLayout {
         );
       case GedcomLayoutStrategy.tree:
         final orderedRoots = _treeRootsByHeight(graph);
-        layoutStrategy = TreeLayout<GedcomGraphNode>(
+        layoutStrategy = TreeLayout<GedcomNode>(
           roots: orderedRoots.isNotEmpty ? orderedRoots : null,
           orientation: orientation,
           vertexDistance: vertexDistance,
           layerDistance: layerDistance,
         );
       case GedcomLayoutStrategy.stress:
-        layoutStrategy = StressLayout<GedcomGraphNode>(
+        layoutStrategy = StressLayout<GedcomNode>(
           seed: 42,
           vertexDistance: vertexDistance + 40.0,
         );
@@ -415,13 +379,14 @@ final class GedcomGraphLayout {
 
   /// Finds the shortest undirected kinship path between [from] and [to] in
   /// [document] using `package:more/graph.dart`'s [AlgorithmsGraphExtension.shortestPath].
-  static List<GedcomGraphNode>? shortestRelationshipPath(
+  static List<GedcomNode>? shortestRelationshipPath(
     GedcomDocument document,
     GedcomIndividual from,
     GedcomIndividual to,
   ) {
-    final undirected = Graph<GedcomGraphNode, GedcomGraphEdge>(
+    final undirected = Graph<GedcomNode, GedcomGraphEdge>(
       isDirected: false,
+      vertexStrategy: _nodeStorage,
     );
     final directed = buildFullGraph(document);
     for (final v in directed.vertices) {
@@ -430,25 +395,24 @@ final class GedcomGraphLayout {
     for (final edge in directed.edges) {
       undirected.addEdge(edge.source, edge.target, value: edge.value);
     }
-    final start = IndividualGraphNode(from);
-    final goal = IndividualGraphNode(to);
-    if (!undirected.vertices.contains(start) ||
-        !undirected.vertices.contains(goal)) {
+    if (!undirected.vertices.contains(from) ||
+        !undirected.vertices.contains(to)) {
       return null;
     }
-    final path = undirected.shortestPath(start, goal);
+    final path = undirected.shortestPath(from, to);
     return path?.vertices;
   }
 
   /// Returns zero-in-degree vertices ordered by descending longest-path height
   /// so Buchheim-Walker [TreeLayout] builds the deepest ancestor-to-descendant
   /// spine first.
-  static List<GedcomGraphNode> _treeRootsByHeight(
-    Graph<GedcomGraphNode, GedcomGraphEdge> graph,
+  static List<GedcomNode> _treeRootsByHeight(
+    Graph<GedcomNode, GedcomGraphEdge> graph,
   ) {
-    final inDegree = <GedcomGraphNode, int>{
-      for (final v in graph.vertices) v: 0,
-    };
+    final inDegree = _nodeStorage.createMap<int>();
+    for (final v in graph.vertices) {
+      inDegree[v] = 0;
+    }
     for (final edge in graph.edges) {
       if (edge.source != edge.target) {
         inDegree[edge.target] = (inDegree[edge.target] ?? 0) + 1;
@@ -460,9 +424,9 @@ final class GedcomGraphLayout {
     ];
     if (roots.length <= 1) return roots;
 
-    final memo = <GedcomGraphNode, int>{};
-    final visiting = <GedcomGraphNode>{};
-    int heightOf(GedcomGraphNode node) {
+    final memo = _nodeStorage.createMap<int>();
+    final visiting = _nodeStorage.createSet();
+    int heightOf(GedcomNode node) {
       final cached = memo[node];
       if (cached != null) return cached;
       if (!visiting.add(node)) return 0;

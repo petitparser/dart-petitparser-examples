@@ -592,28 +592,13 @@ void main() {
 
       check(() => GedcomRelationship.fromPath(const []))
           .throws<ArgumentError>();
-      check(
-        () => GedcomRelationship.fromPath([
-          IndividualGraphNode(p1),
-          FamilyGraphNode(fam),
-        ]),
-      ).throws<ArgumentError>();
-      check(() => GedcomRelationship.fromPath([FamilyGraphNode(fam)]))
+      check(() => GedcomRelationship.fromPath([p1, fam]))
           .throws<ArgumentError>();
-      check(
-        () => GedcomRelationship.fromPath([
-          IndividualGraphNode(p1),
-          IndividualGraphNode(p2),
-          IndividualGraphNode(p1),
-        ]),
-      ).throws<ArgumentError>();
-      check(
-        () => GedcomRelationship.fromPath([
-          IndividualGraphNode(p1),
-          FamilyGraphNode(fam),
-          IndividualGraphNode(p2),
-        ]),
-      ).throws<ArgumentError>();
+      check(() => GedcomRelationship.fromPath([fam])).throws<ArgumentError>();
+      check(() => GedcomRelationship.fromPath([p1, p2, p1]))
+          .throws<ArgumentError>();
+      check(() => GedcomRelationship.fromPath([p1, fam, p2]))
+          .throws<ArgumentError>();
     });
   });
 }

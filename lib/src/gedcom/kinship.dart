@@ -82,8 +82,8 @@ final class GedcomRelationship {
   /// Target individual in the relationship query.
   final GedcomIndividual to;
 
-  /// Alternating [IndividualGraphNode] and [FamilyGraphNode] path vertices.
-  final List<GedcomGraphNode> path;
+  /// Alternating [GedcomIndividual] and [GedcomFamily] path vertices.
+  final List<GedcomNode> path;
 
   /// Direct per-family relationship steps from [from] to [to].
   final List<GedcomKinshipStep> steps;
@@ -117,12 +117,12 @@ final class GedcomRelationship {
   }
 
   /// Derives a [GedcomRelationship] from an alternating graph [path] of
-  /// `[IndividualGraphNode, FamilyGraphNode, ..., IndividualGraphNode]`.
+  /// `[GedcomIndividual, GedcomFamily, ..., GedcomIndividual]`.
   ///
   /// Throws an [ArgumentError] if [path] does not alternate individuals and
   /// families or if consecutive individuals are not linked in their shared
   /// family record.
-  static GedcomRelationship fromPath(List<GedcomGraphNode> path) {
+  static GedcomRelationship fromPath(List<GedcomNode> path) {
     if (path.isEmpty || path.length.isEven) {
       throw ArgumentError.value(
         path,
@@ -133,11 +133,11 @@ final class GedcomRelationship {
 
     final firstNode = path.first;
     final lastNode = path.last;
-    if (firstNode is! IndividualGraphNode || lastNode is! IndividualGraphNode) {
+    if (firstNode is! GedcomIndividual || lastNode is! GedcomIndividual) {
       throw ArgumentError.value(
         path,
         'path',
-        'Path must start and end with an IndividualGraphNode.',
+        'Path must start and end with a GedcomIndividual.',
       );
     }
 
@@ -146,32 +146,26 @@ final class GedcomRelationship {
       final fromNode = path[i];
       final familyNode = path[i + 1];
       final toNode = path[i + 2];
-      if (fromNode is! IndividualGraphNode ||
-          familyNode is! FamilyGraphNode ||
-          toNode is! IndividualGraphNode) {
+      if (fromNode is! GedcomIndividual ||
+          familyNode is! GedcomFamily ||
+          toNode is! GedcomIndividual) {
         throw ArgumentError.value(
           path,
           'path',
-          'Path must alternate IndividualGraphNode and FamilyGraphNode vertices.',
+          'Path must alternate GedcomIndividual and GedcomFamily vertices.',
         );
       }
-      steps.add(
-        _classifyStep(
-          fromNode.individual,
-          familyNode.family,
-          toNode.individual,
-        ),
-      );
+      steps.add(_classifyStep(fromNode, familyNode, toNode));
     }
 
-    final immutablePath = List<GedcomGraphNode>.unmodifiable(path);
+    final immutablePath = List<GedcomNode>.unmodifiable(path);
     final immutableSteps = List<GedcomKinshipStep>.unmodifiable(steps);
     final label = _describeSteps(immutableSteps);
     final inverseLabel = _describeSteps(_reverseSteps(immutableSteps));
 
     return GedcomRelationship._(
-      from: firstNode.individual,
-      to: lastNode.individual,
+      from: firstNode,
+      to: lastNode,
       path: immutablePath,
       steps: immutableSteps,
       label: label,

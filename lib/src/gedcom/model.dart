@@ -252,16 +252,29 @@ final class GedcomEvent {
   int get hashCode => record.hashCode;
 }
 
-/// A typed view over a GEDCOM individual (`0 @I...@ INDI`) record.
-final class GedcomIndividual {
-  /// Wraps an `INDI` [record].
+/// Base type for primary genealogical entities ([GedcomIndividual] and
+/// [GedcomFamily]) that also serve directly as genealogy graph vertices.
+sealed class GedcomNode {
+  /// Wraps a top-level [record].
   const new(this.record);
 
   /// The underlying lossless [GedcomRecord].
   final GedcomRecord record;
 
-  /// Cross-reference identifier without `@` (e.g. `'I1'`).
+  /// Cross-reference identifier without `@` (e.g. `'I1'` or `'F1'`).
   String get id => record.xref ?? '';
+
+  /// Optional start offset in the source text (excluded from equality).
+  int? get start => record.start;
+
+  /// Optional stop offset in the source text (excluded from equality).
+  int? get stop => record.stop;
+}
+
+/// A typed view over a GEDCOM individual (`0 @I...@ INDI`) record.
+final class GedcomIndividual extends GedcomNode {
+  /// Wraps an `INDI` [record].
+  const new(super.record);
 
   /// All structured personal names (`NAME` children) for this individual.
   List<GedcomName> get names => [
@@ -440,12 +453,6 @@ final class GedcomIndividual {
   /// Media cross-reference IDs (`OBJE` pointers).
   List<String> get mediaIds => record.childPointers('OBJE');
 
-  /// Optional start offset in the source text (excluded from equality).
-  int? get start => record.start;
-
-  /// Optional stop offset in the source text (excluded from equality).
-  int? get stop => record.stop;
-
   GedcomEvent? _firstEvent(String tag) {
     final child = record.firstChild(tag);
     return child == null ? null : GedcomEvent(child);
@@ -514,15 +521,9 @@ final class GedcomIndividual {
 }
 
 /// A typed view over a GEDCOM family (`0 @F...@ FAM`) record.
-final class GedcomFamily {
+final class GedcomFamily extends GedcomNode {
   /// Wraps a `FAM` [record].
-  const new(this.record);
-
-  /// The underlying lossless [GedcomRecord].
-  final GedcomRecord record;
-
-  /// Cross-reference identifier without `@` (e.g. `'F1'`).
-  String get id => record.xref ?? '';
+  const new(super.record);
 
   /// Cross-reference ID of the husband/partner 1 (`HUSB` pointer), if present.
   String? get husbandId => record.childPointer('HUSB');
@@ -620,12 +621,6 @@ final class GedcomFamily {
 
   /// Source cross-reference IDs (`SOUR` pointers).
   List<String> get sourceIds => record.childPointers('SOUR');
-
-  /// Optional start offset in the source text (excluded from equality).
-  int? get start => record.start;
-
-  /// Optional stop offset in the source text (excluded from equality).
-  int? get stop => record.stop;
 
   GedcomEvent? _firstEvent(String tag) {
     final child = record.firstChild(tag);
