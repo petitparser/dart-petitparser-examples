@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 import 'package:more/graph.dart';
@@ -85,8 +84,8 @@ enum GedcomLayoutStrategy {
   /// Buchheim-Walker tree/forest layout ([TreeLayout]).
   tree,
 
-  /// Concentric radial tree layout ([RadialLayout]).
-  radial,
+  /// Stress majorization layout ([StressLayout]).
+  stress,
 }
 
 /// Computed graph and 2D layout for a genealogy view produced with
@@ -309,7 +308,7 @@ final class GedcomGraphLayout {
     GedcomIndividual? focus,
     bool fullDocument = false,
     GedcomLayoutStrategy strategy = GedcomLayoutStrategy.layered,
-    LayoutOrientation orientation = LayoutOrientation.topToBottom,
+    LayoutOrientation orientation = LayoutOrientation.leftToRight,
     LayoutSize personSize = defaultPersonSize,
     LayoutSize familySize = defaultFamilySize,
     double vertexDistance = 28.0,
@@ -390,22 +389,10 @@ final class GedcomGraphLayout {
           vertexDistance: vertexDistance,
           layerDistance: layerDistance,
         );
-      case GedcomLayoutStrategy.radial:
-        GedcomGraphNode? root;
-        if (focus != null) {
-          for (final v in graph.vertices) {
-            if (v is IndividualGraphNode && v.id == focus.id) {
-              root = v;
-              break;
-            }
-          }
-        }
-        layoutStrategy = RadialLayout<GedcomGraphNode>(
-          root: root,
-          vertexDistance: vertexDistance,
-          layerDistance:
-              layerDistance ??
-              (math.max(personSize.width, personSize.height) + 40.0),
+      case GedcomLayoutStrategy.stress:
+        layoutStrategy = StressLayout<GedcomGraphNode>(
+          seed: 42,
+          vertexDistance: vertexDistance + 40.0,
         );
     }
 
@@ -414,6 +401,7 @@ final class GedcomGraphLayout {
       vertexSize: sizeOf,
       packComponents: true,
       componentDirection: LayoutOrientation.leftToRight,
+      removeOverlaps: strategy == GedcomLayoutStrategy.stress,
       normalize: true,
     );
 

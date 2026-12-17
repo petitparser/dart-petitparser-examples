@@ -1,0 +1,141 @@
+0 HEAD
+1 SOUR PETITPARSER_GEDCOM
+2 NAME PetitParser GEDCOM Showcase
+2 VERS 1.0
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+1 SUBM @SUBM1@
+0 @SUBM1@ SUBM
+1 NAME Genealogy Demo Archive
+0 @I1@ INDI
+1 NAME John "Mad Jack" /Byron/
+1 SEX M
+1 BIRT
+2 DATE 7 FEB 1756
+2 PLAC Plymouth, Devon, England
+1 DEAT
+2 DATE 2 AUG 1791
+2 PLAC Valenciennes, France
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Catherine /Gordon/
+1 SEX F
+1 BIRT
+2 DATE ABT 1765
+2 PLAC Aberdeenshire, Scotland
+1 DEAT
+2 DATE 1 AUG 1811
+2 PLAC Newstead Abbey, England
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME George Gordon /Byron/
+2 NPFX Lord
+1 SEX M
+1 BIRT
+2 DATE 22 JAN 1788
+2 PLAC London, England
+1 DEAT
+2 DATE 19 APR 1824
+2 PLAC Missolonghi, Greece
+1 OCCU Romantic Poet
+1 FAMC @F1@
+1 FAMS @F2@
+1 _UID byron-1788
+0 @I4@ INDI
+1 NAME Anne Isabella /Milbanke/
+1 SEX F
+1 BIRT
+2 DATE 17 MAY 1792
+2 PLAC Elemore Hall, Durham, England
+1 DEAT
+2 DATE 16 MAY 1860
+2 PLAC London, England
+1 OCCU Mathematician & Social Reformer
+1 FAMS @F2@
+0 @I5@ INDI
+1 NAME Augusta Ada /Byron/ Countess of Lovelace
+2 GIVN Augusta Ada
+2 SURN Byron
+2 NSFX Countess of Lovelace
+1 SEX F
+1 BIRT
+2 DATE 10 DEC 1815
+2 PLAC London, England
+1 DEAT
+2 DATE 27 NOV 1852
+2 PLAC Marylebone, London, England
+1 OCCU Mathematician & Writer
+1 FAMC @F2@
+1 FAMS @F3@
+1 SOUR @S1@
+1 NOTE Recognized as the first computer programmer for her
+2 CONC  extensive notes on Charles Babbage's Analytical Engine.
+2 CONT Her Note G published an algorithm to compute Bernoulli numbers.
+0 @I6@ INDI
+1 NAME William /King-Noel/ 1st Earl of Lovelace
+1 SEX M
+1 BIRT
+2 DATE 21 FEB 1805
+2 PLAC London, England
+1 DEAT
+2 DATE 29 DEC 1893
+2 PLAC Ockham Park, Surrey, England
+1 OCCU Diplomat & Scientist
+1 FAMS @F3@
+0 @I7@ INDI
+1 NAME Byron /King-Noel/
+1 SEX M
+1 BIRT
+2 DATE 12 MAY 1836
+1 DEAT
+2 DATE 1 SEP 1862
+1 FAMC @F3@
+0 @I8@ INDI
+1 NAME Anne Isabella /Blunt/
+1 SEX F
+1 BIRT
+2 DATE 22 SEP 1837
+2 PLAC London, England
+1 DEAT
+2 DATE 15 DEC 1917
+2 PLAC Cairo, Egypt
+1 OCCU Co-founder of Crabbet Arabian Stud
+1 FAMC @F3@
+0 @I9@ INDI
+1 NAME Ralph Gordon /King-Milbanke/
+1 SEX M
+1 BIRT
+2 DATE 2 JUL 1839
+1 DEAT
+2 DATE 28 AUG 1906
+1 FAMC @F3@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 CHIL @I3@
+1 MARR
+2 DATE 13 MAY 1785
+2 PLAC Bath, Somerset, England
+0 @F2@ FAM
+1 HUSB @I3@
+1 WIFE @I4@
+1 CHIL @I5@
+1 MARR
+2 DATE 2 JAN 1815
+2 PLAC Seaham, Durham, England
+0 @F3@ FAM
+1 HUSB @I6@
+1 WIFE @I5@
+1 CHIL @I7@
+1 CHIL @I8@
+1 CHIL @I9@
+1 MARR
+2 DATE 8 JUL 1835
+2 PLAC Fordhook, Ealing, England
+0 @S1@ SOUR
+1 TITL Sketch of the Analytical Engine Invented by Charles Babbage
+1 AUTH L. F. Menabrea (translated & annotated by A. A. Lovelace)
+1 PUBL Scientific Memoirs, Vol. 3, 1843
+0 TRLR

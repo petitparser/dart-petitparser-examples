@@ -6,65 +6,6 @@
   <title>Markdown Parser &amp; Visualizer</title>
   <link rel="stylesheet" href="../shared/style.css">
   <style>
-    /* Editor container with live syntax highlighting overlay */
-    .editor-container {
-      position: relative;
-      width: 100%;
-      height: 240px;
-      border: 1px solid #d1d5db;
-      border-radius: 4px;
-      background: #ffffff;
-      overflow: hidden;
-      margin-bottom: 1.5rem;
-    }
-    .editor-highlight,
-    .editor-input {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      margin: 0 !important;
-      padding: 12px !important;
-      border: none !important;
-      outline: none !important;
-      box-sizing: border-box !important;
-      font-family: var(--font-mono) !important;
-      font-size: 14px !important;
-      font-weight: 400 !important;
-      line-height: 22px !important;
-      letter-spacing: 0 !important;
-      tab-size: 4 !important;
-      white-space: pre-wrap !important;
-      word-break: break-word !important;
-      overflow: auto !important;
-    }
-    .editor-highlight {
-      z-index: 1;
-      background: transparent;
-      pointer-events: none;
-      color: #24292f;
-    }
-    .editor-highlight span {
-      font-family: inherit !important;
-      font-size: inherit !important;
-      line-height: inherit !important;
-      letter-spacing: inherit !important;
-    }
-    .editor-input {
-      z-index: 2;
-      background: transparent !important;
-      color: transparent !important;
-      -webkit-text-fill-color: transparent !important;
-      caret-color: var(--color-accent) !important;
-      resize: none !important;
-    }
-    .editor-input::selection {
-      background: rgba(14, 95, 142, 0.25);
-      color: transparent;
-      -webkit-text-fill-color: transparent;
-    }
-
     /* Syntax Highlighting token classes */
     .hl-heading { color: #6f42c1; font-weight: 700 !important; }
     .hl-bold { color: var(--color-primary); font-weight: 700 !important; }

@@ -67,6 +67,12 @@ const Map<String, String> gedcomEventLabels = {
   'RELI': 'Religion',
   'NATI': 'Nationality',
   'PROP': 'Property',
+  'CAST': 'Caste',
+  'DSCR': 'Physical Description',
+  'IDNO': 'National ID',
+  'NCHI': 'Children Count',
+  'NMR': 'Marriage Count',
+  'SSN': 'Social Security Number',
   'MARR': 'Marriage',
   'ENGA': 'Engagement',
   'MARB': 'Marriage Bann',
@@ -78,7 +84,8 @@ const Map<String, String> gedcomEventLabels = {
   'ANUL': 'Annulment',
 };
 
-const Set<String> _individualEventTags = {
+/// Standard GEDCOM event and attribute tags associated with individuals.
+const Set<String> gedcomIndividualEventTags = {
   'BIRT',
   'CHR',
   'DEAT',
@@ -110,9 +117,16 @@ const Set<String> _individualEventTags = {
   'RELI',
   'NATI',
   'PROP',
+  'CAST',
+  'DSCR',
+  'IDNO',
+  'NCHI',
+  'NMR',
+  'SSN',
 };
 
-const Set<String> _familyEventTags = {
+/// Standard GEDCOM event tags associated with families.
+const Set<String> gedcomFamilyEventTags = {
   'MARR',
   'ENGA',
   'MARB',
@@ -330,7 +344,7 @@ final class GedcomIndividual {
   /// All events and attributes on this individual.
   List<GedcomEvent> get events => [
     for (final child in record.children)
-      if (_individualEventTags.contains(child.tag.toUpperCase()))
+      if (gedcomIndividualEventTags.contains(child.tag.toUpperCase()))
         GedcomEvent(child),
   ];
 
@@ -554,7 +568,7 @@ final class GedcomFamily {
   /// All family events (`MARR`, `DIV`, `ENGA`, `EVEN`, etc.).
   List<GedcomEvent> get events => [
     for (final child in record.children)
-      if (_familyEventTags.contains(child.tag.toUpperCase()))
+      if (gedcomFamilyEventTags.contains(child.tag.toUpperCase()))
         GedcomEvent(child),
   ];
 

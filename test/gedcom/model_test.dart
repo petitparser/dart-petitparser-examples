@@ -698,6 +698,15 @@ void main() {
       check(customEv.hashCode).equals(customEv.record.hashCode);
       check(ada.removeEvent(customEv)).isTrue;
 
+      // Extended GEDCOM event & attribute tags (NATU, CAST, DSCR, IDNO, NCHI, NMR, SSN).
+      check(gedcomIndividualEventTags).contains('NATU');
+      check(gedcomIndividualEventTags).contains('SSN');
+      check(gedcomFamilyEventTags).contains('MARR');
+      final natu = ada.addEvent('NATU', date: '1845', place: 'London, England');
+      check(natu.label).equals('Naturalization');
+      check(ada.events.any((e) => e.tag == 'NATU')).isTrue;
+      check(ada.removeEvent(natu)).isTrue;
+
       // Sex parsing & lifespan variants (BC, birth-only, death-only, deceased, unnamed).
       check(GedcomSex.parse('X')).equals(GedcomSex.nonBinary);
       final caesar = doc.addIndividual(

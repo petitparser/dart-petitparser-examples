@@ -37,6 +37,7 @@ export 'src/gedcom/document.dart';
 export 'src/gedcom/grammar.dart';
 export 'src/gedcom/graph.dart';
 export 'src/gedcom/highlighter.dart';
+export 'src/gedcom/kinship.dart';
 export 'src/gedcom/line.dart';
 export 'src/gedcom/model.dart';
 export 'src/gedcom/name.dart';

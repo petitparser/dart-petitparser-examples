@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:math' as math;
 
@@ -44,7 +45,38 @@ final btnAddChild =
 final btnNewPerson =
     document.querySelector('#btn-new-person') as HTMLButtonElement;
 
+final btnVizGraph =
+    document.querySelector('#btn-viz-graph') as HTMLButtonElement;
+final btnVizFan = document.querySelector('#btn-viz-fan') as HTMLButtonElement;
+final btnVizTimeline =
+    document.querySelector('#btn-viz-timeline') as HTMLButtonElement;
+final btnVizKinship =
+    document.querySelector('#btn-viz-kinship') as HTMLButtonElement;
+final graphControls = document.querySelector('#graph-controls') as HTMLElement;
+final fanControls = document.querySelector('#fan-controls') as HTMLElement;
+final timelineControls =
+    document.querySelector('#timeline-controls') as HTMLElement;
+final kinshipControls =
+    document.querySelector('#kinship-controls') as HTMLElement;
+
 final treeCanvas = document.querySelector('#tree-canvas') as HTMLElement;
+final fanCanvas = document.querySelector('#fan-canvas') as HTMLElement;
+final timelineCanvas =
+    document.querySelector('#timeline-canvas') as HTMLElement;
+final kinshipCanvas = document.querySelector('#kinship-canvas') as HTMLElement;
+final selectFanGens =
+    document.querySelector('#select-fan-gens') as HTMLSelectElement;
+final fanFocusLabel = document.querySelector('#fan-focus-label') as HTMLElement;
+final selectTimelineSort =
+    document.querySelector('#select-timeline-sort') as HTMLSelectElement;
+final checkTimelineUndated =
+    document.querySelector('#check-timeline-undated') as HTMLInputElement;
+final kinshipFrom =
+    document.querySelector('#kinship-from') as HTMLSelectElement;
+final kinshipTo = document.querySelector('#kinship-to') as HTMLSelectElement;
+final btnKinshipSwap =
+    document.querySelector('#btn-kinship-swap') as HTMLButtonElement;
+
 final treeInfo = document.querySelector('#tree-info') as HTMLElement;
 final panelInspector =
     document.querySelector('#panel-inspector') as HTMLElement;
@@ -60,373 +92,15 @@ final astPanel = document.querySelector('#ast-panel') as HTMLElement;
 
 const highlighter = GedcomHighlighter();
 
-const presets = <String, String>{
-  'ada': '''0 HEAD
-1 SOUR PETITPARSER_GEDCOM
-2 NAME PetitParser GEDCOM Showcase
-2 VERS 1.0
-1 GEDC
-2 VERS 5.5.1
-2 FORM LINEAGE-LINKED
-1 CHAR UTF-8
-1 SUBM @SUBM1@
-0 @SUBM1@ SUBM
-1 NAME Genealogy Demo Archive
-0 @I1@ INDI
-1 NAME John "Mad Jack" /Byron/
-1 SEX M
-1 BIRT
-2 DATE 7 FEB 1756
-2 PLAC Plymouth, Devon, England
-1 DEAT
-2 DATE 2 AUG 1791
-2 PLAC Valenciennes, France
-1 FAMS @F1@
-0 @I2@ INDI
-1 NAME Catherine /Gordon/
-1 SEX F
-1 BIRT
-2 DATE ABT 1765
-2 PLAC Aberdeenshire, Scotland
-1 DEAT
-2 DATE 1 AUG 1811
-2 PLAC Newstead Abbey, England
-1 FAMS @F1@
-0 @I3@ INDI
-1 NAME George Gordon /Byron/
-2 NPFX Lord
-1 SEX M
-1 BIRT
-2 DATE 22 JAN 1788
-2 PLAC London, England
-1 DEAT
-2 DATE 19 APR 1824
-2 PLAC Missolonghi, Greece
-1 OCCU Romantic Poet
-1 FAMC @F1@
-1 FAMS @F2@
-1 _UID byron-1788
-0 @I4@ INDI
-1 NAME Anne Isabella /Milbanke/
-1 SEX F
-1 BIRT
-2 DATE 17 MAY 1792
-2 PLAC Elemore Hall, Durham, England
-1 DEAT
-2 DATE 16 MAY 1860
-2 PLAC London, England
-1 OCCU Mathematician & Social Reformer
-1 FAMS @F2@
-0 @I5@ INDI
-1 NAME Augusta Ada /Byron/ Countess of Lovelace
-2 GIVN Augusta Ada
-2 SURN Byron
-2 NSFX Countess of Lovelace
-1 SEX F
-1 BIRT
-2 DATE 10 DEC 1815
-2 PLAC London, England
-1 DEAT
-2 DATE 27 NOV 1852
-2 PLAC Marylebone, London, England
-1 OCCU Mathematician & Writer
-1 FAMC @F2@
-1 FAMS @F3@
-1 SOUR @S1@
-1 NOTE Recognized as the first computer programmer for her
-2 CONC  extensive notes on Charles Babbage's Analytical Engine.
-2 CONT Her Note G published an algorithm to compute Bernoulli numbers.
-0 @I6@ INDI
-1 NAME William /King-Noel/ 1st Earl of Lovelace
-1 SEX M
-1 BIRT
-2 DATE 21 FEB 1805
-2 PLAC London, England
-1 DEAT
-2 DATE 29 DEC 1893
-2 PLAC Ockham Park, Surrey, England
-1 OCCU Diplomat & Scientist
-1 FAMS @F3@
-0 @I7@ INDI
-1 NAME Byron /King-Noel/
-1 SEX M
-1 BIRT
-2 DATE 12 MAY 1836
-1 DEAT
-2 DATE 1 SEP 1862
-1 FAMC @F3@
-0 @I8@ INDI
-1 NAME Anne Isabella /Blunt/
-1 SEX F
-1 BIRT
-2 DATE 22 SEP 1837
-2 PLAC London, England
-1 DEAT
-2 DATE 15 DEC 1917
-2 PLAC Cairo, Egypt
-1 OCCU Co-founder of Crabbet Arabian Stud
-1 FAMC @F3@
-0 @I9@ INDI
-1 NAME Ralph Gordon /King-Milbanke/
-1 SEX M
-1 BIRT
-2 DATE 2 JUL 1839
-1 DEAT
-2 DATE 28 AUG 1906
-1 FAMC @F3@
-0 @F1@ FAM
-1 HUSB @I1@
-1 WIFE @I2@
-1 CHIL @I3@
-1 MARR
-2 DATE 13 MAY 1785
-2 PLAC Bath, Somerset, England
-0 @F2@ FAM
-1 HUSB @I3@
-1 WIFE @I4@
-1 CHIL @I5@
-1 MARR
-2 DATE 2 JAN 1815
-2 PLAC Seaham, Durham, England
-0 @F3@ FAM
-1 HUSB @I6@
-1 WIFE @I5@
-1 CHIL @I7@
-1 CHIL @I8@
-1 CHIL @I9@
-1 MARR
-2 DATE 8 JUL 1835
-2 PLAC Fordhook, Ealing, England
-0 @S1@ SOUR
-1 TITL Sketch of the Analytical Engine Invented by Charles Babbage
-1 AUTH L. F. Menabrea (translated & annotated by A. A. Lovelace)
-1 PUBL Scientific Memoirs, Vol. 3, 1843
-0 TRLR''',
-  'tudor': '''0 HEAD
-1 SOUR PETITPARSER_GEDCOM
-1 GEDC
-2 VERS 5.5.1
-2 FORM LINEAGE-LINKED
-1 CHAR UTF-8
-0 @I1@ INDI
-1 NAME Henry VII /Tudor/
-1 SEX M
-1 BIRT
-2 DATE 28 JAN 1457
-2 PLAC Pembroke Castle, Wales
-1 DEAT
-2 DATE 21 APR 1509
-2 PLAC Richmond Palace, England
-1 OCCU King of England
-1 FAMS @F1@
-0 @I2@ INDI
-1 NAME Elizabeth /of York/
-1 SEX F
-1 BIRT
-2 DATE 11 FEB 1466
-1 DEAT
-2 DATE 11 FEB 1503
-1 FAMS @F1@
-0 @I3@ INDI
-1 NAME Arthur /Tudor/
-1 SEX M
-1 BIRT
-2 DATE 20 SEP 1486
-1 DEAT
-2 DATE 2 APR 1502
-1 FAMC @F1@
-0 @I4@ INDI
-1 NAME Margaret /Tudor/
-1 SEX F
-1 BIRT
-2 DATE 28 NOV 1489
-1 DEAT
-2 DATE 18 OCT 1541
-1 FAMC @F1@
-1 FAMS @F5@
-0 @I5@ INDI
-1 NAME Henry VIII /Tudor/
-1 SEX M
-1 BIRT
-2 DATE 28 JUN 1491
-2 PLAC Greenwich Palace, England
-1 DEAT
-2 DATE 28 JAN 1547
-2 PLAC Whitehall Palace, England
-1 OCCU King of England
-1 FAMC @F1@
-1 FAMS @F2@
-1 FAMS @F3@
-1 FAMS @F4@
-0 @I6@ INDI
-1 NAME Catherine /of Aragon/
-1 SEX F
-1 BIRT
-2 DATE 16 DEC 1485
-1 DEAT
-2 DATE 7 JAN 1536
-1 FAMS @F2@
-0 @I7@ INDI
-1 NAME Anne /Boleyn/
-1 SEX F
-1 BIRT
-2 DATE ABT 1501
-1 DEAT
-2 DATE 19 MAY 1536
-1 FAMS @F3@
-0 @I8@ INDI
-1 NAME Jane /Seymour/
-1 SEX F
-1 BIRT
-2 DATE ABT 1508
-1 DEAT
-2 DATE 24 OCT 1537
-1 FAMS @F4@
-0 @I9@ INDI
-1 NAME Mary I /Tudor/
-1 SEX F
-1 BIRT
-2 DATE 18 FEB 1516
-1 DEAT
-2 DATE 17 NOV 1558
-1 OCCU Queen of England
-1 FAMC @F2@
-0 @I10@ INDI
-1 NAME Elizabeth I /Tudor/
-1 SEX F
-1 BIRT
-2 DATE 7 SEP 1533
-2 PLAC Greenwich Palace, England
-1 DEAT
-2 DATE 24 MAR 1603
-2 PLAC Richmond Palace, England
-1 OCCU Queen of England
-1 FAMC @F3@
-0 @I11@ INDI
-1 NAME Edward VI /Tudor/
-1 SEX M
-1 BIRT
-2 DATE 12 OCT 1537
-1 DEAT
-2 DATE 6 JUL 1553
-1 OCCU King of England
-1 FAMC @F4@
-0 @I12@ INDI
-1 NAME James IV /Stewart/
-1 SEX M
-1 BIRT
-2 DATE 17 MAR 1473
-1 DEAT
-2 DATE 9 SEP 1513
-1 OCCU King of Scots
-1 FAMS @F5@
-0 @I13@ INDI
-1 NAME James V /Stewart/
-1 SEX M
-1 BIRT
-2 DATE 10 APR 1512
-1 DEAT
-2 DATE 14 DEC 1542
-1 FAMC @F5@
-0 @F1@ FAM
-1 HUSB @I1@
-1 WIFE @I2@
-1 CHIL @I3@
-1 CHIL @I4@
-1 CHIL @I5@
-1 MARR
-2 DATE 18 JAN 1486
-0 @F2@ FAM
-1 HUSB @I5@
-1 WIFE @I6@
-1 CHIL @I9@
-1 MARR
-2 DATE 11 JUN 1509
-0 @F3@ FAM
-1 HUSB @I5@
-1 WIFE @I7@
-1 CHIL @I10@
-1 MARR
-2 DATE 25 JAN 1533
-0 @F4@ FAM
-1 HUSB @I5@
-1 WIFE @I8@
-1 CHIL @I11@
-1 MARR
-2 DATE 30 MAY 1536
-0 @F5@ FAM
-1 HUSB @I12@
-1 WIFE @I4@
-1 CHIL @I13@
-1 MARR
-2 DATE 8 AUG 1503
-0 TRLR''',
-  'starter': '''0 HEAD
-1 SOUR PETITPARSER_GEDCOM
-1 GEDC
-2 VERS 5.5.1
-2 FORM LINEAGE-LINKED
-1 CHAR UTF-8
-0 @I1@ INDI
-1 NAME Alex /Morgan/
-1 SEX M
-1 BIRT
-2 DATE 14 MAR 1952
-2 PLAC Zurich, Switzerland
-1 FAMS @F1@
-0 @I2@ INDI
-1 NAME Clara /Keller/
-1 SEX F
-1 BIRT
-2 DATE 8 AUG 1955
-2 PLAC Basel, Switzerland
-1 FAMS @F1@
-0 @I3@ INDI
-1 NAME Elena /Morgan/
-1 SEX F
-1 BIRT
-2 DATE 21 JUN 1984
-2 PLAC Bern, Switzerland
-1 FAMC @F1@
-1 FAMS @F2@
-0 @I4@ INDI
-1 NAME Lukas /Weber/
-1 SEX M
-1 BIRT
-2 DATE 3 NOV 1983
-2 PLAC Geneva, Switzerland
-1 FAMS @F2@
-0 @I5@ INDI
-1 NAME Noah /Weber/
-1 SEX M
-1 BIRT
-2 DATE 19 APR 2014
-2 PLAC Zurich, Switzerland
-1 FAMC @F2@
-0 @F1@ FAM
-1 HUSB @I1@
-1 WIFE @I2@
-1 CHIL @I3@
-1 MARR
-2 DATE 12 SEP 1980
-0 @F2@ FAM
-1 HUSB @I4@
-1 WIFE @I3@
-1 CHIL @I5@
-1 MARR
-2 DATE 4 MAY 2012
-0 TRLR''',
-  'empty': '''0 HEAD
-1 SOUR PETITPARSER_GEDCOM
-1 GEDC
-2 VERS 5.5.1
-2 FORM LINEAGE-LINKED
-1 CHAR UTF-8
-0 @I1@ INDI
-1 NAME First /Person/
-1 SEX U
-0 TRLR''',
+const presetFiles = <String, String>{
+  'ada': 'samples/ada_lovelace.ged',
+  'tudor': 'samples/house_of_tudor.ged',
+  'starter': 'samples/starter_family.ged',
+  'empty': 'samples/empty_template.ged',
 };
+
+final presetCache = <String, String>{};
+int _presetLoadToken = 0;
 
 // --- Application State ---
 
@@ -436,6 +110,13 @@ String? activeRecordXref;
 int? activeRecordIndex;
 GedcomGraphLayout? currentGraphLayout;
 bool needsTreeFit = false;
+String activeVizMode = 'graph';
+Timer? _inspectorSaveTimer;
+void Function()? _flushPendingInspectorSave;
+bool _isFlushingInspector = false;
+String? _lastPersonClickId;
+int _lastPersonClickMs = 0;
+int _lastInspectorOpenMs = 0;
 
 // SVG pan/zoom state
 double viewScale = 1.0;
@@ -513,7 +194,33 @@ void updateEditorHighlight() {
   editorHighlight.innerHTML = html.toJS;
 }
 
-void parseAndRender({bool fitTree = false}) {
+void flushInspectorChanges() {
+  if (_isFlushingInspector) return;
+  final flush = _flushPendingInspectorSave;
+  if (flush == null) return;
+  _isFlushingInspector = true;
+  try {
+    flush();
+  } finally {
+    _isFlushingInspector = false;
+  }
+}
+
+void activateTab(int index) {
+  final buttons = document.querySelectorAll('.tab-buttons > button');
+  if (index >= 0 && index < buttons.length) {
+    (buttons.item(index) as HTMLButtonElement).click();
+  }
+}
+
+void openPersonInspector(String personId) {
+  _lastInspectorOpenMs = DateTime.now().millisecondsSinceEpoch;
+  navigateToXref(personId, scrollEditor: true);
+  activateTab(1);
+  (panelInspector.querySelector('#f-given') as HTMLInputElement?)?.focus();
+}
+
+void parseAndRender({bool fitTree = false, bool skipInspector = false}) {
   final source = input.value;
   final watch = Stopwatch()..start();
   final result = gedcomParser.parse(source);
@@ -562,13 +269,17 @@ void parseAndRender({bool fitTree = false}) {
 
   updateEditorHighlight();
   updateEditorNavigation();
-  renderFamilyTree(fit: fitTree);
-  renderInspector();
+  renderActiveVisualization(fitTree: fitTree);
+  if (!skipInspector) renderInspector();
   renderDirectory();
   renderRecordsAndDiagnostics(diagnostics);
 }
 
-void commitDocumentMutation({String? selectPerson, bool fitTree = false}) {
+void commitDocumentMutation({
+  String? selectPerson,
+  bool fitTree = false,
+  bool skipInspector = false,
+}) {
   if (selectPerson != null) {
     selectedPersonId = selectPerson;
     activeRecordXref = selectPerson;
@@ -577,8 +288,8 @@ void commitDocumentMutation({String? selectPerson, bool fitTree = false}) {
   final scrollTop = input.scrollTop;
   final scrollLeft = input.scrollLeft;
   input.value = currentDoc.toGedcom();
-  parseAndRender(fitTree: fitTree);
-  if (selectPerson != null) {
+  parseAndRender(fitTree: fitTree, skipInspector: skipInspector);
+  if (selectPerson != null && !skipInspector) {
     final rec = currentDoc.recordByXref(selectPerson);
     if (rec != null) {
       scrollEditorToRecord(rec, focusEditor: false);
@@ -626,6 +337,11 @@ void scrollEditorToRecord(GedcomRecord record, {bool focusEditor = false}) {
 void navigateToXref(String xref, {bool scrollEditor = true}) {
   final record = currentDoc.recordByXref(xref);
   if (record == null) return;
+  final prevSelectedPersonId = selectedPersonId;
+  final prevActiveRecordXref = activeRecordXref;
+  if (record.tag.toUpperCase() == 'INDI' && record.xref != selectedPersonId) {
+    flushInspectorChanges();
+  }
   activeRecordXref = record.xref;
   activeRecordIndex = null;
   if (record.tag.toUpperCase() == 'INDI') {
@@ -634,16 +350,25 @@ void navigateToXref(String xref, {bool scrollEditor = true}) {
     final fam = GedcomFamily(record);
     final firstSpouse = fam.spouseIds.firstOrNull;
     if (firstSpouse != null && currentDoc.individualById(firstSpouse) != null) {
+      if (firstSpouse != selectedPersonId) flushInspectorChanges();
       selectedPersonId = firstSpouse;
     }
   }
-  updateEditorHighlight();
+  final selectionChanged =
+      selectedPersonId != prevSelectedPersonId ||
+      activeRecordXref != prevActiveRecordXref;
+  if (selectionChanged) {
+    updateEditorHighlight();
+  }
   updateEditorNavigation();
-  renderFamilyTree(fit: false);
-  renderInspector();
-  renderDirectory();
+  if (selectionChanged) {
+    renderActiveVisualization(fitTree: false, anchorNodeId: xref);
+    renderInspector();
+    renderDirectory();
+  }
   if (scrollEditor) {
-    scrollEditorToRecord(record, focusEditor: false);
+    final latest = currentDoc.recordByXref(xref) ?? record;
+    scrollEditorToRecord(latest, focusEditor: false);
   }
 }
 
@@ -700,8 +425,9 @@ void syncActiveRecordFromCursor() {
       activeRecordIndex = null;
       if (topRecord.tag.toUpperCase() == 'INDI' &&
           selectedPersonId != topRecord.xref) {
+        flushInspectorChanges();
         selectedPersonId = topRecord.xref;
-        renderFamilyTree(fit: false);
+        renderActiveVisualization(fitTree: false);
         renderInspector();
         renderDirectory();
       } else if (changed) {
@@ -743,17 +469,123 @@ void handleEditorClick(MouseEvent event) {
   syncActiveRecordFromCursor();
 }
 
-// --- Tab 1: Family Tree SVG Rendering (powered by package:more/graph.dart) ---
+// --- Tab 1: Interactive Visualizations ---
 
 GedcomLayoutStrategy get currentLayoutStrategy => switch (selectLayout.value) {
   'tree' => GedcomLayoutStrategy.tree,
-  'radial' => GedcomLayoutStrategy.radial,
+  'stress' => GedcomLayoutStrategy.stress,
   _ => GedcomLayoutStrategy.layered,
 };
 
 LayoutOrientation get currentOrientation => selectOrientation.value == 'ltr'
     ? LayoutOrientation.leftToRight
     : LayoutOrientation.topToBottom;
+
+void setVizMode(String mode) {
+  activeVizMode = mode;
+  btnVizGraph.classList.toggle('active', mode == 'graph');
+  btnVizFan.classList.toggle('active', mode == 'fan');
+  btnVizTimeline.classList.toggle('active', mode == 'timeline');
+  btnVizKinship.classList.toggle('active', mode == 'kinship');
+
+  graphControls.style.display = mode == 'graph' ? 'flex' : 'none';
+  fanControls.style.display = mode == 'fan' ? 'flex' : 'none';
+  timelineControls.style.display = mode == 'timeline' ? 'flex' : 'none';
+  kinshipControls.style.display = mode == 'kinship' ? 'flex' : 'none';
+
+  treeCanvas.style.display = mode == 'graph' ? 'block' : 'none';
+  fanCanvas.style.display = mode == 'fan' ? 'block' : 'none';
+  timelineCanvas.style.display = mode == 'timeline' ? 'block' : 'none';
+  kinshipCanvas.style.display = mode == 'kinship' ? 'block' : 'none';
+
+  renderActiveVisualization(fitTree: mode == 'graph' && needsTreeFit);
+}
+
+void renderActiveVisualization({bool fitTree = false, String? anchorNodeId}) {
+  switch (activeVizMode) {
+    case 'fan':
+      if (fitTree) needsTreeFit = true;
+      renderFanChart();
+    case 'timeline':
+      if (fitTree) needsTreeFit = true;
+      renderTimeline();
+    case 'kinship':
+      if (fitTree) needsTreeFit = true;
+      renderKinshipPath();
+    default:
+      renderFamilyTree(fit: fitTree, anchorNodeId: anchorNodeId);
+  }
+}
+
+LayoutPoint? _findNodePosition(GedcomGraphLayout? graphLayout, String? id) {
+  if (graphLayout == null || id == null) return null;
+  for (final entry in graphLayout.layout.positions.entries) {
+    if (entry.key.id == id) return entry.value;
+  }
+  return null;
+}
+
+void _handlePersonClick(String id, MouseEvent event) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  if ((id == _lastPersonClickId && now - _lastPersonClickMs <= 450) ||
+      (event.detail >= 2 && id == selectedPersonId)) {
+    _lastPersonClickId = null;
+    _lastPersonClickMs = 0;
+    openPersonInspector(id);
+    return;
+  }
+  _lastPersonClickId = id;
+  _lastPersonClickMs = now;
+  navigateToXref(id, scrollEditor: true);
+}
+
+void _setupContainerDelegation(
+  HTMLElement container, {
+  bool checkDrag = false,
+}) {
+  container.addEventListener(
+    'click',
+    ((MouseEvent event) {
+      if (checkDrag && didDragMove) {
+        didDragMove = false;
+        return;
+      }
+      final target = event.target as Element?;
+      if (target == null) return;
+      final personEl = target.closest('[data-person-id]');
+      if (personEl != null) {
+        final id = personEl.getAttribute('data-person-id');
+        if (id != null) {
+          _handlePersonClick(id, event);
+          return;
+        }
+      }
+      final familyEl = target.closest('[data-family-id]');
+      if (familyEl != null) {
+        final id = familyEl.getAttribute('data-family-id');
+        if (id != null) {
+          navigateToXref(id, scrollEditor: true);
+        }
+      }
+    }).toJS,
+  );
+
+  container.addEventListener(
+    'dblclick',
+    ((MouseEvent event) {
+      final target = event.target as Element?;
+      final personEl = target?.closest('[data-person-id]');
+      final id = personEl?.getAttribute('data-person-id');
+      if (id != null) {
+        event.preventDefault();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (now - _lastInspectorOpenMs > 500) {
+          openPersonInspector(id);
+        }
+      }
+    }).toJS,
+  );
+}
 
 void applySvgTransform() {
   final viewport = treeCanvas.querySelector('#tree-viewport');
@@ -782,7 +614,7 @@ void fitTreeToCanvas() {
 
   final sx = (canvasW - 2 * padding) / math.max(bounds.width, 1.0);
   final sy = (canvasH - 2 * padding) / math.max(bounds.height, 1.0);
-  viewScale = math.min(1.15, math.max(0.25, math.min(sx, sy)));
+  viewScale = math.min(1.15, math.max(0.1, math.min(sx, sy)));
   viewTx = (canvasW - bounds.width * viewScale) / 2.0 - bounds.minX * viewScale;
   viewTy =
       (canvasH - bounds.height * viewScale) / 2.0 - bounds.minY * viewScale;
@@ -793,7 +625,7 @@ void zoomCanvasBy(double factor) {
   final rect = treeCanvas.getBoundingClientRect();
   final centerX = (rect.width > 0 ? rect.width : 900.0) / 2.0;
   final centerY = (rect.height > 0 ? rect.height : 520.0) / 2.0;
-  final nextScale = (viewScale * factor).clamp(0.2, 3.0);
+  final nextScale = (viewScale * factor).clamp(0.08, 3.0);
   final ratio = nextScale / viewScale;
   viewTx = centerX - (centerX - viewTx) * ratio;
   viewTy = centerY - (centerY - viewTy) * ratio;
@@ -811,6 +643,31 @@ String _sexColor(GedcomSex sex) => switch (sex) {
 String _truncate(String text, int maxChars) =>
     text.length <= maxChars ? text : '${text.substring(0, maxChars - 1)}…';
 
+LayoutPoint _anchorPoint(
+  LayoutPoint center,
+  LayoutSize size,
+  bool isCircle,
+  LayoutPoint toward,
+) {
+  final dx = toward.x - center.x;
+  final dy = toward.y - center.y;
+  if (dx == 0 && dy == 0) return center;
+  if (isCircle) {
+    final len = math.sqrt(dx * dx + dy * dy);
+    const radius = 11.0;
+    return LayoutPoint(
+      center.x + (dx / len) * radius,
+      center.y + (dy / len) * radius,
+    );
+  }
+  final halfW = size.width / 2.0;
+  final halfH = size.height / 2.0;
+  final tx = dx.abs() > 1e-6 ? halfW / dx.abs() : double.infinity;
+  final ty = dy.abs() > 1e-6 ? halfH / dy.abs() : double.infinity;
+  final t = math.min(tx, ty);
+  return LayoutPoint(center.x + dx * t, center.y + dy * t);
+}
+
 String _edgePath(
   LayoutPoint start,
   LayoutPoint end,
@@ -818,7 +675,7 @@ String _edgePath(
   LayoutOrientation orientation,
   GedcomLayoutStrategy strategy,
 ) {
-  if (strategy == GedcomLayoutStrategy.radial) {
+  if (strategy == GedcomLayoutStrategy.stress) {
     return 'M ${start.x.toStringAsFixed(1)} ${start.y.toStringAsFixed(1)} '
         'L ${end.x.toStringAsFixed(1)} ${end.y.toStringAsFixed(1)}';
   }
@@ -848,13 +705,18 @@ String _edgePath(
       '${end.x.toStringAsFixed(1)} ${end.y.toStringAsFixed(1)}';
 }
 
-void renderFamilyTree({bool fit = false}) {
+void renderFamilyTree({bool fit = false, String? anchorNodeId}) {
   final focus = selectedPerson;
   final fullDocument = selectScope.value == 'full' || focus == null;
   final strategy = currentLayoutStrategy;
   final orientation = currentOrientation;
+  final isDirectional =
+      strategy == GedcomLayoutStrategy.layered ||
+      strategy == GedcomLayoutStrategy.tree;
+  final effectiveAnchor = anchorNodeId ?? activeRecordXref ?? selectedPersonId;
+  final oldPos = _findNodePosition(currentGraphLayout, effectiveAnchor);
 
-  selectOrientation.disabled = strategy == GedcomLayoutStrategy.radial;
+  selectOrientation.disabled = !isDirectional;
 
   final watch = Stopwatch()..start();
   final graphLayout = GedcomGraphLayout.compute(
@@ -895,9 +757,9 @@ void renderFamilyTree({bool fit = false}) {
 
     final LayoutPoint start;
     final LayoutPoint end;
-    if (strategy == GedcomLayoutStrategy.radial) {
-      start = p1;
-      end = p2;
+    if (!isDirectional) {
+      start = _anchorPoint(p1, s1, edge.source is FamilyGraphNode, p2);
+      end = _anchorPoint(p2, s2, edge.target is FamilyGraphNode, p1);
     } else if (orientation == LayoutOrientation.leftToRight) {
       final forward = p2.x >= p1.x;
       start = LayoutPoint(
@@ -1037,18 +899,626 @@ void renderFamilyTree({bool fit = false}) {
       .whereType<FamilyGraphNode>()
       .length;
   treeInfo.textContent =
-      'Showing $personCount people & $familyCount families (laid out via more in $layoutMicros µs).';
+      'Showing $personCount people & $familyCount families (laid out in $layoutMicros µs). Double-click a person to edit.';
 
   if (fit) {
     fitTreeToCanvas();
   } else {
-    applySvgTransform();
+    final newPos = _findNodePosition(graphLayout, effectiveAnchor);
+    if (oldPos != null && newPos != null) {
+      viewTx += (oldPos.x - newPos.x) * viewScale;
+      viewTy += (oldPos.y - newPos.y) * viewScale;
+      final rect = treeCanvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        final screenX = viewTx + newPos.x * viewScale;
+        final screenY = viewTy + newPos.y * viewScale;
+        if (screenX < 0 ||
+            screenX > rect.width ||
+            screenY < 0 ||
+            screenY > rect.height) {
+          viewTx = rect.width / 2.0 - newPos.x * viewScale;
+          viewTy = rect.height / 2.0 - newPos.y * viewScale;
+        }
+      }
+      applySvgTransform();
+    } else if (newPos != null) {
+      fitTreeToCanvas();
+    } else {
+      applySvgTransform();
+    }
   }
+}
+
+// --- Additional Visualizations (Fan Chart, Lifespan Timeline, Kinship Path) ---
+
+String _fanWedgePath(
+  double cx,
+  double cy,
+  double rIn,
+  double rOut,
+  double startDeg,
+  double endDeg,
+) {
+  final startRad = startDeg * math.pi / 180.0;
+  final endRad = endDeg * math.pi / 180.0;
+  final x1 = cx + rOut * math.cos(startRad);
+  final y1 = cy + rOut * math.sin(startRad);
+  final x2 = cx + rOut * math.cos(endRad);
+  final y2 = cy + rOut * math.sin(endRad);
+  final x3 = cx + rIn * math.cos(endRad);
+  final y3 = cy + rIn * math.sin(endRad);
+  final x4 = cx + rIn * math.cos(startRad);
+  final y4 = cy + rIn * math.sin(startRad);
+  final largeArc = (endDeg - startDeg).abs() > 180.0 ? 1 : 0;
+  return 'M ${x1.toStringAsFixed(1)} ${y1.toStringAsFixed(1)} '
+      'A ${rOut.toStringAsFixed(1)} ${rOut.toStringAsFixed(1)} 0 $largeArc 1 ${x2.toStringAsFixed(1)} ${y2.toStringAsFixed(1)} '
+      'L ${x3.toStringAsFixed(1)} ${y3.toStringAsFixed(1)} '
+      'A ${rIn.toStringAsFixed(1)} ${rIn.toStringAsFixed(1)} 0 $largeArc 0 ${x4.toStringAsFixed(1)} ${y4.toStringAsFixed(1)} Z';
+}
+
+void renderFanChart() {
+  final focus = selectedPerson;
+  if (focus == null) {
+    fanCanvas.innerHTML = '<div class="tree-empty">Select or create an individual to view their pedigree fan chart.</div>'
+        .toJS;
+    fanFocusLabel.textContent = '';
+    treeInfo.textContent = '';
+    return;
+  }
+
+  final gens = (int.tryParse(selectFanGens.value) ?? 4).clamp(2, 5);
+  fanFocusLabel.textContent = 'Centered on ${focus.displayName}';
+
+  // Build Ahnentafel map: 1 = focus, 2*k = father, 2*k+1 = mother.
+  final slots = <int, GedcomIndividual>{1: focus};
+  final maxParentSlot = (1 << (gens - 1)) - 1;
+  for (var k = 1; k <= maxParentSlot; k++) {
+    final person = slots[k];
+    if (person == null) continue;
+    final fam = currentDoc.familiesAsChildOf(person).firstOrNull;
+    if (fam != null) {
+      final father = fam.husbandId != null
+          ? currentDoc.individualById(fam.husbandId!)
+          : null;
+      final mother = fam.wifeId != null
+          ? currentDoc.individualById(fam.wifeId!)
+          : null;
+      if (father != null) slots[2 * k] = father;
+      if (mother != null) slots[2 * k + 1] = mother;
+      if (father == null && mother == null) {
+        final parents = currentDoc.parentsOf(person);
+        if (parents.isNotEmpty) slots[2 * k] = parents[0];
+        if (parents.length > 1) slots[2 * k + 1] = parents[1];
+      }
+    } else {
+      final parents = currentDoc.parentsOf(person);
+      if (parents.isNotEmpty) slots[2 * k] = parents[0];
+      if (parents.length > 1) slots[2 * k + 1] = parents[1];
+    }
+  }
+
+  const width = 960.0;
+  const height = 560.0;
+  const cx = width / 2.0;
+  const cy = 415.0;
+  const startAngle = -205.0;
+  const totalSpan = 230.0;
+  const innerRadius = 66.0;
+  const maxRadius = 385.0;
+  final ringStep = (maxRadius - innerRadius) / (gens - 1);
+
+  final svg = StringBuffer()
+    ..write(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 $width $height" width="100%" style="max-width:${width.toInt()}px;">',
+    );
+
+  // Outer ancestor rings (1 .. gens-1)
+  var filledAncestors = 0;
+  for (var g = 1; g < gens; g++) {
+    final count = 1 << g;
+    final rIn = innerRadius + (g - 1) * ringStep + 3.0;
+    final rOut = innerRadius + g * ringStep - 2.0;
+    final rMid = (rIn + rOut) / 2.0;
+    final slotSpan = totalSpan / count;
+    final firstSlot = count;
+
+    for (var i = 0; i < count; i++) {
+      final slot = firstSlot + i;
+      final a0 = startAngle + i * slotSpan + 0.5;
+      final a1 = startAngle + (i + 1) * slotSpan - 0.5;
+      final aMid = (a0 + a1) / 2.0;
+      final person = slots[slot];
+      final pathD = _fanWedgePath(cx, cy, rIn, rOut, a0, a1);
+
+      if (person == null) {
+        svg.write(
+          '<path d="$pathD" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4,3"/>',
+        );
+        continue;
+      }
+
+      filledAncestors++;
+      final accent = _sexColor(person.sex);
+      final fill = switch (person.sex) {
+        GedcomSex.male => '#e8f3fa',
+        GedcomSex.female => '#fdf0f6',
+        GedcomSex.nonBinary => '#f3e8ff',
+        GedcomSex.unknown => '#f1f5f9',
+      };
+      final rad = aMid * math.pi / 180.0;
+      final tx = cx + rMid * math.cos(rad);
+      final ty = cy + rMid * math.sin(rad);
+
+      // Tangential orientation for rings 1..2, radial orientation for outer rings
+      var rot = g <= 2 ? aMid + 90.0 : aMid;
+      while (rot > 90.0) {
+        rot -= 180.0;
+      }
+      while (rot < -90.0) {
+        rot += 180.0;
+      }
+
+      final nameMax = g == 1 ? 22 : (g == 2 ? 18 : (g == 3 ? 14 : 11));
+      final fontSize = g <= 2 ? 12.0 : (g == 3 ? 10.5 : 9.0);
+      final label = _truncate(person.displayName, nameMax);
+      final life = g <= 3 && person.lifespan.isNotEmpty ? person.lifespan : '';
+      final tooltip =
+          '${person.displayName}${person.lifespan.isNotEmpty ? ' (${person.lifespan})' : ''} [@${person.id}@]';
+
+      svg
+        ..write(
+          '<g class="fan-wedge" data-person-id="${escapeHtml(person.id)}">',
+        )
+        ..write('<title>${escapeHtml(tooltip)}</title>')
+        ..write(
+          '<path d="$pathD" fill="$fill" stroke="$accent" stroke-width="1.5"/>',
+        );
+
+      if (life.isNotEmpty) {
+        svg
+          ..write(
+            '<text x="${tx.toStringAsFixed(1)}" y="${(ty - 4).toStringAsFixed(1)}" '
+            'text-anchor="middle" dominant-baseline="middle" '
+            'transform="rotate(${rot.toStringAsFixed(1)}, ${tx.toStringAsFixed(1)}, ${ty.toStringAsFixed(1)})" '
+            'font-size="${fontSize.toStringAsFixed(1)}" font-weight="700" fill="#003962" '
+            'font-family="var(--font-sans)">${escapeHtml(label)}</text>',
+          )
+          ..write(
+            '<text x="${tx.toStringAsFixed(1)}" y="${(ty + 10).toStringAsFixed(1)}" '
+            'text-anchor="middle" dominant-baseline="middle" '
+            'transform="rotate(${rot.toStringAsFixed(1)}, ${tx.toStringAsFixed(1)}, ${ty.toStringAsFixed(1)})" '
+            'font-size="${(fontSize - 1.5).toStringAsFixed(1)}" font-weight="600" fill="$accent" '
+            'font-family="var(--font-sans)">${escapeHtml(_truncate(life, nameMax + 2))}</text>',
+          );
+      } else {
+        svg.write(
+          '<text x="${tx.toStringAsFixed(1)}" y="${ty.toStringAsFixed(1)}" '
+          'text-anchor="middle" dominant-baseline="middle" '
+          'transform="rotate(${rot.toStringAsFixed(1)}, ${tx.toStringAsFixed(1)}, ${ty.toStringAsFixed(1)})" '
+          'font-size="${fontSize.toStringAsFixed(1)}" font-weight="600" fill="#003962" '
+          'font-family="var(--font-sans)">${escapeHtml(label)}</text>',
+        );
+      }
+      svg.write('</g>');
+    }
+  }
+
+  // Center focus person hub
+  final focusAccent = _sexColor(focus.sex);
+  svg
+    ..write('<g class="fan-wedge" data-person-id="${escapeHtml(focus.id)}">')
+    ..write(
+      '<title>${escapeHtml(focus.displayName)} [@${escapeHtml(focus.id)}@]</title>',
+    )
+    ..write(
+      '<circle cx="$cx" cy="$cy" r="${innerRadius.toStringAsFixed(1)}" '
+      'fill="#f0f7fc" stroke="$focusAccent" stroke-width="2.5"/>',
+    )
+    ..write(
+      '<text x="$cx" y="${(cy - 6).toStringAsFixed(1)}" text-anchor="middle" '
+      'font-size="12.5" font-weight="700" fill="#003962" font-family="var(--font-sans)">'
+      '${escapeHtml(_truncate(focus.displayName, 16))}</text>',
+    )
+    ..write(
+      '<text x="$cx" y="${(cy + 11).toStringAsFixed(1)}" text-anchor="middle" '
+      'font-size="10.5" font-weight="600" fill="$focusAccent" font-family="var(--font-sans)">'
+      '${escapeHtml(_truncate(focus.lifespan.isNotEmpty ? focus.lifespan : '@${focus.id}@', 16))}</text>',
+    )
+    ..write('</g></svg>');
+
+  fanCanvas.innerHTML = svg.toString().toJS;
+  treeInfo.textContent =
+      'Showing $gens-generation pedigree fan for ${focus.displayName} ($filledAncestors recorded ancestors). Click to re-center, double-click to edit.';
+}
+
+void renderTimeline() {
+  final includeUndated = checkTimelineUndated.checked;
+  final sortMode = selectTimelineSort.value;
+
+  final rows =
+      <
+        ({
+          GedcomIndividual person,
+          int? birthYear,
+          int? deathYear,
+          List<int> marriageYears,
+        })
+      >[];
+
+  for (final p in currentDoc.individuals) {
+    final b = p.birth?.date?.sortYear;
+    final d = p.death?.date?.sortYear;
+    if (!includeUndated && b == null && d == null) continue;
+    final marriages = <int>[
+      for (final fam in currentDoc.familiesAsSpouseOf(p))
+        ?fam.marriage?.date?.sortYear,
+    ];
+    rows.add((person: p, birthYear: b, deathYear: d, marriageYears: marriages));
+  }
+
+  if (rows.isEmpty) {
+    timelineCanvas.innerHTML = '<div class="tree-empty">No dated individuals to plot on the timeline. Enable "Include undated" or add birth/death dates.</div>'
+        .toJS;
+    treeInfo.textContent = '';
+    return;
+  }
+
+  rows.sort((a, b) {
+    if (sortMode == 'name') {
+      return a.person.displayName.toLowerCase().compareTo(
+        b.person.displayName.toLowerCase(),
+      );
+    }
+    final ya = a.birthYear ?? a.deathYear ?? 999999;
+    final yb = b.birthYear ?? b.deathYear ?? 999999;
+    final cmp = ya.compareTo(yb);
+    return cmp != 0
+        ? cmp
+        : a.person.displayName.compareTo(b.person.displayName);
+  });
+
+  final years = <int>[
+    for (final r in rows) ...[
+      if (r.birthYear != null) r.birthYear!,
+      if (r.deathYear != null) r.deathYear!,
+      ...r.marriageYears,
+    ],
+  ];
+  var minYear = years.isEmpty ? 1800 : years.reduce(math.min) - 10;
+  var maxYear = years.isEmpty ? 1900 : years.reduce(math.max) + 15;
+  if (maxYear - minYear < 40) {
+    minYear -= 15;
+    maxYear += 15;
+  }
+
+  final rawSpan = maxYear - minYear;
+  final step = rawSpan <= 80
+      ? 10
+      : (rawSpan <= 180 ? 20 : (rawSpan <= 350 ? 50 : 100));
+  minYear = (minYear ~/ step) * step;
+  maxYear = ((maxYear + step - 1) ~/ step) * step;
+  final span = math.max(1, maxYear - minYear);
+
+  const width = 920.0;
+  const labelW = 225.0;
+  const chartRight = width - 24.0;
+  const chartW = chartRight - labelW;
+  const headerH = 36.0;
+  const rowH = 32.0;
+  final height = headerH + rows.length * rowH + 20.0;
+
+  double xOf(int year) => labelW + ((year - minYear) / span) * chartW;
+
+  final svg = StringBuffer()
+    ..write(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 $width ${height.toStringAsFixed(0)}" width="100%" style="min-width:640px;">',
+    );
+
+  // Vertical year gridlines
+  for (var y = minYear; y <= maxYear; y += step) {
+    final x = xOf(y);
+    final yearLabel = y < 0 ? '${-y} BC' : '$y';
+    svg
+      ..write(
+        '<line x1="${x.toStringAsFixed(1)}" y1="$headerH" '
+        'x2="${x.toStringAsFixed(1)}" y2="${(height - 10).toStringAsFixed(1)}" '
+        'stroke="#e2e8f0" stroke-width="1"/>',
+      )
+      ..write(
+        '<text x="${x.toStringAsFixed(1)}" y="22" text-anchor="middle" '
+        'font-size="11" font-weight="600" fill="#64748b" font-family="var(--font-mono)">$yearLabel</text>',
+      );
+  }
+
+  // Person swimlanes
+  for (var i = 0; i < rows.length; i++) {
+    final r = rows[i];
+    final yTop = headerH + i * rowH;
+    final yMid = yTop + rowH / 2.0;
+    final isSelected = r.person.id == selectedPersonId;
+    final accent = _sexColor(r.person.sex);
+    final rowFill = isSelected
+        ? 'rgba(14, 95, 142, 0.10)'
+        : (i.isEven ? '#ffffff' : '#f8fafc');
+
+    svg
+      ..write(
+        '<g class="timeline-row" data-person-id="${escapeHtml(r.person.id)}">',
+      )
+      ..write(
+        '<title>${escapeHtml(r.person.displayName)}'
+        '${r.person.lifespan.isNotEmpty ? ' (${escapeHtml(r.person.lifespan)})' : ''}</title>',
+      )
+      ..write(
+        '<rect class="timeline-row-bg" x="0" y="${yTop.toStringAsFixed(1)}" '
+        'width="$width" height="$rowH" fill="$rowFill"/>',
+      )
+      ..write(
+        '<text x="12" y="${(yMid + 4).toStringAsFixed(1)}" font-size="12" '
+        'font-weight="${isSelected ? '700' : '600'}" fill="${isSelected ? '#003962' : '#334155'}" '
+        'font-family="var(--font-sans)">${escapeHtml(_truncate(r.person.displayName, 26))}</text>',
+      );
+
+    final b = r.birthYear;
+    final d = r.deathYear;
+    if (b != null && d != null) {
+      final x1 = xOf(b);
+      final x2 = math.max(x1 + 6.0, xOf(d));
+      svg.write(
+        '<rect x="${x1.toStringAsFixed(1)}" y="${(yMid - 7).toStringAsFixed(1)}" '
+        'width="${(x2 - x1).toStringAsFixed(1)}" height="14" rx="4" '
+        'fill="$accent" opacity="0.88"/>',
+      );
+      final lifeText = r.person.lifespan;
+      final labelX = x2 + 6.0 < chartRight - 70 ? x2 + 6.0 : x1 - 6.0;
+      final anchor = x2 + 6.0 < chartRight - 70 ? 'start' : 'end';
+      svg.write(
+        '<text x="${labelX.toStringAsFixed(1)}" y="${(yMid + 4).toStringAsFixed(1)}" '
+        'text-anchor="$anchor" font-size="10.5" font-weight="600" fill="#475569" '
+        'font-family="var(--font-sans)">${escapeHtml(lifeText)}</text>',
+      );
+    } else if (b != null) {
+      final x1 = xOf(b);
+      final x2 = math.min(chartRight - 8.0, xOf(math.min(maxYear, b + 75)));
+      svg
+        ..write(
+          '<rect x="${x1.toStringAsFixed(1)}" y="${(yMid - 7).toStringAsFixed(1)}" '
+          'width="${math.max(10.0, x2 - x1).toStringAsFixed(1)}" height="14" rx="4" '
+          'fill="$accent" opacity="0.35" stroke="$accent" stroke-width="1.2" stroke-dasharray="4,2"/>',
+        )
+        ..write(
+          '<text x="${(x1 + 6).toStringAsFixed(1)}" y="${(yMid + 4).toStringAsFixed(1)}" '
+          'font-size="10.5" font-weight="600" fill="#003962" font-family="var(--font-sans)">'
+          '${escapeHtml(r.person.lifespan)}</text>',
+        );
+    } else if (d != null) {
+      final x2 = xOf(d);
+      final x1 = math.max(labelW, xOf(math.max(minYear, d - 75)));
+      svg
+        ..write(
+          '<rect x="${x1.toStringAsFixed(1)}" y="${(yMid - 7).toStringAsFixed(1)}" '
+          'width="${math.max(10.0, x2 - x1).toStringAsFixed(1)}" height="14" rx="4" '
+          'fill="$accent" opacity="0.35" stroke="$accent" stroke-width="1.2" stroke-dasharray="4,2"/>',
+        )
+        ..write(
+          '<text x="${(x2 + 6).toStringAsFixed(1)}" y="${(yMid + 4).toStringAsFixed(1)}" '
+          'font-size="10.5" font-weight="600" fill="#475569" font-family="var(--font-sans)">'
+          '${escapeHtml(r.person.lifespan)}</text>',
+        );
+    } else {
+      svg.write(
+        '<circle cx="${(labelW + 8).toStringAsFixed(1)}" cy="${yMid.toStringAsFixed(1)}" '
+        'r="4" fill="#ffffff" stroke="$accent" stroke-width="1.5"/>',
+      );
+    }
+
+    // Marriage year diamonds
+    for (final my in r.marriageYears) {
+      final mx = xOf(my);
+      svg.write(
+        '<polygon points="${mx.toStringAsFixed(1)},${(yMid - 5).toStringAsFixed(1)} '
+        '${(mx + 5).toStringAsFixed(1)},${yMid.toStringAsFixed(1)} '
+        '${mx.toStringAsFixed(1)},${(yMid + 5).toStringAsFixed(1)} '
+        '${(mx - 5).toStringAsFixed(1)},${yMid.toStringAsFixed(1)}" '
+        'fill="#f59e0b" stroke="#ffffff" stroke-width="1"><title>Married $my</title></polygon>',
+      );
+    }
+    svg.write('</g>');
+  }
+
+  svg.write('</svg>');
+  timelineCanvas.innerHTML = svg.toString().toJS;
+  treeInfo.textContent =
+      'Showing ${rows.length} lifespans ($minYear–$maxYear). Gold diamonds mark marriages. Click to select, double-click to edit.';
+}
+
+void renderKinshipPath() {
+  final individuals = currentDoc.individuals;
+  if (individuals.isEmpty) {
+    kinshipFrom.innerHTML = ''.toJS;
+    kinshipTo.innerHTML = ''.toJS;
+    kinshipCanvas.innerHTML = '<div class="tree-empty">Add individuals to explore kinship paths.</div>'
+        .toJS;
+    treeInfo.textContent = '';
+    return;
+  }
+
+  final prevFrom = kinshipFrom.value;
+  final prevTo = kinshipTo.value;
+  final validIds = {for (final p in individuals) p.id};
+
+  final fromId = validIds.contains(prevFrom)
+      ? prevFrom
+      : (selectedPersonId != null && validIds.contains(selectedPersonId)
+            ? selectedPersonId!
+            : individuals.first.id);
+  final toId = validIds.contains(prevTo)
+      ? prevTo
+      : (individuals.length > 1
+            ? individuals.firstWhere((p) => p.id != fromId).id
+            : fromId);
+
+  final optionsHtml = [
+    for (final p in individuals)
+      '<option value="${escapeHtml(p.id)}">${escapeHtml(p.displayName)} (@${escapeHtml(p.id)}@)</option>',
+  ].join();
+  kinshipFrom.innerHTML = optionsHtml.toJS;
+  kinshipTo.innerHTML = optionsHtml.toJS;
+  kinshipFrom.value = fromId;
+  kinshipTo.value = toId;
+
+  final from = currentDoc.individualById(fromId);
+  final to = currentDoc.individualById(toId);
+  if (from == null || to == null) return;
+
+  final relation = GedcomRelationship.between(currentDoc, from, to);
+  if (relation == null) {
+    kinshipCanvas.innerHTML =
+        '<div class="kinship-summary">No recorded family path connects '
+                '<strong>${escapeHtml(from.displayName)}</strong> and '
+                '<strong>${escapeHtml(to.displayName)}</strong>.</div>'
+            .toJS;
+    treeInfo.textContent =
+        'No kinship connection found between selected individuals.';
+    return;
+  }
+
+  final familySteps = relation.steps.length;
+  final summaryText = relation.path.length == 1
+      ? 'Same individual'
+      : '$familySteps family link${familySteps == 1 ? '' : 's'} (${relation.path.length - 1} graph hops)';
+
+  final chainBuf = StringBuffer();
+  if (from.id == to.id) {
+    chainBuf.write(
+      '<div class="kinship-summary">'
+      '<div class="kinship-relation-line"><strong>${escapeHtml(from.displayName)}</strong> is the same individual.</div>'
+      '</div>',
+    );
+  } else {
+    chainBuf.write(
+      '<div class="kinship-summary">'
+      '<div class="kinship-relations">'
+      '<div class="kinship-relation-line">'
+      '<strong>${escapeHtml(from.displayName)}</strong> is the '
+      '<span class="kinship-relation-badge">${escapeHtml(relation.label)}</span> of '
+      '<strong>${escapeHtml(to.displayName)}</strong>'
+      '</div>'
+      '<div class="kinship-relation-line">'
+      '<strong>${escapeHtml(to.displayName)}</strong> is the '
+      '<span class="kinship-relation-badge">${escapeHtml(relation.inverseLabel)}</span> of '
+      '<strong>${escapeHtml(from.displayName)}</strong>'
+      '</div>'
+      '</div>'
+      '<div class="kinship-meta">$familySteps family link${familySteps == 1 ? '' : 's'} · ${relation.path.length - 1} graph hops</div>'
+      '</div>',
+    );
+  }
+  chainBuf.write('<div class="kinship-chain">');
+
+  for (var i = 0; i < relation.path.length; i++) {
+    switch (relation.path[i]) {
+      case IndividualGraphNode(:final individual):
+        final selected = individual.id == selectedPersonId ? ' selected' : '';
+        final accent = _sexColor(individual.sex);
+        final meta = [
+          if (individual.lifespan.isNotEmpty) individual.lifespan,
+          '@${individual.id}@',
+        ].join(' • ');
+        chainBuf.write(
+          '<div class="kinship-card$selected" data-person-id="${escapeHtml(individual.id)}" '
+          'style="border-left-color:$accent;">'
+          '<div class="kinship-card-title">${escapeHtml(individual.displayName)}</div>'
+          '<div class="kinship-card-meta">${escapeHtml(meta)}</div>'
+          '</div>',
+        );
+      case FamilyGraphNode(:final family):
+        final step = relation.steps[i ~/ 2];
+        final marrYear = family.marriage?.date?.year;
+        final label = marrYear != null ? 'm. $marrYear' : '@${family.id}@';
+        final tip =
+            '${step.from.displayName} is the ${step.label} of '
+            '${step.to.displayName} (Family @${family.id}@)';
+        chainBuf.write(
+          '<div class="kinship-link" data-family-id="${escapeHtml(family.id)}" '
+          'title="${escapeHtml(tip)}">'
+          '<span class="kinship-link-role">${escapeHtml(step.label)} of →</span>'
+          '<span>♥ ${escapeHtml(label)}</span>'
+          '</div>',
+        );
+    }
+  }
+  chainBuf.write('</div>');
+
+  kinshipCanvas.innerHTML = chainBuf.toString().toJS;
+  treeInfo.textContent =
+      '${relation.description} ($summaryText). Click a card to select, double-click to edit.';
 }
 
 // --- Tab 2: Person & Family Inspector ---
 
+String _renderEventTagOptions() {
+  const groups = <(String, List<String>)>[
+    (
+      'Life & Civil Events',
+      [
+        'ADOP',
+        'BURI',
+        'CENS',
+        'CREM',
+        'EMIG',
+        'GRAD',
+        'IMMI',
+        'NATU',
+        'PROB',
+        'RESI',
+        'RETI',
+        'WILL',
+      ],
+    ),
+    (
+      'Religious Events',
+      ['BAPM', 'BARM', 'BASM', 'BLES', 'CHR', 'CHRA', 'CONF', 'FCOM', 'ORDN'],
+    ),
+    (
+      'Attributes & Facts',
+      [
+        'CAST',
+        'DSCR',
+        'EDUC',
+        'IDNO',
+        'NATI',
+        'NCHI',
+        'NMR',
+        'OCCU',
+        'PROP',
+        'RELI',
+        'SSN',
+        'TITL',
+      ],
+    ),
+    ('Custom', ['EVEN', 'FACT']),
+  ];
+  final buf = StringBuffer();
+  for (final (groupLabel, tags) in groups) {
+    buf.write('<optgroup label="${escapeHtml(groupLabel)}">');
+    for (final tag in tags) {
+      final label = gedcomEventLabels[tag] ?? tag;
+      final selected = tag == 'RESI' ? ' selected' : '';
+      buf.write(
+        '<option value="$tag"$selected>${escapeHtml(label)} ($tag)</option>',
+      );
+    }
+    buf.write('</optgroup>');
+  }
+  return buf.toString();
+}
+
 void renderInspector() {
+  _inspectorSaveTimer?.cancel();
+  _inspectorSaveTimer = null;
+  _flushPendingInspectorSave = null;
+
   final person = selectedPerson;
   if (person == null) {
     panelInspector.innerHTML =
@@ -1064,9 +1534,13 @@ void renderInspector() {
   final spouses = currentDoc.spousesOf(person);
   final children = currentDoc.childrenOf(person);
   final siblings = currentDoc.siblingsOf(person);
+  final primaryOccu = person.record.firstChild('OCCU');
   final extraEvents = [
     for (final e in person.events)
-      if (e.tag != 'BIRT' && e.tag != 'DEAT' && e.tag != 'OCCU') e,
+      if (e.tag != 'BIRT' &&
+          e.tag != 'DEAT' &&
+          (e.record != primaryOccu || e.dateRaw != null || e.place != null))
+        e,
   ];
 
   String renderChips(List<GedcomIndividual> people, String emptyText) {
@@ -1075,7 +1549,7 @@ void renderInspector() {
     }
     return [
       for (final p in people)
-        '<button type="button" class="person-chip" data-select-person="${escapeHtml(p.id)}">'
+        '<button type="button" class="chip" data-select-person="${escapeHtml(p.id)}">'
             '${escapeHtml(p.displayName)}'
             '${p.lifespan.isNotEmpty ? ' <span class="chip-meta">(${escapeHtml(p.lifespan)})</span>' : ''}'
             '</button>',
@@ -1120,7 +1594,7 @@ void renderInspector() {
             ${escapeHtml([if (ev.dateRaw != null) ev.dateRaw!, if (ev.place != null) ev.place!].join(' • '))}
           </div>
         </div>
-        <button type="button" class="preset-btn danger-btn" data-remove-event="$i" style="margin:0;">Remove</button>
+        <button type="button" class="preset-btn button-danger" data-remove-event="$i" style="margin:0;">Remove</button>
       </div>
     ''');
   }
@@ -1128,15 +1602,16 @@ void renderInspector() {
   panelInspector.innerHTML =
       '''
     <div class="card-header">
-      <h2>${escapeHtml(person.displayName)} <span class="badge badge-primary">@${escapeHtml(person.id)}@</span></h2>
-      <div class="button-group">
+      <h2 id="insp-person-title">${escapeHtml(person.displayName)} <span class="badge badge-primary">@${escapeHtml(person.id)}@</span></h2>
+      <div class="button-group" style="align-items:center;">
+        <span id="insp-status" class="status-pill" role="status" aria-live="polite">All changes saved</span>
         <button type="button" class="preset-btn" id="insp-jump-editor">Jump to Record</button>
-        <button type="button" class="preset-btn danger-btn" id="insp-delete-person">Delete Person</button>
+        <button type="button" class="preset-btn button-danger" id="insp-delete-person">Delete Person</button>
       </div>
     </div>
 
     <div class="inspector-grid">
-      <div class="inspector-section">
+      <div class="panel-section">
         <h3>Identity &amp; Vital Facts</h3>
         <div class="form-grid">
           <div class="form-field">
@@ -1189,38 +1664,31 @@ void renderInspector() {
             <textarea id="f-note" placeholder="Biographical notes...">${escapeHtml(person.note ?? '')}</textarea>
           </div>
         </div>
-        <div class="button-group" style="margin-top:1.2rem;margin-bottom:0;">
-          <button type="button" class="button-sm" id="insp-save">Save Changes</button>
-        </div>
 
-        <h3 style="margin-top:2rem;">Additional Events</h3>
+        <h3 style="margin-top:2rem;">Additional Events &amp; Attributes</h3>
         ${extraEvents.isEmpty ? '<p class="hint">No additional events recorded.</p>' : eventsHtml.toString()}
         <div class="form-grid" style="margin-top:0.8rem;">
           <div class="form-field">
-            <label for="ev-tag">Event Type</label>
-            <select id="ev-tag">
-              <option value="RESI">Residence (RESI)</option>
-              <option value="EDUC">Education (EDUC)</option>
-              <option value="CENS">Census (CENS)</option>
-              <option value="BURI">Burial (BURI)</option>
-              <option value="EMIG">Emigration (EMIG)</option>
-              <option value="IMMI">Immigration (IMMI)</option>
-              <option value="EVEN">Custom Event (EVEN)</option>
-            </select>
+            <label for="ev-tag">Event / Attribute Type</label>
+            <select id="ev-tag">${_renderEventTagOptions()}</select>
           </div>
           <div class="form-field">
             <label for="ev-date">Date</label>
-            <input type="text" id="ev-date" placeholder="e.g. 1843">
+            <input type="text" id="ev-date" placeholder="e.g. 1843 or 10 DEC 1845">
           </div>
-          <div class="form-field full">
-            <label for="ev-place">Place / Description</label>
-            <input type="text" id="ev-place" placeholder="Place or event detail">
+          <div class="form-field">
+            <label for="ev-detail">Detail / Type (optional)</label>
+            <input type="text" id="ev-detail" placeholder="e.g. U.S. Citizen, PhD, or event type">
+          </div>
+          <div class="form-field">
+            <label for="ev-place">Place</label>
+            <input type="text" id="ev-place" placeholder="City, Region, Country">
           </div>
         </div>
         <button type="button" class="preset-btn" id="insp-add-event" style="margin-top:0.8rem;">+ Add Event</button>
       </div>
 
-      <div class="inspector-section">
+      <div class="panel-section">
         <h3>Family Relationships</h3>
         <div class="relative-group">
           <div class="relative-group-title">Parents (${parents.length})</div>
@@ -1251,23 +1719,19 @@ void renderInspector() {
   '''
           .toJS;
 
-  // Bind inspector actions
-  (panelInspector.querySelector('#insp-jump-editor') as HTMLButtonElement?)
-      ?.onClick
-      .listen((_) => navigateToXref(person.id, scrollEditor: true));
+  final statusEl = panelInspector.querySelector('#insp-status') as HTMLElement?;
+  final titleEl =
+      panelInspector.querySelector('#insp-person-title') as HTMLElement?;
 
-  (panelInspector.querySelector('#insp-delete-person') as HTMLButtonElement?)
-      ?.onClick
-      .listen((_) {
-        currentDoc.removeIndividual(person.id);
-        selectedPersonId = currentDoc.individuals.firstOrNull?.id;
-        activeRecordXref = selectedPersonId;
-        commitDocumentMutation(fitTree: true);
-      });
+  void applyInspectorFields() {
+    _inspectorSaveTimer?.cancel();
+    _inspectorSaveTimer = null;
 
-  (panelInspector.querySelector(
-    '#insp-save',
-  ) as HTMLButtonElement?)?.onClick.listen((_) {
+    final currentPerson = currentDoc.individualById(person.id);
+    if (currentPerson == null) return;
+
+    final beforeGedcom = currentDoc.toGedcom();
+
     final prefix =
         (panelInspector.querySelector('#f-prefix') as HTMLInputElement).value;
     final given =
@@ -1295,18 +1759,18 @@ void renderInspector() {
     final note =
         (panelInspector.querySelector('#f-note') as HTMLTextAreaElement).value;
 
-    person.setName(
+    currentPerson.setName(
       prefix: prefix,
       given: given,
       surname: surname,
       suffix: suffix,
     );
-    person.sex = GedcomSex.parse(sexCode);
-    person.occupation = occu;
-    person.note = note;
+    currentPerson.sex = GedcomSex.parse(sexCode);
+    currentPerson.occupation = occu;
+    currentPerson.note = note;
 
     void updateEventFields(String tag, String dateVal, String placeVal) {
-      final existingRecord = person.record.firstChild(tag);
+      final existingRecord = currentPerson.record.firstChild(tag);
       if (dateVal.isEmpty && placeVal.isEmpty) {
         if (existingRecord != null) {
           existingRecord
@@ -1314,11 +1778,11 @@ void renderInspector() {
             ..removeChildren('PLAC');
           if ((existingRecord.value == null || existingRecord.value!.isEmpty) &&
               existingRecord.children.isEmpty) {
-            person.record.children.remove(existingRecord);
+            currentPerson.record.children.remove(existingRecord);
           }
         }
       } else {
-        final ev = person.ensureEvent(tag);
+        final ev = currentPerson.ensureEvent(tag);
         ev.dateRaw = dateVal;
         ev.place = placeVal;
       }
@@ -1345,7 +1809,7 @@ void renderInspector() {
       if (famId != null) marrPlaces[famId] = el.value.trim();
     }
 
-    for (final fam in currentDoc.familiesAsSpouseOf(person)) {
+    for (final fam in currentDoc.familiesAsSpouseOf(currentPerson)) {
       if (marrDates.containsKey(fam.id) && marrPlaces.containsKey(fam.id)) {
         final md = marrDates[fam.id]!;
         final mp = marrPlaces[fam.id]!;
@@ -1368,23 +1832,103 @@ void renderInspector() {
       }
     }
 
-    commitDocumentMutation(selectPerson: person.id, fitTree: false);
-  });
+    final afterGedcom = currentDoc.toGedcom();
+    if (afterGedcom != beforeGedcom) {
+      if (titleEl != null) {
+        titleEl.innerHTML =
+            '${escapeHtml(currentPerson.displayName)} <span class="badge badge-primary">@${escapeHtml(currentPerson.id)}@</span>'
+                .toJS;
+      }
+      commitDocumentMutation(
+        selectPerson: currentPerson.id,
+        fitTree: false,
+        skipInspector: true,
+      );
+    }
+
+    if (statusEl != null) {
+      statusEl.textContent = 'All changes saved';
+      statusEl.classList.remove('warning');
+    }
+  }
+
+  _flushPendingInspectorSave = applyInspectorFields;
+
+  void scheduleInspectorSave() {
+    if (statusEl != null) {
+      statusEl.textContent = 'Saving…';
+      statusEl.classList.add('warning');
+    }
+    _inspectorSaveTimer?.cancel();
+    _inspectorSaveTimer = Timer(
+      const Duration(milliseconds: 800),
+      applyInspectorFields,
+    );
+  }
+
+  const autoSaveSelector =
+      '#f-prefix, #f-given, #f-surname, #f-suffix, '
+      '#f-birt-date, #f-birt-place, #f-deat-date, #f-deat-place, '
+      '#f-occu, #f-note, [data-fam-marr-date], [data-fam-marr-place]';
+  final autoFields = panelInspector.querySelectorAll(autoSaveSelector);
+  for (var i = 0; i < autoFields.length; i++) {
+    final field = autoFields.item(i) as HTMLElement;
+    field.addEventListener(
+      'input',
+      ((Event _) => scheduleInspectorSave()).toJS,
+    );
+    field.addEventListener('blur', ((Event _) => flushInspectorChanges()).toJS);
+  }
+  (panelInspector.querySelector('#f-sex') as HTMLSelectElement?)?.onChange
+      .listen((_) => flushInspectorChanges());
+
+  // Bind inspector actions
+  (panelInspector.querySelector('#insp-jump-editor') as HTMLButtonElement?)
+      ?.onClick
+      .listen((_) {
+        flushInspectorChanges();
+        navigateToXref(person.id, scrollEditor: true);
+      });
+
+  (panelInspector.querySelector('#insp-delete-person') as HTMLButtonElement?)
+      ?.onClick
+      .listen((_) {
+        _inspectorSaveTimer?.cancel();
+        _inspectorSaveTimer = null;
+        _flushPendingInspectorSave = null;
+        currentDoc.removeIndividual(person.id);
+        selectedPersonId = currentDoc.individuals.firstOrNull?.id;
+        activeRecordXref = selectedPersonId;
+        commitDocumentMutation(fitTree: true);
+      });
 
   (panelInspector.querySelector(
     '#insp-add-event',
   ) as HTMLButtonElement?)?.onClick.listen((_) {
+    flushInspectorChanges();
+    final target = currentDoc.individualById(person.id);
+    if (target == null) return;
     final tag =
         (panelInspector.querySelector('#ev-tag') as HTMLSelectElement).value;
     final date = (panelInspector.querySelector('#ev-date') as HTMLInputElement)
         .value
         .trim();
+    final detail = (panelInspector.querySelector(
+      '#ev-detail',
+    ) as HTMLInputElement).value.trim();
     final place = (panelInspector.querySelector(
       '#ev-place',
     ) as HTMLInputElement).value.trim();
-    if (date.isEmpty && place.isEmpty) return;
-    person.addEvent(tag, date: date, place: place);
-    commitDocumentMutation(selectPerson: person.id, fitTree: false);
+    if (detail.isEmpty && date.isEmpty && place.isEmpty) return;
+    final isCustomTag = tag == 'EVEN' || tag == 'FACT';
+    target.addEvent(
+      tag,
+      value: isCustomTag ? null : (detail.isEmpty ? null : detail),
+      type: isCustomTag ? (detail.isEmpty ? null : detail) : null,
+      date: date,
+      place: place,
+    );
+    commitDocumentMutation(selectPerson: target.id, fitTree: false);
   });
 
   (panelInspector.querySelector('#insp-add-parent') as HTMLButtonElement?)
@@ -1404,8 +1948,11 @@ void renderInspector() {
     final idx = int.tryParse(btn.getAttribute('data-remove-event') ?? '');
     if (idx != null && idx >= 0 && idx < extraEvents.length) {
       btn.onClick.listen((_) {
-        person.removeEvent(extraEvents[idx]);
-        commitDocumentMutation(selectPerson: person.id, fitTree: false);
+        flushInspectorChanges();
+        final target = currentDoc.individualById(person.id);
+        if (target == null) return;
+        target.record.children.remove(extraEvents[idx].record);
+        commitDocumentMutation(selectPerson: target.id, fitTree: false);
       });
     }
   }
@@ -1462,7 +2009,7 @@ void renderDirectory() {
 
   final buf = StringBuffer()
     ..write('<h3>Individuals (${filteredPeople.length})</h3>')
-    ..write('<table class="dir-table"><thead><tr>')
+    ..write('<table class="table-interactive"><thead><tr>')
     ..write(
       '<th>ID</th><th>Name</th><th>Sex</th><th>Birth</th><th>Death</th><th>Occupation</th>',
     )
@@ -1495,7 +2042,7 @@ void renderDirectory() {
 
   buf
     ..write('<h3>Families (${filteredFamilies.length})</h3>')
-    ..write('<table class="dir-table"><thead><tr>')
+    ..write('<table class="table-interactive"><thead><tr>')
     ..write('<th>ID</th><th>Partners</th><th>Marriage</th><th>Children</th>')
     ..write('</tr></thead><tbody>');
 
@@ -1535,7 +2082,7 @@ void renderDirectory() {
   if (currentDoc.sources.isNotEmpty) {
     buf
       ..write('<h3>Sources (${filteredSources.length})</h3>')
-      ..write('<table class="dir-table"><thead><tr>')
+      ..write('<table class="table-interactive"><thead><tr>')
       ..write('<th>ID</th><th>Title</th><th>Author</th><th>Publication</th>')
       ..write('</tr></thead><tbody>');
     for (final s in filteredSources) {
@@ -1672,6 +2219,7 @@ void renderRecordsAndDiagnostics(List<GedcomDiagnostic> diagnostics) {
 // --- Quick Tree Actions ---
 
 void addParentAction() {
+  flushInspectorChanges();
   final target = selectedPerson;
   if (target == null) {
     newPersonAction();
@@ -1682,6 +2230,7 @@ void addParentAction() {
 }
 
 void addSpouseAction() {
+  flushInspectorChanges();
   final target = selectedPerson;
   if (target == null) {
     newPersonAction();
@@ -1692,6 +2241,7 @@ void addSpouseAction() {
 }
 
 void addChildAction() {
+  flushInspectorChanges();
   final target = selectedPerson;
   if (target == null) {
     newPersonAction();
@@ -1702,6 +2252,7 @@ void addChildAction() {
 }
 
 void newPersonAction() {
+  flushInspectorChanges();
   final person = currentDoc.addIndividual(givenName: 'New', surname: 'Person');
   commitDocumentMutation(selectPerson: person.id, fitTree: true);
 }
@@ -1714,9 +2265,64 @@ void setActivePresetButton(HTMLButtonElement? activeBtn) {
   }
 }
 
-void loadPreset(String key, HTMLButtonElement button, {String? initialFocus}) {
+Future<String> fetchPresetSource(String key) async {
+  final cached = presetCache[key];
+  if (cached != null) return cached;
+
+  final embedded = document.querySelector('script[data-gedcom-sample="$key"]');
+  final embeddedText = embedded?.textContent;
+  if (embeddedText != null && embeddedText.trim().isNotEmpty) {
+    final normalized = embeddedText.trim();
+    presetCache[key] = normalized;
+    return normalized;
+  }
+
+  final url = presetFiles[key];
+  if (url == null) {
+    throw ArgumentError.value(key, 'key', 'Unknown sample GEDCOM preset.');
+  }
+
+  final response = await window.fetch(url.toJS).toDart;
+  if (!response.ok) {
+    final statusDetail = response.statusText.isEmpty
+        ? ''
+        : ' ${response.statusText}';
+    throw StateError(
+      'Failed to load $url: HTTP ${response.status}$statusDetail',
+    );
+  }
+  final text = (await response.text().toDart).toDart;
+  presetCache[key] = text;
+  return text;
+}
+
+Future<void> loadPreset(
+  String key,
+  HTMLButtonElement button, {
+  String? initialFocus,
+}) async {
+  final token = ++_presetLoadToken;
+  _inspectorSaveTimer?.cancel();
+  _inspectorSaveTimer = null;
+  _flushPendingInspectorSave = null;
   setActivePresetButton(button);
-  input.value = presets[key] ?? '';
+  if (!presetCache.containsKey(key)) {
+    stats.textContent = 'Loading sample…';
+  }
+
+  final String source;
+  try {
+    source = await fetchPresetSource(key);
+  } on Object catch (error) {
+    if (token != _presetLoadToken) return;
+    parseError.style.display = 'block';
+    parseError.textContent = 'Could not load sample GEDCOM file: $error';
+    stats.textContent = 'Failed to load sample.';
+    return;
+  }
+  if (token != _presetLoadToken) return;
+
+  input.value = source;
   input.scrollTop = 0;
   input.scrollLeft = 0;
   editorHighlight.scrollTop = 0;
@@ -1737,6 +2343,7 @@ void loadPreset(String key, HTMLButtonElement button, {String? initialFocus}) {
 }
 
 void exportGedcomFile() {
+  flushInspectorChanges();
   final content = input.value;
   final blob = Blob(
     [content.toJS].toJS,
@@ -1752,31 +2359,11 @@ void exportGedcomFile() {
   URL.revokeObjectURL(url);
 }
 
-void setupTreeInteractions() {
-  // Click delegation on person cards & family union junctions
-  treeCanvas.onClick.listen((event) {
-    if (didDragMove) {
-      didDragMove = false;
-      return;
-    }
-    final target = event.target as Element?;
-    if (target == null) return;
-    final personEl = target.closest('[data-person-id]');
-    if (personEl != null) {
-      final id = personEl.getAttribute('data-person-id');
-      if (id != null) {
-        navigateToXref(id, scrollEditor: true);
-        return;
-      }
-    }
-    final familyEl = target.closest('[data-family-id]');
-    if (familyEl != null) {
-      final id = familyEl.getAttribute('data-family-id');
-      if (id != null) {
-        navigateToXref(id, scrollEditor: true);
-      }
-    }
-  });
+void setupVisualizationInteractions() {
+  _setupContainerDelegation(treeCanvas, checkDrag: true);
+  _setupContainerDelegation(fanCanvas);
+  _setupContainerDelegation(timelineCanvas);
+  _setupContainerDelegation(kinshipCanvas);
 
   // Pan with mouse drag
   treeCanvas.onMouseDown.listen((event) {
@@ -1821,7 +2408,7 @@ void setupTreeInteractions() {
     final mouseX = event.clientX.toDouble() - rect.left;
     final mouseY = event.clientY.toDouble() - rect.top;
     final factor = event.deltaY < 0 ? 1.12 : 0.89;
-    final nextScale = (viewScale * factor).clamp(0.2, 3.0);
+    final nextScale = (viewScale * factor).clamp(0.08, 3.0);
     final ratio = nextScale / viewScale;
     viewTx = mouseX - (mouseX - viewTx) * ratio;
     viewTy = mouseY - (mouseY - viewTy) * ratio;
@@ -1839,27 +2426,51 @@ void main() {
     editorHighlight.scrollLeft = input.scrollLeft;
   });
 
-  input.onInput.listen((_) => parseAndRender(fitTree: false));
+  input.onInput.listen((_) {
+    _inspectorSaveTimer?.cancel();
+    _inspectorSaveTimer = null;
+    parseAndRender(fitTree: false);
+  });
   input.onClick.listen(handleEditorClick);
   input.onKeyUp.listen((_) => syncActiveRecordFromCursor());
 
-  // Re-fit tree if it was updated while the Family Tree tab was hidden.
+  // Re-fit tree if it was updated while the Visualizations tab was hidden.
   final firstTabButton =
       document.querySelector('.tab-buttons > button') as HTMLButtonElement?;
   firstTabButton?.onClick.listen((_) {
-    if (needsTreeFit) fitTreeToCanvas();
+    if (activeVizMode == 'graph' && needsTreeFit) fitTreeToCanvas();
+  });
+
+  // Visualization mode switchers
+  btnVizGraph.onClick.listen((_) => setVizMode('graph'));
+  btnVizFan.onClick.listen((_) => setVizMode('fan'));
+  btnVizTimeline.onClick.listen((_) => setVizMode('timeline'));
+  btnVizKinship.onClick.listen((_) => setVizMode('kinship'));
+  selectFanGens.onChange.listen((_) => renderFanChart());
+  selectTimelineSort.onChange.listen((_) => renderTimeline());
+  checkTimelineUndated.onChange.listen((_) => renderTimeline());
+  kinshipFrom.onChange.listen((_) => renderKinshipPath());
+  kinshipTo.onChange.listen((_) => renderKinshipPath());
+  btnKinshipSwap.onClick.listen((_) {
+    final a = kinshipFrom.value;
+    final b = kinshipTo.value;
+    kinshipFrom.value = b;
+    kinshipTo.value = a;
+    renderKinshipPath();
   });
 
   // Presets
-  btnAda.onClick.listen((_) => loadPreset('ada', btnAda, initialFocus: 'I5'));
+  btnAda.onClick.listen(
+    (_) => unawaited(loadPreset('ada', btnAda, initialFocus: 'I5')),
+  );
   btnTudor.onClick.listen(
-    (_) => loadPreset('tudor', btnTudor, initialFocus: 'I5'),
+    (_) => unawaited(loadPreset('tudor', btnTudor, initialFocus: 'I5')),
   );
   btnStarter.onClick.listen(
-    (_) => loadPreset('starter', btnStarter, initialFocus: 'I3'),
+    (_) => unawaited(loadPreset('starter', btnStarter, initialFocus: 'I3')),
   );
   btnEmpty.onClick.listen(
-    (_) => loadPreset('empty', btnEmpty, initialFocus: 'I1'),
+    (_) => unawaited(loadPreset('empty', btnEmpty, initialFocus: 'I1')),
   );
 
   // File import / export
@@ -1870,6 +2481,9 @@ void main() {
     reader.onLoadEnd.listen((_) {
       final text = (reader.result as JSString?)?.toDart;
       if (text != null) {
+        _inspectorSaveTimer?.cancel();
+        _inspectorSaveTimer = null;
+        _flushPendingInspectorSave = null;
         setActivePresetButton(null);
         selectedPersonId = null;
         activeRecordXref = null;
@@ -1904,8 +2518,8 @@ void main() {
   // Directory search
   directorySearch.onInput.listen((_) => renderDirectory());
 
-  setupTreeInteractions();
+  setupVisualizationInteractions();
 
   // Default preset centered on Ada Lovelace
-  loadPreset('ada', btnAda, initialFocus: 'I5');
+  unawaited(loadPreset('ada', btnAda, initialFocus: 'I5'));
 }

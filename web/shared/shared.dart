@@ -237,8 +237,10 @@ void setupTabs() {
       for (var j = 0; j < buttons.length; j++) {
         final btn = buttons.item(j) as HTMLElement;
         final body = bodies.item(j) as HTMLElement;
-        btn.classList.toggle('active', j == index);
-        body.classList.toggle('active', j == index);
+        final isSelected = j == index;
+        btn.classList.toggle('active', isSelected);
+        btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        body.classList.toggle('active', isSelected);
       }
     }
 
@@ -269,8 +271,62 @@ void setupShowcaseCards() {
   }
 }
 
-/// Initializes all shared features: analytics, markdown rendering, tabs, and showcase cards.
+@JS('CSS.supports')
+external bool _cssSupports(String conditionText);
+
+/// Measures the compact page header's expanded height and enables a
+/// scroll-collapse fallback when native CSS scroll-driven animations are
+/// unavailable or reduced motion is preferred.
+void setupHeader() {
+  final header = document.querySelector('header.page-header') as HTMLElement?;
+  if (header == null) return;
+
+  final rootStyle = (document.documentElement as HTMLElement?)?.style;
+  void measureHeader() {
+    header.classList.add('page-header--measuring');
+    final height = header.getBoundingClientRect().height;
+    header.classList.remove('page-header--measuring');
+    if (height > 0) {
+      rootStyle?.setProperty(
+        '--header-expanded-height',
+        '${height.toStringAsFixed(1)}px',
+      );
+    }
+  }
+
+  measureHeader();
+  window.addEventListener('resize', ((Event _) => measureHeader()).toJS);
+
+  var supportsScrollTimeline = false;
+  try {
+    supportsScrollTimeline = _cssSupports(
+      '(animation-timeline: scroll()) and (animation-range: 0% 100%)',
+    );
+  } catch (_) {
+    supportsScrollTimeline = false;
+  }
+  final reducedMotion = window
+      .matchMedia('(prefers-reduced-motion: reduce)')
+      .matches;
+  if (!supportsScrollTimeline || reducedMotion) {
+    var collapsed = false;
+    void updateCollapsed() {
+      final y = window.scrollY;
+      final next = collapsed ? y >= 16 : y > 48;
+      if (next != collapsed) {
+        collapsed = next;
+        header.classList.toggle('is-collapsed', collapsed);
+      }
+    }
+
+    updateCollapsed();
+    window.addEventListener('scroll', ((Event _) => updateCollapsed()).toJS);
+  }
+}
+
+/// Initializes all shared features: header, analytics, markdown rendering, tabs, and showcase cards.
 void initShared() {
+  setupHeader();
   injectAnalytics();
   renderMarkdownElements();
   setupTabs();
