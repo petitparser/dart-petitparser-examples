@@ -1,16 +1,34 @@
 import '../model.dart';
 
 /// Formats a [GrammarModel] as readable, round-trip-safe PEG/EBNF text.
-String printPeg(GrammarModel model) {
+///
+/// When [includeActionComments] is `true`, stripped semantic actions recorded
+/// in [ActionExpr] nodes are emitted as block comments.
+String printPeg(GrammarModel model, {bool includeActionComments = false}) {
   final buffer = StringBuffer();
   for (var i = 0; i < model.rules.length; i++) {
     if (i > 0) buffer.writeln();
-    _writeRule(buffer, model.rules[i]);
+    _writeRule(
+      buffer,
+      model.rules[i],
+      includeActionComments: includeActionComments,
+    );
   }
   return buffer.toString();
 }
 
-void _writeRule(StringBuffer buffer, GrammarRule rule) {
+/// Formats a single [GrammarRule] as PEG/EBNF text.
+String printPegRule(GrammarRule rule, {bool includeActionComments = false}) {
+  final buffer = StringBuffer();
+  _writeRule(buffer, rule, includeActionComments: includeActionComments);
+  return buffer.toString().trimRight();
+}
+
+void _writeRule(
+  StringBuffer buffer,
+  GrammarRule rule, {
+  required bool includeActionComments,
+}) {
   final doc = rule.docComment;
   if (doc != null && doc.isNotEmpty) {
     for (final line in doc.split('\n')) {
@@ -26,11 +44,13 @@ void _writeRule(StringBuffer buffer, GrammarRule rule) {
     for (var i = 0; i < expr.children.length; i++) {
       final prefix = i == 0 ? '    ' : '  / ';
       buffer.writeln(
-        '$prefix${_formatExpr(expr.children[i], _precChoice + 1)}',
+        '$prefix${_formatExpr(expr.children[i], _precChoice + 1, includeActionComments: includeActionComments)}',
       );
     }
   } else {
-    buffer.writeln('$header <- ${_formatExpr(expr, _precChoice)}');
+    buffer.writeln(
+      '$header <- ${_formatExpr(expr, _precChoice, includeActionComments: includeActionComments)}',
+    );
   }
 }
 
@@ -40,11 +60,23 @@ const _precPrefix = 3;
 const _precPostfix = 4;
 const _precPrimary = 5;
 
-String _formatExpr(GrammarExpr expr, int parentPrec) {
+String _formatExpr(
+  GrammarExpr expr,
+  int parentPrec, {
+  bool includeActionComments = false,
+}) {
   switch (expr) {
     case RefExpr(:final name, :final arguments):
       if (arguments.isEmpty) return name;
-      final args = arguments.map((a) => _formatExpr(a, _precChoice)).join(', ');
+      final args = arguments
+          .map(
+            (a) => _formatExpr(
+              a,
+              _precChoice,
+              includeActionComments: includeActionComments,
+            ),
+          )
+          .join(', ');
       return '$name($args)';
     case StringLiteralExpr(:final value, :final ignoreCase):
       final escaped = _escapePegString(value);
@@ -56,21 +88,48 @@ String _formatExpr(GrammarExpr expr, int parentPrec) {
     case FailureExpr(:final message):
       return "failure('${_escapePegString(message)}')";
     case SequenceExpr(:final children):
-      final body = children.map((c) => _formatExpr(c, _precSequence)).join(' ');
+      final body = children
+          .map(
+            (c) => _formatExpr(
+              c,
+              _precSequence,
+              includeActionComments: includeActionComments,
+            ),
+          )
+          .join(' ');
       return parentPrec > _precSequence ? '($body)' : body;
     case ChoiceExpr(:final children):
       final body = children
-          .map((c) => _formatExpr(c, _precChoice + 1))
+          .map(
+            (c) => _formatExpr(
+              c,
+              _precChoice + 1,
+              includeActionComments: includeActionComments,
+            ),
+          )
           .join(' / ');
       return parentPrec > _precChoice ? '($body)' : body;
     case LookaheadExpr(:final child, :final positive):
       final op = positive ? '&' : '!';
-      final body = '$op${_formatExpr(child, _precPrefix)}';
+      final body =
+          '$op${_formatExpr(child, _precPrefix, includeActionComments: includeActionComments)}';
       return parentPrec > _precPrefix ? '($body)' : body;
     case OptionalExpr(:final child):
-      return '${_formatExpr(child, _precPrimary)}?';
-    case RepeatExpr(:final child, :final min, :final max):
-      final target = _formatExpr(child, _precPrimary);
+      final body =
+          '${_formatExpr(child, _precPrimary, includeActionComments: includeActionComments)}?';
+      return parentPrec > _precPostfix ? '($body)' : body;
+    case RepeatExpr(
+      :final child,
+      :final min,
+      :final max,
+      :final mode,
+      :final limit,
+    ):
+      final target = _formatExpr(
+        child,
+        _precPrimary,
+        includeActionComments: includeActionComments,
+      );
       final quant = switch ((min, max)) {
         (0, null) => '*',
         (1, null) => '+',
@@ -78,11 +137,43 @@ String _formatExpr(GrammarExpr expr, int parentPrec) {
         (final n, null) => '{$n,}',
         (final n, final m) => '{$n,$m}',
       };
-      return '$target$quant';
-    case SeparatedExpr(:final element, :final separator):
-      final elem = _formatExpr(element, _precPrimary);
-      final sep = _formatExpr(separator, _precPrimary);
-      final body = '$elem % $sep';
+      final modeSuffix = switch (mode) {
+        RepeatMode.possessive => '',
+        RepeatMode.lazy =>
+          limit == null
+              ? '@lazy'
+              : '@lazy(${_formatExpr(limit, _precChoice, includeActionComments: includeActionComments)})',
+        RepeatMode.greedy =>
+          limit == null
+              ? '@greedy'
+              : '@greedy(${_formatExpr(limit, _precChoice, includeActionComments: includeActionComments)})',
+      };
+      final body = '$target$quant$modeSuffix';
+      return parentPrec > _precPostfix ? '($body)' : body;
+    case SeparatedExpr(
+      :final element,
+      :final separator,
+      :final min,
+      :final max,
+    ):
+      final elem = _formatExpr(
+        element,
+        _precPrimary,
+        includeActionComments: includeActionComments,
+      );
+      final sep = _formatExpr(
+        separator,
+        _precPrimary,
+        includeActionComments: includeActionComments,
+      );
+      final op = switch ((min, max)) {
+        (0, null) => '%',
+        (1, null) => '%+',
+        (final n, final m) when n == m => '%{$n}',
+        (final n, null) => '%{$n,}',
+        (final n, final m) => '%{$n,$m}',
+      };
+      final body = '$elem $op $sep';
       return parentPrec > _precPostfix ? '($body)' : body;
     case ModifierExpr(
       :final child,
@@ -92,17 +183,23 @@ String _formatExpr(GrammarExpr expr, int parentPrec) {
       :final label,
       :final message,
     ):
-      final target = _formatExpr(child, _precPostfix);
+      final target = _formatExpr(
+        child,
+        _precPostfix,
+        includeActionComments: includeActionComments,
+      );
       final mod = switch (kind) {
         GrammarModifier.trim => switch ((before, after)) {
           (null, null) => '@trim',
-          (final b?, null) => '@trim(${_formatExpr(b, _precChoice)})',
+          (final b?, null) =>
+            '@trim(${_formatExpr(b, _precChoice, includeActionComments: includeActionComments)})',
           (final b?, final a?) when b == a =>
-            '@trim(${_formatExpr(b, _precChoice)})',
-          (null, final a?) => '@trim(after: ${_formatExpr(a, _precChoice)})',
+            '@trim(${_formatExpr(b, _precChoice, includeActionComments: includeActionComments)})',
+          (null, final a?) =>
+            '@trim(after: ${_formatExpr(a, _precChoice, includeActionComments: includeActionComments)})',
           (final b?, final a?) =>
-            '@trim(${_formatExpr(b, _precChoice)}, '
-                '${_formatExpr(a, _precChoice)})',
+            '@trim(${_formatExpr(b, _precChoice, includeActionComments: includeActionComments)}, '
+                '${_formatExpr(a, _precChoice, includeActionComments: includeActionComments)})',
         },
         GrammarModifier.flatten =>
           message == null
@@ -113,8 +210,10 @@ String _formatExpr(GrammarExpr expr, int parentPrec) {
           message == null ? '@end' : "@end('${_escapePegString(message)}')",
         GrammarModifier.skip => () {
           final args = <String>[
-            if (before != null) 'before: ${_formatExpr(before, _precChoice)}',
-            if (after != null) 'after: ${_formatExpr(after, _precChoice)}',
+            if (before != null)
+              'before: ${_formatExpr(before, _precChoice, includeActionComments: includeActionComments)}',
+            if (after != null)
+              'after: ${_formatExpr(after, _precChoice, includeActionComments: includeActionComments)}',
           ];
           return args.isEmpty ? '' : '@skip(${args.join(', ')})';
         }(),
@@ -122,11 +221,24 @@ String _formatExpr(GrammarExpr expr, int parentPrec) {
           label == null ? '' : "@label('${_escapePegString(label)}')",
       };
       if (mod.isEmpty) {
-        return _formatExpr(child, parentPrec);
+        return _formatExpr(
+          child,
+          parentPrec,
+          includeActionComments: includeActionComments,
+        );
       }
-      return '$target$mod';
-    case ActionExpr(:final child):
-      return _formatExpr(child, parentPrec);
+      final body = '$target$mod';
+      return parentPrec > _precPostfix ? '($body)' : body;
+    case ActionExpr(:final child, :final summary, :final code):
+      final inner = _formatExpr(
+        child,
+        parentPrec,
+        includeActionComments: includeActionComments,
+      );
+      if (!includeActionComments) return inner;
+      final comment = code == null ? summary : '$summary: $code';
+      final safeComment = comment.replaceAll('*/', '* /');
+      return '$inner /* $safeComment */';
   }
 }
 

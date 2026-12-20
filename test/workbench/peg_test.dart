@@ -109,6 +109,35 @@ seqAfterMod <- word+@trim (digit+)
       check(runPlayground(compiled, '42!', ruleName: 'start').failureMessage)
           .equals('EOF expected');
     });
+
+    test(
+      'supports %+, %{m,n}, @lazy, @greedy, and modifier precedence on %',
+      () {
+        const source = '''
+start <- list eof
+list <- item %+ (','@trim)
+bounded <- digit %{2,3} ':'
+comment <- '/*' any*@lazy('*/') '*/'
+greedy <- any+@greedy('!') '!'
+item <- digit+
+''';
+        final model = parsePeg(source, name: 'V2Peg');
+        final printed = printPeg(model);
+        check(parsePeg(printed, name: 'V2Peg')).equals(model);
+
+        final compiled = compileGrammar(model);
+        check(compiled.isSafeToRun).isTrue;
+        check(runPlayground(compiled, '1, 2, 3').succeeded).isTrue;
+        check(runPlayground(compiled, '').succeeded).isFalse;
+        check(
+          runPlayground(compiled, '/* hi */', ruleName: 'comment').succeeded,
+        ).isTrue;
+        check(runPlayground(compiled, '1:2', ruleName: 'bounded').succeeded)
+            .isTrue;
+        check(runPlayground(compiled, '1', ruleName: 'bounded').succeeded)
+            .isFalse;
+      },
+    );
   });
 
   group('highlightPegHtml', () {

@@ -1,14 +1,20 @@
+import 'compiler.dart';
 import 'model.dart';
 
 /// Exports a [GrammarModel] as idiomatic Dart 3 `GrammarDefinition` source code.
+///
+/// When [preserveActionComments] is `true`, stripped semantic actions recorded
+/// on [ActionExpr] nodes are re-emitted as comments above their rule.
 String exportDartGrammar(
   GrammarModel model, {
   String? className,
   bool includeImports = true,
+  bool preserveActionComments = true,
 }) {
   final resolvedClass = _sanitizeClassName(
     className ?? '${model.name}Definition',
   );
+  final nameMap = _buildDartNameMap(model.rules);
   final buffer = StringBuffer();
   if (includeImports) {
     buffer.writeln("import 'package:petitparser/petitparser.dart';");
@@ -19,8 +25,10 @@ String exportDartGrammar(
   final startName = model.effectiveStartRule;
   final hasStartRule = model.ruleByName('start') != null;
   if (!hasStartRule && startName != null) {
+    final mappedStart =
+        nameMap[startName] ?? _sanitizeDartIdentifier(startName);
     buffer.writeln('  @override');
-    buffer.writeln('  Parser<Object?> start() => ref0($startName);');
+    buffer.writeln('  Parser<Object?> start() => ref0($mappedStart);');
     buffer.writeln();
   }
 
@@ -30,8 +38,9 @@ String exportDartGrammar(
 
   for (var i = 0; i < model.rules.length; i++) {
     final rule = model.rules[i];
+    final dartName = nameMap[rule.name] ?? _sanitizeDartIdentifier(rule.name);
     if (i > 0) buffer.writeln();
-    if (rule.name == 'start' && rule.parameters.isEmpty) {
+    if (dartName == 'start' && rule.parameters.isEmpty) {
       buffer.writeln('  @override');
     }
     final doc = rule.docComment;
@@ -40,24 +49,98 @@ String exportDartGrammar(
         buffer.writeln('  /// $line');
       }
     }
-    final actionComments = <String>[];
-    _collectActionSummaries(rule.expression, actionComments);
-    if (actionComments.isNotEmpty) {
-      buffer.writeln('  // Stripped action(s): ${actionComments.join(', ')}');
+    if (preserveActionComments) {
+      final actionComments = <String>[];
+      _collectActionSummaries(rule.expression, actionComments);
+      if (actionComments.isNotEmpty) {
+        buffer.writeln('  // Stripped action(s): ${actionComments.join(', ')}');
+      }
     }
+    final paramMap = {
+      for (final p in rule.parameters) p: _sanitizeDartIdentifier(p),
+    };
     final paramsSig = rule.parameters
-        .map((p) => 'Parser<Object?> $p')
+        .map((p) => 'Parser<Object?> ${paramMap[p]}')
         .join(', ');
     final exprCode = _emitExpr(
       rule.expression,
-      paramSet: rule.parameters.toSet(),
+      paramMap: paramMap,
+      nameMap: nameMap,
       paramArity: paramRules,
     );
-    buffer.writeln('  Parser<Object?> ${rule.name}($paramsSig) => $exprCode;');
+    buffer.writeln('  Parser<Object?> $dartName($paramsSig) => $exprCode;');
   }
 
   buffer.writeln('}');
   return buffer.toString();
+}
+
+const _dartReservedWords = <String>{
+  'assert',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'default',
+  'do',
+  'else',
+  'enum',
+  'extends',
+  'false',
+  'final',
+  'finally',
+  'for',
+  'if',
+  'in',
+  'is',
+  'new',
+  'null',
+  'rethrow',
+  'return',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'var',
+  'void',
+  'while',
+  'with',
+};
+
+Map<String, String> _buildDartNameMap(List<GrammarRule> rules) {
+  final map = <String, String>{};
+  final used = <String>{};
+  for (final rule in rules) {
+    var candidate = _sanitizeDartIdentifier(rule.name);
+    if (!used.add(candidate)) {
+      var idx = 2;
+      while (!used.add('${candidate}_$idx')) {
+        idx++;
+      }
+      candidate = '${candidate}_$idx';
+    }
+    map[rule.name] = candidate;
+  }
+  return map;
+}
+
+String _sanitizeDartIdentifier(String raw) {
+  var cleaned = raw
+      .replaceAll('-', '_')
+      .replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
+  if (cleaned.isEmpty) return 'rule';
+  final first = cleaned.codeUnitAt(0);
+  if (first >= 0x30 && first <= 0x39) {
+    cleaned = 'r_$cleaned';
+  }
+  if (_dartReservedWords.contains(cleaned)) {
+    cleaned = '${cleaned}_rule';
+  }
+  return cleaned;
 }
 
 String _sanitizeClassName(String raw) {
@@ -73,8 +156,13 @@ String _sanitizeClassName(String raw) {
 }
 
 void _collectActionSummaries(GrammarExpr expr, List<String> out) {
-  if (expr is ActionExpr && !out.contains(expr.summary)) {
-    out.add(expr.summary);
+  if (expr is ActionExpr) {
+    final label = expr.code == null
+        ? expr.summary
+        : '${expr.summary}(${expr.code})';
+    if (!out.contains(label)) {
+      out.add(label);
+    }
   }
   for (final child in expr.childExpressions) {
     _collectActionSummaries(child, out);
@@ -83,22 +171,29 @@ void _collectActionSummaries(GrammarExpr expr, List<String> out) {
 
 String _emitExpr(
   GrammarExpr expr, {
-  required Set<String> paramSet,
+  required Map<String, String> paramMap,
+  required Map<String, String> nameMap,
   required Map<String, int> paramArity,
 }) {
+  String sub(GrammarExpr e) => _emitExpr(
+    e,
+    paramMap: paramMap,
+    nameMap: nameMap,
+    paramArity: paramArity,
+  );
+
   switch (expr) {
     case RefExpr(:final name, :final arguments):
-      if (arguments.isEmpty && paramSet.contains(name)) {
-        return name;
+      if (arguments.isEmpty && paramMap.containsKey(name)) {
+        return paramMap[name]!;
       }
+      final dartName = nameMap[name] ?? _sanitizeDartIdentifier(name);
       final refFn = 'ref${arguments.length}';
       if (arguments.isEmpty) {
-        return '$refFn($name)';
+        return '$refFn($dartName)';
       }
-      final args = arguments
-          .map((a) => _emitExpr(a, paramSet: paramSet, paramArity: paramArity))
-          .join(', ');
-      return '$refFn($name, $args)';
+      final args = arguments.map(sub).join(', ');
+      return '$refFn($dartName, $args)';
 
     case StringLiteralExpr(:final value, :final ignoreCase):
       final escaped = _escapeDartString(value);
@@ -110,7 +205,13 @@ String _emitExpr(
           : "string('$escaped')";
 
     case CharClassExpr(:final pattern):
-      return "pattern('${_escapeDartString(pattern)}')";
+      try {
+        final normalized = normalizeCharClassPattern(pattern);
+        if (normalized == null) return "char('^')";
+        return "pattern('${_escapeDartString(normalized)}')";
+      } on FormatException {
+        return "pattern('${_escapeDartString(pattern)}')";
+      }
 
     case BuiltinCharExpr(:final kind):
       return switch (kind) {
@@ -130,9 +231,7 @@ String _emitExpr(
       return "failure(message: '${_escapeDartString(message)}')";
 
     case SequenceExpr(:final children):
-      final items = children
-          .map((c) => _emitExpr(c, paramSet: paramSet, paramArity: paramArity))
-          .toList();
+      final items = children.map(sub).toList();
       if (items.isEmpty) return 'epsilon()';
       if (items.length == 1) return items.first;
       if (items.length <= 9) {
@@ -141,9 +240,7 @@ String _emitExpr(
       return '[${items.join(', ')}].toSequenceParser()';
 
     case ChoiceExpr(:final children):
-      final items = children
-          .map((c) => _emitExpr(c, paramSet: paramSet, paramArity: paramArity))
-          .toList();
+      final items = children.map(sub).toList();
       if (items.isEmpty) return "failure(message: 'empty choice')";
       if (items.length == 1) return items.first;
       return '[${items.join(', ')}].toChoiceParser()';
@@ -155,11 +252,7 @@ String _emitExpr(
       :final mode,
       :final limit,
     ):
-      final inner = _emitExpr(
-        child,
-        paramSet: paramSet,
-        paramArity: paramArity,
-      );
+      final inner = sub(child);
       if (mode == RepeatMode.possessive) {
         return switch ((min, max)) {
           (0, null) => '$inner.star()',
@@ -169,9 +262,7 @@ String _emitExpr(
           (final n, final m) => '$inner.repeat($n, $m)',
         };
       }
-      final limitCode = limit == null
-          ? 'endOfInput()'
-          : _emitExpr(limit, paramSet: paramSet, paramArity: paramArity);
+      final limitCode = limit == null ? 'endOfInput()' : sub(limit);
       final suffix = mode == RepeatMode.greedy ? 'Greedy' : 'Lazy';
       return switch ((min, max)) {
         (0, null) => '$inner.star$suffix($limitCode)',
@@ -186,30 +277,18 @@ String _emitExpr(
       :final min,
       :final max,
     ):
-      final elem = _emitExpr(
-        element,
-        paramSet: paramSet,
-        paramArity: paramArity,
-      );
-      final sep = _emitExpr(
-        separator,
-        paramSet: paramSet,
-        paramArity: paramArity,
-      );
+      final elem = sub(element);
+      final sep = sub(separator);
       if (min == 0 && max == null) return '$elem.starSeparated($sep)';
       if (min == 1 && max == null) return '$elem.plusSeparated($sep)';
       final maxCode = max?.toString() ?? 'unbounded';
       return '$elem.repeatSeparated($sep, $min, $maxCode)';
 
     case OptionalExpr(:final child):
-      return '${_emitExpr(child, paramSet: paramSet, paramArity: paramArity)}.optional()';
+      return '${sub(child)}.optional()';
 
     case LookaheadExpr(:final child, :final positive):
-      final inner = _emitExpr(
-        child,
-        paramSet: paramSet,
-        paramArity: paramArity,
-      );
+      final inner = sub(child);
       return positive ? '$inner.and()' : '$inner.not()';
 
     case ModifierExpr(
@@ -220,19 +299,16 @@ String _emitExpr(
       :final label,
       :final message,
     ):
-      final inner = _emitExpr(
-        child,
-        paramSet: paramSet,
-        paramArity: paramArity,
-      );
+      final inner = sub(child);
       return switch (kind) {
         GrammarModifier.trim => () {
           if (before == null && after == null) return '$inner.trim()';
+          if (before == null && after != null) {
+            return '$inner.trim(null, ${sub(after)})';
+          }
           final args = [
-            if (before != null)
-              _emitExpr(before, paramSet: paramSet, paramArity: paramArity),
-            if (after != null)
-              _emitExpr(after, paramSet: paramSet, paramArity: paramArity),
+            if (before != null) sub(before),
+            if (after != null) sub(after),
           ];
           return '$inner.trim(${args.join(', ')})';
         }(),
@@ -247,10 +323,8 @@ String _emitExpr(
               : "$inner.end(message: '${_escapeDartString(message)}')",
         GrammarModifier.skip => () {
           final args = [
-            if (before != null)
-              'before: ${_emitExpr(before, paramSet: paramSet, paramArity: paramArity)}',
-            if (after != null)
-              'after: ${_emitExpr(after, paramSet: paramSet, paramArity: paramArity)}',
+            if (before != null) 'before: ${sub(before)}',
+            if (after != null) 'after: ${sub(after)}',
           ];
           return '$inner.skip(${args.join(', ')})';
         }(),
@@ -261,7 +335,7 @@ String _emitExpr(
       };
 
     case ActionExpr(:final child):
-      return _emitExpr(child, paramSet: paramSet, paramArity: paramArity);
+      return sub(child);
   }
 }
 
@@ -288,9 +362,12 @@ String _escapeDartString(String value) {
       case 0x5C: // \
         buffer.write(r'\\');
       default:
-        if (code < 0x20 || code == 0x7F) {
+        if (code < 0x20 || (code >= 0x7F && code <= 0x9F)) {
           buffer.write(r'\x');
           buffer.write(code.toRadixString(16).padLeft(2, '0'));
+        } else if (code >= 0xD800 && code <= 0xDFFF || code >= 0xFFFE) {
+          buffer.write(r'\u');
+          buffer.write(code.toRadixString(16).padLeft(4, '0'));
         } else {
           buffer.writeCharCode(code);
         }

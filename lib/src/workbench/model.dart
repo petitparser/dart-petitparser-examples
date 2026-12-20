@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
@@ -27,6 +29,20 @@ final class ImportDiagnostic {
 
   /// Optional name of the grammar rule associated with this diagnostic.
   final String? ruleName;
+
+  /// Serializes this diagnostic to a JSON-compatible map.
+  Map<String, Object?> toJson() => {
+    'severity': severity.name,
+    'message': message,
+    if (ruleName != null) 'ruleName': ruleName,
+  };
+
+  /// Deserializes an [ImportDiagnostic] from a JSON map.
+  factory fromJson(Map<String, Object?> json) => ImportDiagnostic(
+    DiagnosticSeverity.values.byName(json['severity'] as String),
+    json['message'] as String,
+    ruleName: json['ruleName'] as String?,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -102,6 +118,39 @@ final class GrammarModel {
     diagnostics: diagnostics ?? this.diagnostics,
   );
 
+  /// Serializes this model to a JSON-compatible map.
+  Map<String, Object?> toJson() => {
+    'version': 1,
+    'name': name,
+    if (startRule != null) 'startRule': startRule,
+    'rules': [for (final rule in rules) rule.toJson()],
+    if (diagnostics.isNotEmpty)
+      'diagnostics': [for (final d in diagnostics) d.toJson()],
+  };
+
+  /// Deserializes a [GrammarModel] from a JSON map.
+  factory fromJson(Map<String, Object?> json) {
+    final rawRules = json['rules'];
+    if (rawRules is! List) {
+      throw const FormatException('Expected "rules" array in grammar JSON.');
+    }
+    final rawDiags = json['diagnostics'];
+    return GrammarModel(
+      name: (json['name'] as String?) ?? 'Grammar',
+      startRule: json['startRule'] as String?,
+      rules: [
+        for (final item in rawRules)
+          GrammarRule.fromJson(item as Map<String, Object?>),
+      ],
+      diagnostics: rawDiags is List
+          ? [
+              for (final item in rawDiags)
+                ImportDiagnostic.fromJson(item as Map<String, Object?>),
+            ]
+          : const [],
+    );
+  }
+
   @override
   bool operator ==(Object other) {
     const listEq = ListEquality<Object?>();
@@ -147,6 +196,26 @@ final class GrammarRule {
 
   /// Optional documentation comment associated with this rule.
   final String? docComment;
+
+  /// Serializes this rule to a JSON-compatible map.
+  Map<String, Object?> toJson() => {
+    'name': name,
+    if (parameters.isNotEmpty) 'parameters': parameters,
+    'expression': expression.toJson(),
+    if (docComment != null) 'docComment': docComment,
+  };
+
+  /// Deserializes a [GrammarRule] from a JSON map.
+  factory fromJson(Map<String, Object?> json) => GrammarRule(
+    name: json['name'] as String,
+    parameters: json['parameters'] is List
+        ? [for (final p in json['parameters'] as List) p as String]
+        : const [],
+    expression: GrammarExpr.fromJson(
+      json['expression'] as Map<String, Object?>,
+    ),
+    docComment: json['docComment'] as String?,
+  );
 
   @override
   bool operator ==(Object other) {
@@ -248,6 +317,87 @@ sealed class GrammarExpr {
 
   /// Direct child expressions referenced by this node.
   Iterable<GrammarExpr> get childExpressions;
+
+  /// Serializes this expression node to a JSON-compatible map.
+  Map<String, Object?> toJson();
+
+  /// Deserializes a [GrammarExpr] from a JSON map.
+  factory fromJson(Map<String, Object?> json) {
+    final type = json['type'];
+    return switch (type) {
+      'ref' => RefExpr(
+        json['name'] as String,
+        arguments: json['arguments'] is List
+            ? [
+                for (final arg in json['arguments'] as List)
+                  GrammarExpr.fromJson(arg as Map<String, Object?>),
+              ]
+            : const [],
+      ),
+      'string' => StringLiteralExpr(
+        json['value'] as String,
+        ignoreCase: (json['ignoreCase'] as bool?) ?? false,
+      ),
+      'charClass' => CharClassExpr(json['pattern'] as String),
+      'builtin' => BuiltinCharExpr(
+        BuiltinChar.values.byName(json['kind'] as String),
+      ),
+      'failure' => FailureExpr(json['message'] as String),
+      'sequence' => SequenceExpr([
+        for (final c in json['children'] as List)
+          GrammarExpr.fromJson(c as Map<String, Object?>),
+      ]),
+      'choice' => ChoiceExpr([
+        for (final c in json['children'] as List)
+          GrammarExpr.fromJson(c as Map<String, Object?>),
+      ]),
+      'repeat' => RepeatExpr(
+        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+        json['min'] as int,
+        json['max'] as int?,
+        mode: json['mode'] is String
+            ? RepeatMode.values.byName(json['mode'] as String)
+            : RepeatMode.possessive,
+        limit: json['limit'] is Map<String, Object?>
+            ? GrammarExpr.fromJson(json['limit'] as Map<String, Object?>)
+            : null,
+      ),
+      'separated' => SeparatedExpr(
+        GrammarExpr.fromJson(json['element'] as Map<String, Object?>),
+        GrammarExpr.fromJson(json['separator'] as Map<String, Object?>),
+        min: (json['min'] as int?) ?? 0,
+        max: json['max'] as int?,
+        includeSeparators: (json['includeSeparators'] as bool?) ?? true,
+        optionalSeparatorAtEnd:
+            (json['optionalSeparatorAtEnd'] as bool?) ?? false,
+      ),
+      'optional' => OptionalExpr(
+        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+      ),
+      'lookahead' => LookaheadExpr(
+        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+        positive: json['positive'] as bool,
+      ),
+      'modifier' => ModifierExpr(
+        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+        GrammarModifier.values.byName(json['kind'] as String),
+        before: json['before'] is Map<String, Object?>
+            ? GrammarExpr.fromJson(json['before'] as Map<String, Object?>)
+            : null,
+        after: json['after'] is Map<String, Object?>
+            ? GrammarExpr.fromJson(json['after'] as Map<String, Object?>)
+            : null,
+        label: json['label'] as String?,
+        message: json['message'] as String?,
+      ),
+      'action' => ActionExpr(
+        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+        json['summary'] as String,
+        code: json['code'] as String?,
+      ),
+      _ => throw FormatException('Unknown grammar expression type "$type".'),
+    };
+  }
 }
 
 /// A reference to another rule (or formal parameter) by [name].
@@ -263,6 +413,14 @@ final class RefExpr extends GrammarExpr {
 
   @override
   Iterable<GrammarExpr> get childExpressions => arguments;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'ref',
+    'name': name,
+    if (arguments.isNotEmpty)
+      'arguments': [for (final a in arguments) a.toJson()],
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -294,6 +452,13 @@ final class StringLiteralExpr extends GrammarExpr {
   Iterable<GrammarExpr> get childExpressions => const [];
 
   @override
+  Map<String, Object?> toJson() => {
+    'type': 'string',
+    'value': value,
+    if (ignoreCase) 'ignoreCase': true,
+  };
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is StringLiteralExpr &&
@@ -319,6 +484,9 @@ final class CharClassExpr extends GrammarExpr {
   Iterable<GrammarExpr> get childExpressions => const [];
 
   @override
+  Map<String, Object?> toJson() => {'type': 'charClass', 'pattern': pattern};
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is CharClassExpr && pattern == other.pattern;
@@ -342,6 +510,9 @@ final class BuiltinCharExpr extends GrammarExpr {
   Iterable<GrammarExpr> get childExpressions => const [];
 
   @override
+  Map<String, Object?> toJson() => {'type': 'builtin', 'kind': kind.name};
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) || other is BuiltinCharExpr && kind == other.kind;
 
@@ -362,6 +533,9 @@ final class FailureExpr extends GrammarExpr {
 
   @override
   Iterable<GrammarExpr> get childExpressions => const [];
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'failure', 'message': message};
 
   @override
   bool operator ==(Object other) =>
@@ -387,6 +561,12 @@ final class SequenceExpr extends GrammarExpr {
   Iterable<GrammarExpr> get childExpressions => children;
 
   @override
+  Map<String, Object?> toJson() => {
+    'type': 'sequence',
+    'children': [for (final c in children) c.toJson()],
+  };
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is SequenceExpr && _exprListEq.equals(children, other.children);
@@ -408,6 +588,12 @@ final class ChoiceExpr extends GrammarExpr {
 
   @override
   Iterable<GrammarExpr> get childExpressions => children;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'choice',
+    'children': [for (final c in children) c.toJson()],
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -449,6 +635,16 @@ final class RepeatExpr extends GrammarExpr {
 
   @override
   Iterable<GrammarExpr> get childExpressions => [child, ?limit];
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'repeat',
+    'child': child.toJson(),
+    'min': min,
+    if (max != null) 'max': max,
+    if (mode != RepeatMode.possessive) 'mode': mode.name,
+    if (limit != null) 'limit': limit!.toJson(),
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -504,6 +700,17 @@ final class SeparatedExpr extends GrammarExpr {
   Iterable<GrammarExpr> get childExpressions => [element, separator];
 
   @override
+  Map<String, Object?> toJson() => {
+    'type': 'separated',
+    'element': element.toJson(),
+    'separator': separator.toJson(),
+    if (min != 0) 'min': min,
+    if (max != null) 'max': max,
+    if (!includeSeparators) 'includeSeparators': false,
+    if (optionalSeparatorAtEnd) 'optionalSeparatorAtEnd': true,
+  };
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is SeparatedExpr &&
@@ -540,6 +747,12 @@ final class OptionalExpr extends GrammarExpr {
   Iterable<GrammarExpr> get childExpressions => [child];
 
   @override
+  Map<String, Object?> toJson() => {
+    'type': 'optional',
+    'child': child.toJson(),
+  };
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) || other is OptionalExpr && child == other.child;
 
@@ -563,6 +776,13 @@ final class LookaheadExpr extends GrammarExpr {
 
   @override
   Iterable<GrammarExpr> get childExpressions => [child];
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'lookahead',
+    'child': child.toJson(),
+    'positive': positive,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -612,6 +832,17 @@ final class ModifierExpr extends GrammarExpr {
   Iterable<GrammarExpr> get childExpressions => [child, ?before, ?after];
 
   @override
+  Map<String, Object?> toJson() => {
+    'type': 'modifier',
+    'child': child.toJson(),
+    'kind': kind.name,
+    if (before != null) 'before': before!.toJson(),
+    if (after != null) 'after': after!.toJson(),
+    if (label != null) 'label': label,
+    if (message != null) 'message': message,
+  };
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ModifierExpr &&
@@ -635,7 +866,7 @@ final class ModifierExpr extends GrammarExpr {
 /// Dart grammars remain executable in the browser.
 final class ActionExpr extends GrammarExpr {
   /// Creates an [ActionExpr].
-  const new(this.child, this.summary);
+  const new(this.child, this.summary, {this.code});
 
   /// Underlying parser expression.
   final GrammarExpr child;
@@ -643,17 +874,49 @@ final class ActionExpr extends GrammarExpr {
   /// Short description of the stripped action (for example, `'map3'`).
   final String summary;
 
+  /// Optional preserved source snippet of the stripped semantic action.
+  final String? code;
+
   @override
   Iterable<GrammarExpr> get childExpressions => [child];
 
   @override
+  Map<String, Object?> toJson() => {
+    'type': 'action',
+    'child': child.toJson(),
+    'summary': summary,
+    if (code != null) 'code': code,
+  };
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is ActionExpr && child == other.child && summary == other.summary;
+      other is ActionExpr &&
+          child == other.child &&
+          summary == other.summary &&
+          code == other.code;
 
   @override
-  int get hashCode => Object.hash(ActionExpr, child, summary);
+  int get hashCode => Object.hash(ActionExpr, child, summary, code);
 
   @override
-  String toString() => '$child /* $summary */';
+  String toString() =>
+      code == null ? '$child /* $summary */' : '$child /* $summary: $code */';
+}
+
+/// Encodes [model] as a JSON IR string.
+String encodeGrammarJson(GrammarModel model, {bool pretty = true}) => pretty
+    ? const JsonEncoder.withIndent('  ').convert(model.toJson())
+    : jsonEncode(model.toJson());
+
+/// Decodes a JSON IR string produced by [encodeGrammarJson] into a
+/// [GrammarModel].
+///
+/// Throws a [FormatException] if [source] is not valid grammar JSON.
+GrammarModel decodeGrammarJson(String source) {
+  final decoded = jsonDecode(source);
+  if (decoded is! Map<String, Object?>) {
+    throw const FormatException('Expected a JSON object at top level.');
+  }
+  return GrammarModel.fromJson(decoded);
 }

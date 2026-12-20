@@ -37,11 +37,12 @@ const Map<String, BuiltinChar> _builtins = {
 /// `failure('msg')`, and `#`, `//`, and `/* ... */` comments.
 class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
   @override
-  Parser<GrammarModel> start() => seq3(
-    ref0(hidden),
-    ref0(rule).plus(),
-    ref0(hidden),
-  ).end().map3((_, rules, _) => GrammarModel(rules: rules));
+  Parser<GrammarModel> start() =>
+      seq3(ref0(hidden), ref0(rule).plus(), ref0(hidden)).end().map3(
+        (_, rules, _) => GrammarModel(
+          rules: [for (final r in rules) _resolveShadowedParams(r)],
+        ),
+      );
 
   /// Whitespace and comments (`# ...`, `// ...`, `/* ... */`).
   Parser<void> hidden() => ref0(hiddenItem).star();
@@ -145,12 +146,37 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
           (GrammarExpr e) => OptionalExpr(e),
     ),
     ref0(repeatRangeOp),
-    seq2(ref1(token, char('%')), ref0(primary)).map2(
-      (_, sep) =>
-          (GrammarExpr e) => SeparatedExpr(e, sep),
-    ),
+    ref0(separatedOp),
     ref0(modifierOp),
   ].toChoiceParser();
+
+  Parser<GrammarExpr Function(GrammarExpr)> separatedOp() =>
+      seq3(
+        char('%'),
+        [
+          char('+').map((_) => (1, null as int?)),
+          seq3(
+            ref1(token, char('{')),
+            seq2(
+              ref1(token, ref0(integer)),
+              seq2(
+                ref1(token, char(',')),
+                ref1(token, ref0(integer)).optional(),
+              ).optional(),
+            ),
+            ref1(token, char('}')),
+          ).map3((_, bounds, _) {
+            final (min, maxPart) = bounds;
+            if (maxPart == null) return (min, min as int?);
+            return (min, maxPart.$2);
+          }),
+        ].toChoiceParser().optional(),
+        ref0(primary).skip(before: ref0(hidden)),
+      ).map3((_, bounds, sep) {
+        final min = bounds?.$1 ?? 0;
+        final max = bounds?.$2;
+        return (GrammarExpr e) => SeparatedExpr(e, sep, min: min, max: max);
+      });
 
   Parser<GrammarExpr Function(GrammarExpr)> repeatRangeOp() =>
       seq3(
@@ -235,6 +261,38 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
             GrammarModifier.label,
             label: stringArg('label'),
           ),
+          'lazy' => (GrammarExpr e) {
+            final limit = named('limit') ?? positional.firstOrNull;
+            if (e is RepeatExpr) {
+              return RepeatExpr(
+                e.child,
+                e.min,
+                e.max,
+                mode: RepeatMode.lazy,
+                limit: limit,
+              );
+            }
+            return RepeatExpr(e, 0, null, mode: RepeatMode.lazy, limit: limit);
+          },
+          'greedy' => (GrammarExpr e) {
+            final limit = named('limit') ?? positional.firstOrNull;
+            if (e is RepeatExpr) {
+              return RepeatExpr(
+                e.child,
+                e.min,
+                e.max,
+                mode: RepeatMode.greedy,
+                limit: limit,
+              );
+            }
+            return RepeatExpr(
+              e,
+              0,
+              null,
+              mode: RepeatMode.greedy,
+              limit: limit,
+            );
+          },
           _ => throw FormatException('Unknown modifier @$name'),
         };
       });
@@ -257,10 +315,12 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
 
   Parser<String> modifierName() => [
     string('flatten'),
+    string('greedy'),
     string('token'),
+    string('label'),
     string('trim'),
     string('skip'),
-    string('label'),
+    string('lazy'),
     string('end'),
   ].toChoiceParser().skip(after: word().not());
 
@@ -378,3 +438,94 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
   Parser<int> integer() =>
       digit().plusString(message: 'integer expected').map(int.parse);
 }
+
+GrammarRule _resolveShadowedParams(GrammarRule rule) {
+  if (rule.parameters.isEmpty) return rule;
+  final shadowed = {
+    for (final p in rule.parameters)
+      if (_builtins.containsKey(p)) p,
+  };
+  if (shadowed.isEmpty) return rule;
+  return GrammarRule(
+    name: rule.name,
+    parameters: rule.parameters,
+    expression: _replaceShadowedBuiltins(rule.expression, shadowed),
+    docComment: rule.docComment,
+  );
+}
+
+GrammarExpr _replaceShadowedBuiltins(
+  GrammarExpr expr,
+  Set<String> shadowed,
+) => switch (expr) {
+  BuiltinCharExpr(:final kind) when shadowed.contains(kind.name) => RefExpr(
+    kind.name,
+  ),
+  RefExpr(:final name, :final arguments) => RefExpr(
+    name,
+    arguments: [
+      for (final a in arguments) _replaceShadowedBuiltins(a, shadowed),
+    ],
+  ),
+  SequenceExpr(:final children) => SequenceExpr([
+    for (final c in children) _replaceShadowedBuiltins(c, shadowed),
+  ]),
+  ChoiceExpr(:final children) => ChoiceExpr([
+    for (final c in children) _replaceShadowedBuiltins(c, shadowed),
+  ]),
+  RepeatExpr(:final child, :final min, :final max, :final mode, :final limit) =>
+    RepeatExpr(
+      _replaceShadowedBuiltins(child, shadowed),
+      min,
+      max,
+      mode: mode,
+      limit: limit == null ? null : _replaceShadowedBuiltins(limit, shadowed),
+    ),
+  SeparatedExpr(
+    :final element,
+    :final separator,
+    :final min,
+    :final max,
+    :final includeSeparators,
+    :final optionalSeparatorAtEnd,
+  ) =>
+    SeparatedExpr(
+      _replaceShadowedBuiltins(element, shadowed),
+      _replaceShadowedBuiltins(separator, shadowed),
+      min: min,
+      max: max,
+      includeSeparators: includeSeparators,
+      optionalSeparatorAtEnd: optionalSeparatorAtEnd,
+    ),
+  OptionalExpr(:final child) => OptionalExpr(
+    _replaceShadowedBuiltins(child, shadowed),
+  ),
+  LookaheadExpr(:final child, :final positive) => LookaheadExpr(
+    _replaceShadowedBuiltins(child, shadowed),
+    positive: positive,
+  ),
+  ModifierExpr(
+    :final child,
+    :final kind,
+    :final before,
+    :final after,
+    :final label,
+    :final message,
+  ) =>
+    ModifierExpr(
+      _replaceShadowedBuiltins(child, shadowed),
+      kind,
+      before: before == null
+          ? null
+          : _replaceShadowedBuiltins(before, shadowed),
+      after: after == null ? null : _replaceShadowedBuiltins(after, shadowed),
+      label: label,
+      message: message,
+    ),
+  ActionExpr(:final child, :final summary, :final code) => ActionExpr(
+    _replaceShadowedBuiltins(child, shadowed),
+    summary,
+    code: code,
+  ),
+  _ => expr,
+};

@@ -16,6 +16,9 @@ enum DependencyLayoutKind {
 
   /// Rooted tree/forest layout.
   tree,
+
+  /// Concentric radial layout around the start rule.
+  radial,
 }
 
 /// Call-graph representation of rule references inside a [GrammarModel].
@@ -192,6 +195,15 @@ String renderDependencyGraphSvg(
       vertexDistance: 28,
       layerDistance: 48,
     ),
+    DependencyLayoutKind.radial => RadialLayout<String>(
+      root:
+          depGraph.startRule != null &&
+              graph.vertices.contains(depGraph.startRule)
+          ? depGraph.startRule
+          : null,
+      vertexDistance: 36,
+      layerDistance: 84,
+    ),
   };
 
   final result = graph.layout(
@@ -199,7 +211,9 @@ String renderDependencyGraphSvg(
     vertexSize: sizeOf,
     packComponents: true,
     componentDirection: LayoutOrientation.leftToRight,
-    removeOverlaps: layout == DependencyLayoutKind.stress,
+    removeOverlaps:
+        layout == DependencyLayoutKind.stress ||
+        layout == DependencyLayoutKind.radial,
     normalize: true,
   );
 
@@ -313,6 +327,7 @@ String renderDependencyGraphSvg(
           .successorsOf(edge.target)
           .contains(edge.source);
       if (layout == DependencyLayoutKind.stress ||
+          layout == DependencyLayoutKind.radial ||
           (dst.y - src.y).abs() < 1.0) {
         final start = _clipToRectBorder(
           src.x,

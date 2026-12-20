@@ -3,6 +3,7 @@ import 'package:petitparser/debug.dart';
 import 'package:petitparser/petitparser.dart';
 import 'package:petitparser/reflection.dart';
 
+import 'diagnostics.dart';
 import 'model.dart';
 
 /// Compiled, statically analyzed representation of a [GrammarModel].
@@ -47,16 +48,19 @@ final class CompiledGrammar {
   RuleAnalysis? analyzeRule(String ruleName) {
     final target = rules[ruleName];
     if (target == null) return null;
-    final nullable = analyzer.isNullable(target);
-    final first = _formatTerminalSet(analyzer.firstSet(target));
-    final follow = _formatTerminalSet(analyzer.followSet(target));
-    final cycle = analyzer
+    final inRootGraph = analyzer.parsers.contains(target);
+    final ruleAnalyzer = inRootGraph ? analyzer : Analyzer(target);
+    final ruleIssues = inRootGraph ? lintIssues : linter(target);
+    final nullable = ruleAnalyzer.isNullable(target);
+    final first = _formatTerminalSet(ruleAnalyzer.firstSet(target));
+    final follow = _formatTerminalSet(ruleAnalyzer.followSet(target));
+    final cycle = ruleAnalyzer
         .cycleSet(target)
         .map((p) => p is LabeledParser ? p.label : describeParser(p))
         .toList();
     final scopedIssues = <LinterIssue>[];
-    final reachable = analyzer.allChildren(target);
-    for (final issue in lintIssues) {
+    final reachable = ruleAnalyzer.allChildren(target);
+    for (final issue in ruleIssues) {
       if (issue.parser == target || reachable.contains(issue.parser)) {
         scopedIssues.add(issue);
       }
@@ -188,8 +192,13 @@ final class PlaygroundResult {
     this.failurePosition,
     this.failureLocation,
     this.traceEntries = const [],
+    this.traceTree = const [],
     this.traceTruncated = false,
     this.diagnoseEntries = const [],
+    this.profileEntries = const [],
+    this.backtrackEntries = const [],
+    this.progressEntries = const [],
+    this.positionHits = const [],
   });
 
   /// Whether parsing succeeded.
@@ -225,11 +234,27 @@ final class PlaygroundResult {
   /// Collected trace events (completed exit events in tree order).
   final List<TraceEntry> traceEntries;
 
+  /// Hierarchical collapsible trace tree rooted at top-level activations.
+  final List<TraceNode> traceTree;
+
   /// Whether [traceEntries] was capped at `maxTraceEntries`.
   final bool traceTruncated;
 
   /// Farthest-failure call stacks recorded on failure.
   final List<DiagnoseEntry> diagnoseEntries;
+
+  /// Per-rule profiling statistics from `profile()`, sorted by elapsed time.
+  final List<ProfileEntry> profileEntries;
+
+  /// Redundant re-parse hotspots from `backtrack()`, sorted by duplicates.
+  final List<BacktrackEntry> backtrackEntries;
+
+  /// Cursor position progression steps from `progress()`.
+  final List<ProgressEntry> progressEntries;
+
+  /// Activation counts per character offset (`0..input.length`) for heatmap
+  /// visualization.
+  final List<int> positionHits;
 }
 
 const _maxMacroDepth = 32;
@@ -306,6 +331,17 @@ CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
   for (final parser in allParser(resolved)) {
     if (parser is LabeledParser && ruleMap.containsKey(parser.label)) {
       labeledRules.putIfAbsent(parser.label, () => parser);
+    }
+  }
+  // Also resolve standalone/unreachable rules so Playground, Examples, and
+  // First/Follow can run and inspect any declared rule directly.
+  for (final entry in placeholders.entries) {
+    if (labeledRules.containsKey(entry.key)) continue;
+    final standalone = resolve<Object?>(entry.value);
+    if (standalone is LabeledParser<Object?>) {
+      labeledRules[entry.key] = standalone;
+    } else {
+      labeledRules[entry.key] = standalone.labeled(entry.key);
     }
   }
 
@@ -488,6 +524,16 @@ final class _ExprCompiler {
         :final mode,
         :final limit,
       ):
+        if (max != null && min > max) {
+          diagnostics.add(
+            ImportDiagnostic(
+              DiagnosticSeverity.error,
+              'Invalid repeat bounds {$min,$max} (min > max).',
+              ruleName: currentRule,
+            ),
+          );
+          return failure<Object?>(message: 'invalid repeat bounds {$min,$max}');
+        }
         final inner = compile(
           child,
           currentRule: currentRule,
@@ -516,6 +562,18 @@ final class _ExprCompiler {
         :final min,
         :final max,
       ):
+        if (max != null && min > max) {
+          diagnostics.add(
+            ImportDiagnostic(
+              DiagnosticSeverity.error,
+              'Invalid separated repeat bounds {$min,$max} (min > max).',
+              ruleName: currentRule,
+            ),
+          );
+          return failure<Object?>(
+            message: 'invalid separated repeat bounds {$min,$max}',
+          );
+        }
         final elemParser = compile(
           element,
           currentRule: currentRule,
@@ -616,7 +674,16 @@ final class _ExprCompiler {
   }
 }
 
-Parser<String> patternParser(String classBody) {
+/// Normalizes a PEG character-class body [classBody] (which may contain
+/// backslash escapes such as `\n`, `\r`, `\t`, `\xNN`, `\uNNNN`, `\-`, `\^`,
+/// `\]`, `\\`) into the raw string argument expected by PetitParser's
+/// `pattern(...)`, or returns `null` if the class represents a single literal
+/// `'^'` character (which must be matched with `char('^')` because `pattern`
+/// interprets a leading `'^'` as negation).
+///
+/// Throws a [FormatException] if [classBody] is empty or contains an inverted
+/// character range (`start > end`).
+String? normalizeCharClassPattern(String classBody) {
   if (classBody.isEmpty) {
     throw const FormatException('Empty character class');
   }
@@ -669,8 +736,9 @@ Parser<String> patternParser(String classBody) {
     }
   }
 
-  // Re-encode safely for PetitParser's pattern(): literal '-' goes at the end,
-  // literal '^' never goes at index 0 (unless negating), no backslash escapes.
+  // Re-encode safely for PetitParser's pattern(): literal '-' goes at the end
+  // (or start when paired only with '^'), literal '^' never goes at index 0
+  // unless negating, and no backslash escapes remain.
   final normalized = StringBuffer();
   if (isNegated) normalized.write('^');
   var hasDash = false;
@@ -685,14 +753,42 @@ Parser<String> patternParser(String classBody) {
     }
   }
   for (final (start, stop) in ranges) {
-    normalized
-      ..writeCharCode(start)
-      ..write('-')
-      ..writeCharCode(stop);
+    if (!isNegated && normalized.isEmpty && start == 0x5E) {
+      if (stop == 0x5E) {
+        hasCaret = true;
+      } else {
+        normalized
+          ..writeCharCode(0x5F)
+          ..write('-')
+          ..writeCharCode(stop);
+        hasCaret = true;
+      }
+    } else {
+      normalized
+        ..writeCharCode(start)
+        ..write('-')
+        ..writeCharCode(stop);
+    }
+  }
+  if (!isNegated && normalized.isEmpty && hasCaret) {
+    if (hasDash) {
+      // Leading '-' is literal in PetitParser pattern(), keeping '^' off idx 0.
+      return '-^';
+    }
+    // Single literal '^' cannot be represented by pattern('^').
+    return null;
   }
   if (hasCaret) normalized.write('^');
   if (hasDash) normalized.write('-');
-  return pattern(normalized.toString());
+  return normalized.toString();
+}
+
+/// Compiles a PEG character-class body [classBody] into a PetitParser character
+/// parser.
+Parser<String> patternParser(String classBody) {
+  final normalized = normalizeCharClassPattern(classBody);
+  if (normalized == null) return char('^');
+  return pattern(normalized);
 }
 
 final class _StepBudgetExceeded implements Exception {
@@ -701,7 +797,8 @@ final class _StepBudgetExceeded implements Exception {
 
 /// Runs [compiled] (or a single named rule [ruleName]) against [input] with
 /// static lint gating, a dynamic activation step budget, and optional
-/// `trace()` and `diagnose()` collection.
+/// `trace()`, `diagnose()`, `profile()`, `backtrack()`, and `progress()`
+/// collection.
 PlaygroundResult runPlayground(
   CompiledGrammar compiled,
   String input, {
@@ -710,6 +807,10 @@ PlaygroundResult runPlayground(
   bool collectTrace = true,
   bool labeledOnlyTrace = true,
   int maxTraceEntries = 3000,
+  bool collectProfile = true,
+  bool collectBacktrack = true,
+  bool collectProgress = true,
+  int maxProgressEntries = 5000,
 }) {
   final target = ruleName == null
       ? compiled.parser
@@ -734,6 +835,13 @@ PlaygroundResult runPlayground(
   }
 
   final ruleNames = compiled.rules.keys.toSet();
+  bool isTrackedRule(Parser p) =>
+      p is LabeledParser && ruleNames.contains(p.label);
+  // Never instrument synthetic ContinuationParser wrappers added by the step
+  // guard or outer debug combinators.
+  bool isOriginalParser(Parser p) => p is! ContinuationParser;
+  final filterPredicate = labeledOnlyTrace ? isTrackedRule : isOriginalParser;
+
   var steps = 0;
 
   // Step-budget guard wraps every node.
@@ -748,40 +856,140 @@ PlaygroundResult runPlayground(
   );
 
   final traceEntries = <TraceEntry>[];
+  final rootTraceBuilders = <_TraceBuilder>[];
+  final traceStack = <_TraceBuilder>[];
   var traceTruncated = false;
+  var traceCount = 0;
+
   if (collectTrace) {
     instrumented = trace(
       instrumented,
-      predicate: labeledOnlyTrace
-          ? (p) => p is LabeledParser && ruleNames.contains(p.label)
-          : null,
+      predicate: filterPredicate,
       output: (event) {
-        final result = event.result;
-        if (result == null) return;
-        if (traceEntries.length >= maxTraceEntries) {
-          traceTruncated = true;
-          return;
-        }
         final parser = event.parser;
-        final isRule =
-            parser is LabeledParser && ruleNames.contains(parser.label);
+        final isRule = isTrackedRule(parser);
         final label = parser is LabeledParser
             ? parser.label
             : describeParser(parser);
-        traceEntries.add(
-          TraceEntry(
+        final result = event.result;
+        if (result == null) {
+          // Enter event (pre-order)
+          if (traceCount >= maxTraceEntries) {
+            traceTruncated = true;
+            traceStack.add(_TraceBuilder.truncated());
+            return;
+          }
+          traceCount++;
+          final builder = _TraceBuilder(
             label: label,
             isRule: isRule,
             level: event.level,
             start: event.context.position,
-            stop: result.position,
-            succeeded: result is Success,
-            message: result is Failure ? result.message : null,
-            valuePreview: result is Success
-                ? _previewValue(result.value)
-                : null,
+          );
+          if (traceStack.isEmpty) {
+            rootTraceBuilders.add(builder);
+          } else {
+            final parent = traceStack.last;
+            if (!parent.isTruncated) {
+              parent.children.add(builder);
+            }
+          }
+          traceStack.add(builder);
+        } else {
+          // Exit event (post-order)
+          final builder = traceStack.isNotEmpty
+              ? traceStack.removeLast()
+              : null;
+          if (builder != null && !builder.isTruncated) {
+            builder
+              ..stop = result.position
+              ..succeeded = result is Success
+              ..message = result is Failure ? result.message : null
+              ..valuePreview = result is Success
+                  ? _previewValue(result.value)
+                  : null;
+            traceEntries.add(
+              TraceEntry(
+                label: builder.label,
+                isRule: builder.isRule,
+                level: builder.level,
+                start: builder.start,
+                stop: builder.stop,
+                succeeded: builder.succeeded,
+                message: builder.message,
+                valuePreview: builder.valuePreview,
+              ),
+            );
+          }
+        }
+      },
+    );
+  }
+
+  final backtrackEntries = <BacktrackEntry>[];
+  if (collectBacktrack) {
+    instrumented = backtrack(
+      instrumented,
+      predicate: filterPredicate,
+      output: (frame) {
+        final parser = frame.parser;
+        final isRule = isTrackedRule(parser);
+        final label = parser is LabeledParser
+            ? parser.label
+            : describeParser(parser);
+        backtrackEntries.add(
+          BacktrackEntry(
+            label: label,
+            isRule: isRule,
+            count: frame.count,
+            uniquePositions: frame.uniquePositions,
+            duplicateCount: frame.duplicateCount,
+            maxHits: frame.maxHits,
+            worstPosition: frame.worstPosition,
           ),
         );
+      },
+    );
+  }
+
+  final progressEntries = <ProgressEntry>[];
+  final positionHits = List<int>.filled(input.length + 1, 0);
+  final seenAtPos = Map<Parser, Set<int>>.identity();
+  var progressStep = 0;
+  if (collectProgress || collectBacktrack) {
+    instrumented = progress(
+      instrumented,
+      predicate: filterPredicate,
+      output: (frame) {
+        final pos = frame.position;
+        if (pos >= 0 && pos < positionHits.length) {
+          final visited = seenAtPos.putIfAbsent(frame.parser, () => <int>{});
+          if (visited.add(pos)) {
+            if (positionHits[pos] == 0) {
+              positionHits[pos] = 1;
+            }
+          } else {
+            positionHits[pos] = positionHits[pos] == 0
+                ? 2
+                : positionHits[pos] + 1;
+          }
+        }
+        if (collectProgress && progressEntries.length < maxProgressEntries) {
+          final parser = frame.parser;
+          final isRule = isTrackedRule(parser);
+          final label = parser is LabeledParser
+              ? parser.label
+              : describeParser(parser);
+          progressEntries.add(
+            ProgressEntry(
+              step: progressStep,
+              position: pos,
+              label: label,
+              isRule: isRule,
+            ),
+          );
+        }
+        progressStep++;
       },
     );
   }
@@ -789,7 +997,7 @@ PlaygroundResult runPlayground(
   final diagnoseEntries = <DiagnoseEntry>[];
   instrumented = diagnose(
     instrumented,
-    predicate: (p) => p is LabeledParser && ruleNames.contains(p.label),
+    predicate: isTrackedRule,
     output: (frame) {
       final loc = frame.location;
       diagnoseEntries.add(
@@ -811,6 +1019,17 @@ PlaygroundResult runPlayground(
   try {
     final result = instrumented.parse(input);
     stopwatch.stop();
+    final traceTree = [for (final b in rootTraceBuilders) b.build()];
+    final profileEntries = collectProfile
+        ? _collectProfile(
+            target,
+            input,
+            maxSteps: maxSteps,
+            isTrackedRule: isTrackedRule,
+            predicate: filterPredicate,
+          )
+        : const <ProfileEntry>[];
+
     if (result is Success<Object?>) {
       return PlaygroundResult(
         succeeded: true,
@@ -819,7 +1038,12 @@ PlaygroundResult runPlayground(
         value: result.value,
         matchedPosition: result.position,
         traceEntries: traceEntries,
+        traceTree: traceTree,
         traceTruncated: traceTruncated,
+        profileEntries: profileEntries,
+        backtrackEntries: backtrackEntries,
+        progressEntries: progressEntries,
+        positionHits: positionHits,
       );
     }
     final loc = result.location;
@@ -831,11 +1055,17 @@ PlaygroundResult runPlayground(
       failurePosition: result.position,
       failureLocation: loc,
       traceEntries: traceEntries,
+      traceTree: traceTree,
       traceTruncated: traceTruncated,
       diagnoseEntries: diagnoseEntries,
+      profileEntries: profileEntries,
+      backtrackEntries: backtrackEntries,
+      progressEntries: progressEntries,
+      positionHits: positionHits,
     );
   } on _StepBudgetExceeded {
     stopwatch.stop();
+    final traceTree = [for (final b in rootTraceBuilders) b.build()];
     return PlaygroundResult(
       succeeded: false,
       stepLimitExceeded: true,
@@ -847,9 +1077,104 @@ PlaygroundResult runPlayground(
       failurePosition: 0,
       failureLocation: (line: 1, column: 1),
       traceEntries: traceEntries,
+      traceTree: traceTree,
       traceTruncated: traceTruncated,
+      backtrackEntries: backtrackEntries,
+      progressEntries: progressEntries,
+      positionHits: positionHits,
     );
   }
+}
+
+List<ProfileEntry> _collectProfile(
+  Parser<Object?> target,
+  String input, {
+  required int maxSteps,
+  required bool Function(Parser) isTrackedRule,
+  required bool Function(Parser)? predicate,
+}) {
+  var steps = 0;
+  final entries = <ProfileEntry>[];
+  final guarded = transformParser(
+    target,
+    <P>(parser) => parser.callCC((continuation, context) {
+      if (++steps > maxSteps) throw const _StepBudgetExceeded();
+      return continuation(context);
+    }),
+  );
+  final profiled = profile(
+    guarded,
+    predicate: predicate,
+    output: (frame) {
+      if (frame.count == 0) return;
+      final parser = frame.parser;
+      final isRule = isTrackedRule(parser);
+      final label = parser is LabeledParser
+          ? parser.label
+          : describeParser(parser);
+      entries.add(
+        ProfileEntry(
+          label: label,
+          isRule: isRule,
+          count: frame.count,
+          successCount: frame.successCount,
+          failureCount: frame.failureCount,
+          elapsedMicroseconds: frame.elapsed.inMicroseconds,
+        ),
+      );
+    },
+  );
+  try {
+    profiled.parse(input);
+  } on _StepBudgetExceeded {
+    return const [];
+  }
+  entries.sort((a, b) {
+    final byTime = b.elapsedMicroseconds.compareTo(a.elapsedMicroseconds);
+    return byTime != 0 ? byTime : b.count.compareTo(a.count);
+  });
+  return entries;
+}
+
+final class _TraceBuilder {
+  new({
+    required this.label,
+    required this.isRule,
+    required this.level,
+    required this.start,
+  }) : isTruncated = false,
+       stop = start;
+
+  new truncated()
+    : label = '',
+      isRule = false,
+      level = 0,
+      start = 0,
+      stop = 0,
+      isTruncated = true;
+
+  final String label;
+  final bool isRule;
+  final int level;
+  final int start;
+  final bool isTruncated;
+  int stop;
+  bool succeeded = false;
+  String? message;
+  String? valuePreview;
+  final List<_TraceBuilder> children = [];
+
+  TraceNode build() => TraceNode(
+    label: label,
+    isRule: isRule,
+    level: level,
+    start: start,
+    stop: stop,
+    succeeded: succeeded,
+    message: message,
+    valuePreview: valuePreview,
+    children: [for (final c in children) c.build()],
+  );
 }
 
 /// Formats a parser into a concise, readable terminal or node description.

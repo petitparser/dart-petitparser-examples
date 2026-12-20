@@ -113,9 +113,91 @@ void main() {
       );
       check(mod.childExpressions).length.equals(3);
 
-      const act = ActionExpr(lit, 'map');
+      const act = ActionExpr(lit, 'map', code: '(x) => x');
       check(act.childExpressions).length.equals(1);
       check(act.toString()).contains('map');
+    });
+  });
+
+  group('JSON IR serialization', () {
+    test('round-trips every GrammarExpr subtype losslessly', () {
+      const model = GrammarModel(
+        name: 'FullIR',
+        startRule: 'start',
+        diagnostics: [
+          ImportDiagnostic(
+            DiagnosticSeverity.info,
+            'stripped action',
+            ruleName: 'start',
+          ),
+        ],
+        rules: [
+          GrammarRule(
+            name: 'start',
+            docComment: 'Entry rule',
+            expression: SequenceExpr([
+              RefExpr('wrap', arguments: [BuiltinCharExpr(BuiltinChar.digit)]),
+              StringLiteralExpr('ok', ignoreCase: true),
+              CharClassExpr('a-z'),
+              FailureExpr('oops'),
+              ChoiceExpr([
+                RepeatExpr(
+                  BuiltinCharExpr(BuiltinChar.any),
+                  0,
+                  5,
+                  mode: RepeatMode.lazy,
+                  limit: StringLiteralExpr(';'),
+                ),
+                SeparatedExpr(
+                  BuiltinCharExpr(BuiltinChar.word),
+                  StringLiteralExpr(','),
+                  min: 1,
+                  max: 4,
+                  includeSeparators: false,
+                  optionalSeparatorAtEnd: true,
+                ),
+              ]),
+              OptionalExpr(
+                LookaheadExpr(StringLiteralExpr('!'), positive: false),
+              ),
+              ModifierExpr(
+                ActionExpr(
+                  BuiltinCharExpr(BuiltinChar.letter),
+                  'map',
+                  code: 'int.parse',
+                ),
+                GrammarModifier.skip,
+                before: StringLiteralExpr('('),
+                after: StringLiteralExpr(')'),
+                label: 'lbl',
+                message: 'msg',
+              ),
+            ]),
+          ),
+          GrammarRule(
+            name: 'wrap',
+            parameters: ['p'],
+            expression: RefExpr('p'),
+          ),
+        ],
+      );
+
+      final encoded = encodeGrammarJson(model);
+      final decoded = decodeGrammarJson(encoded);
+      check(decoded).equals(model);
+
+      final compact = encodeGrammarJson(model, pretty: false);
+      check(decodeGrammarJson(compact)).equals(model);
+    });
+
+    test('throws FormatException on invalid JSON IR', () {
+      check(() => decodeGrammarJson('[]')).throws<FormatException>();
+      check(() => decodeGrammarJson('{}')).throws<FormatException>();
+      check(
+        () => decodeGrammarJson(
+          '{"rules": [{"name": "a", "expression": {"type": "bogus"}}]}',
+        ),
+      ).throws<FormatException>();
     });
   });
 }

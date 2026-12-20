@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:petitparser/petitparser.dart';
 import 'package:petitparser/reflection.dart';
@@ -21,8 +23,8 @@ const _exprPreset = '''// Arithmetic expressions with precedence
 start <- expr eof
 expr <- term (('+' / '-') term)*
 term <- factor (('*' / '/') factor)*
-factor <- '-' factor / primary
-primary <- '(' expr ')' / number
+factor <- '-'@trim factor / primary
+primary <- '('@trim expr ')'@trim / number
 number <- (digit+ ('.' digit+)?)@flatten@trim
 ''';
 
@@ -87,6 +89,71 @@ class JsonDefinition extends GrammarDefinition<Object?> {
 }
 ''';
 
+const _mathDartPreset = r'''
+final mathParser = () {
+  final builder = ExpressionBuilder<num>();
+  builder
+    ..primitive(
+      seq3(
+        digit().plus(),
+        seq2(char('.'), digit().plus()).optional(),
+        seq3(pattern('eE'), anyOf('+-').optional(), digit().plus()).optional(),
+      ).flatten(message: 'number expected').trim().map(num.parse),
+    )
+    ..primitive(
+      seq2(
+        seq2(letter(), word().starString()).flatten().trim(),
+        builder.loopback
+            .starSeparated(char(',').trim())
+            .skip(before: char('(').trim(), after: char(')').trim())
+            .optional(),
+      ),
+    );
+  builder.wrapper(char('(').trim(), char(')').trim(), (_, value, _) => value);
+  builder.group().right(char('^').trim(), (a, _, b) => a);
+  builder.group()
+    ..prefix(char('+').trim(), (_, a) => a)
+    ..prefix(char('-').trim(), (_, a) => -a);
+  builder.group()
+    ..left(char('*').trim(), (a, _, b) => a * b)
+    ..left(char('/').trim(), (a, _, b) => a / b);
+  builder.group()
+    ..left(char('+').trim(), (a, _, b) => a + b)
+    ..left(char('-').trim(), (a, _, b) => a - b);
+  return builder.build().end();
+}();
+''';
+
+const _abnfDatePreset = '''; RFC 3339 Internet Date/Time (ABNF)
+date-time       = full-date "T" full-time
+full-date       = date-fullyear "-" date-month "-" date-mday
+date-fullyear   = 4DIGIT
+date-month      = 2DIGIT
+date-mday       = 2DIGIT
+full-time       = partial-time time-offset
+partial-time    = time-hour ":" time-minute ":" time-second [time-secfrac]
+time-hour       = 2DIGIT
+time-minute     = 2DIGIT
+time-second     = 2DIGIT
+time-secfrac    = "." 1*DIGIT
+time-offset     = "Z" / time-numoffset
+time-numoffset  = ("+" / "-") time-hour ":" time-minute
+''';
+
+const _antlrExprPreset =
+    '''// ANTLR4 left-recursive expression grammar — inspect Cycles & Linter!
+grammar Calc;
+
+prog : expr EOF ;
+expr : expr ('*' | '/') expr # MulDiv
+     | expr ('+' | '-') expr # AddSub
+     | INT                   # Int
+     | '(' expr ')'          # Parens
+     ;
+INT  : [0-9]+ ;
+WS   : [ \\t\\r\\n]+ -> skip ;
+''';
+
 const _uriPreset = r'''// Simplified RFC 3986 URI grammar
 start <- (scheme ':')? ('//' authority)? path ('?' query)? ('#' fragment)? eof
 scheme <- letter [a-zA-Z0-9+.-]*
@@ -127,6 +194,9 @@ term <- digit+
 const _presetSamples = <String, String>{
   'expr': '1 + 2 * (3 - 4)',
   'json': '{"name": "PetitParser", "year": 2010, "dynamic": true, "tags": ["peg", "dart"]}',
+  'math': '3 * (x + 2) ^ -2',
+  'abnf-date': '2026-12-20T14:32:09.25Z',
+  'antlr-expr': '1+2*3',
   'uri': 'https://user@example.com:8080/grammars/peg?mode=live#railroad',
   'csv': 'language,year,style\nDart,2011,"multi-paradigm"\nSmalltalk,1980,OO',
   'sexp': '(define (square x) (* x x))',
@@ -198,6 +268,7 @@ final class _WorkbenchApp {
   final _grammarError = document.getElementById('grammar-error') as HTMLElement;
 
   final _lintBadge = document.getElementById('lint-badge') as HTMLElement;
+  final _optBadge = document.getElementById('opt-badge') as HTMLElement;
   final _railroadOutput =
       document.getElementById('railroad-output') as HTMLElement;
 
@@ -210,16 +281,52 @@ final class _WorkbenchApp {
       document.getElementById('analysis-output') as HTMLElement;
   final _linterOutput = document.getElementById('linter-output') as HTMLElement;
 
+  // Optimizer pane elements
+  final _optStats = document.getElementById('opt-stats') as HTMLElement;
+  final _optRemoveLabels =
+      document.getElementById('opt-remove-labels') as HTMLInputElement;
+  final _optChangedOnly =
+      document.getElementById('opt-changed-only') as HTMLInputElement;
+  final _optApplyBtn =
+      document.getElementById('opt-apply-btn') as HTMLButtonElement;
+  final _optExportBtn =
+      document.getElementById('opt-export-btn') as HTMLButtonElement;
+  final _optimizerOutput =
+      document.getElementById('optimizer-output') as HTMLElement;
+
+  // Examples pane elements
+  final _exRuleSelect =
+      document.getElementById('ex-rule-select') as HTMLSelectElement;
+  final _exSeed = document.getElementById('ex-seed') as HTMLInputElement;
+  final _exRandomSeedBtn =
+      document.getElementById('ex-random-seed-btn') as HTMLButtonElement;
+  final _exDepth = document.getElementById('ex-depth') as HTMLInputElement;
+  final _exRepeat = document.getElementById('ex-repeat') as HTMLInputElement;
+  final _exCount = document.getElementById('ex-count') as HTMLInputElement;
+  final _exGenerateBtn =
+      document.getElementById('ex-generate-btn') as HTMLButtonElement;
+  final _examplesOutput =
+      document.getElementById('examples-output') as HTMLElement;
+
+  // Playground elements
   final _pgRuleSelect =
       document.getElementById('pg-rule-select') as HTMLSelectElement;
   final _pgRulesOnly =
       document.getElementById('pg-rules-only') as HTMLInputElement;
+  final _pgHeatmapToggle =
+      document.getElementById('pg-heatmap-toggle') as HTMLInputElement;
   final _pgStats = document.getElementById('pg-stats') as HTMLElement;
+  final _pgInputHighlight =
+      document.getElementById('pg-input-highlight') as HTMLElement;
   final _pgInput = document.getElementById('pg-input') as HTMLTextAreaElement;
   final _pgResult = document.getElementById('pg-result') as HTMLElement;
   final _pgTrace = document.getElementById('pg-trace') as HTMLElement;
   final _pgDiagnose = document.getElementById('pg-diagnose') as HTMLElement;
+  final _pgProfile = document.getElementById('pg-profile') as HTMLElement;
+  final _pgBacktrack = document.getElementById('pg-backtrack') as HTMLElement;
+  final _pgProgress = document.getElementById('pg-progress') as HTMLElement;
 
+  // Import dialog elements
   final _importDialog =
       document.getElementById('import-dialog') as HTMLDialogElement;
   final _importFormat =
@@ -234,8 +341,13 @@ final class _WorkbenchApp {
   final _importApplyBtn =
       document.getElementById('import-apply-btn') as HTMLButtonElement;
 
+  // Export dialog elements
   final _exportDialog =
       document.getElementById('export-dialog') as HTMLDialogElement;
+  final _exportOptionsBar =
+      document.getElementById('export-options-bar') as HTMLElement;
+  final _exportPreserveActions =
+      document.getElementById('export-preserve-actions') as HTMLInputElement;
   final _exportTextarea =
       document.getElementById('export-textarea') as HTMLTextAreaElement;
   final _exportCopyBtn =
@@ -246,20 +358,24 @@ final class _WorkbenchApp {
   GrammarModel? _model;
   CompiledGrammar? _compiled;
   DependencyGraphModel? _depGraph;
+  OptimizationResult? _optimization;
+  PlaygroundResult? _lastPlayground;
   String? _selectedRule;
   String _currentGrammarName = 'Arithmetic';
   String? _savedName;
   String _exportKind = 'dart';
+  bool _showProfileBadges = true;
+  String _profileSortBy = 'time';
   Timer? _compileTimer;
   Timer? _pgTimer;
   Timer? _toastTimer;
 
-  void start() {
+  Future<void> start() async {
     _wireMenus();
     _wireTabs();
     _wireEvents();
     _renderSavedList();
-    if (!_tryLoadFromHash() && !_tryRestoreLastSaved()) {
+    if (!await _tryLoadFromHash() && !_tryRestoreLastSaved()) {
       _loadPreset('expr');
     }
   }
@@ -351,6 +467,11 @@ final class _WorkbenchApp {
       final p = panels.item(j) as HTMLElement;
       p.classList.toggle('active', p.getAttribute('data-panel') == name);
     }
+    if (name == 'optimizer') {
+      _renderOptimizer();
+    } else if (name == 'examples') {
+      _renderExamples();
+    }
   }
 
   void _activatePlaygroundTab(String name) {
@@ -368,6 +489,22 @@ final class _WorkbenchApp {
     for (var j = 0; j < subpanels.length; j++) {
       final sp = subpanels.item(j) as HTMLElement;
       sp.classList.toggle('active', sp.getAttribute('data-subpanel') == name);
+    }
+  }
+
+  void _openExportTab(String kind) {
+    _exportKind = kind;
+    final exportTabs = document.querySelectorAll('#export-tabs > .tab-button');
+    for (var j = 0; j < exportTabs.length; j++) {
+      final other = exportTabs.item(j) as HTMLElement;
+      other.classList.toggle(
+        'active',
+        other.getAttribute('data-export') == kind,
+      );
+    }
+    _refreshExportModal();
+    if (!_exportDialog.open) {
+      _exportDialog.showModal();
     }
   }
 
@@ -391,12 +528,7 @@ final class _WorkbenchApp {
     for (var i = 0; i < exportTabs.length; i++) {
       final et = exportTabs.item(i) as HTMLElement;
       et.onClick.listen((_) {
-        _exportKind = et.getAttribute('data-export') ?? 'dart';
-        for (var j = 0; j < exportTabs.length; j++) {
-          final other = exportTabs.item(j) as HTMLElement;
-          other.classList.toggle('active', other == et);
-        }
-        _refreshExportModal();
+        _openExportTab(et.getAttribute('data-export') ?? 'dart');
       });
     }
   }
@@ -459,9 +591,42 @@ final class _WorkbenchApp {
     _enableDragPan(_railroadOutput);
     _enableDragPan(_depsOutput);
 
+    // Optimizer controls
+    _optRemoveLabels.onChange.listen((_) {
+      _optimization = null;
+      _renderOptimizer();
+    });
+    _optChangedOnly.onChange.listen((_) => _renderOptimizer());
+    _optApplyBtn.onClick.listen((_) {
+      final opt = _ensureOptimization();
+      if (opt == null) return;
+      _applyModel(opt.optimizedModel);
+      _showToast('Applied optimized grammar to editor');
+    });
+    _optExportBtn.onClick.listen((_) => _openExportTab('dart-opt'));
+
+    // Examples controls
+    _exRuleSelect.onChange.listen((_) => _renderExamples());
+    _exSeed.onChange.listen((_) => _renderExamples());
+    _exDepth.onChange.listen((_) => _renderExamples());
+    _exRepeat.onChange.listen((_) => _renderExamples());
+    _exCount.onChange.listen((_) => _renderExamples());
+    _exGenerateBtn.onClick.listen((_) => _renderExamples());
+    _exRandomSeedBtn.onClick.listen((_) {
+      _exSeed.value = '${math.Random().nextInt(1000000)}';
+      _renderExamples();
+    });
+
+    // Playground controls & scroll sync
     _pgRuleSelect.onChange.listen((_) => _runPlayground());
     _pgRulesOnly.onChange.listen((_) => _runPlayground());
+    _pgHeatmapToggle.onChange.listen((_) => _updatePlaygroundHeatmap());
+    _pgInput.onScroll.listen((_) {
+      _pgInputHighlight.scrollTop = _pgInput.scrollTop;
+      _pgInputHighlight.scrollLeft = _pgInput.scrollLeft;
+    });
     _pgInput.onInput.listen((_) {
+      _updatePlaygroundHeatmap();
       _pgTimer?.cancel();
       _pgTimer = Timer(const Duration(milliseconds: 160), () {
         _runPlayground();
@@ -483,27 +648,44 @@ final class _WorkbenchApp {
     _importFile.onChange.listen((_) async {
       final files = _importFile.files;
       if (files == null || files.length == 0) return;
-      final file = files.item(0);
-      if (file == null) return;
-      _importFileName.textContent = file.name;
-      final text = (await file.text().toDart).toDart;
-      _importTextarea.value = text;
-      if (file.name.endsWith('.dart')) {
+      final names = <String>[];
+      final contents = <String>[];
+      for (var i = 0; i < files.length; i++) {
+        final file = files.item(i);
+        if (file == null) continue;
+        names.add(file.name);
+        contents.add((await file.text().toDart).toDart);
+      }
+      if (names.isEmpty) return;
+      _importFileName.textContent = names.length == 1
+          ? names.first
+          : '${names.length} files (${names.join(', ')})';
+      _importTextarea.value = contents.join('\n\n');
+      final firstName = names.first.toLowerCase();
+      if (firstName.endsWith('.dart')) {
         _importFormat.value = 'dart';
-      } else if (file.name.endsWith('.peg') || file.name.endsWith('.ebnf')) {
+      } else if (firstName.endsWith('.abnf')) {
+        _importFormat.value = 'abnf';
+      } else if (firstName.endsWith('.g4')) {
+        _importFormat.value = 'antlr';
+      } else if (firstName.endsWith('.json')) {
+        _importFormat.value = 'json';
+      } else if (firstName.endsWith('.peg') || firstName.endsWith('.ebnf')) {
         _importFormat.value = 'peg';
       }
     });
 
     _importApplyBtn.onClick.listen((_) => _applyImport());
 
+    _exportPreserveActions.onChange.listen((_) => _refreshExportModal());
     _exportCopyBtn.onClick.listen((_) {
       _copyText(_exportTextarea.value, 'Export copied');
     });
     _exportDownloadBtn.onClick.listen((_) {
       final (ext, mime) = switch (_exportKind) {
-        'dart' => ('dart', 'text/plain'),
+        'dart' || 'dart-opt' => ('dart', 'text/plain'),
         'peg' => ('peg', 'text/plain'),
+        'json' => ('json', 'application/json'),
         'svg' => ('svg', 'image/svg+xml'),
         'dot' => ('dot', 'text/vnd.graphviz'),
         'mermaid' => ('mmd', 'text/plain'),
@@ -573,6 +755,19 @@ final class _WorkbenchApp {
             .toJS;
     _grammarHighlight.scrollTop = _grammarEditor.scrollTop;
     _grammarHighlight.scrollLeft = _grammarEditor.scrollLeft;
+  }
+
+  void _updatePlaygroundHeatmap() {
+    final text = _pgInput.value;
+    final hits = _lastPlayground?.positionHits;
+    if (_pgHeatmapToggle.checked && hits != null && hits.isNotEmpty) {
+      _pgInputHighlight.innerHTML =
+          '${renderBacktrackHeatmapHtml(text, hits)}\n'.toJS;
+    } else {
+      _pgInputHighlight.innerHTML = '${escapeHtml(text)}\n'.toJS;
+    }
+    _pgInputHighlight.scrollTop = _pgInput.scrollTop;
+    _pgInputHighlight.scrollLeft = _pgInput.scrollLeft;
   }
 
   void _revealRuleInEditor(String name) {
@@ -763,6 +958,25 @@ final class _WorkbenchApp {
         final model = importDartGrammar(_jsonDartPreset);
         _pgInput.value = _presetSamples['json'] ?? '';
         _setGrammarIdentity(null);
+        _currentGrammarName = model.name;
+        _applyModel(model);
+      case 'math':
+        final model = importDartGrammar(_mathDartPreset);
+        _pgInput.value = _presetSamples['math'] ?? '';
+        _setGrammarIdentity(null);
+        _currentGrammarName = model.name;
+        _applyModel(model);
+      case 'abnf-date':
+        final model = importAbnfGrammar(_abnfDatePreset, name: 'Rfc3339Date');
+        _pgInput.value = _presetSamples['abnf-date'] ?? '';
+        _setGrammarIdentity(null);
+        _currentGrammarName = model.name;
+        _applyModel(model);
+      case 'antlr-expr':
+        final model = importAntlrGrammar(_antlrExprPreset);
+        _pgInput.value = _presetSamples['antlr-expr'] ?? '';
+        _setGrammarIdentity(null);
+        _currentGrammarName = model.name;
         _applyModel(model);
       case 'expr':
         _setGrammarIdentity(null);
@@ -792,8 +1006,44 @@ final class _WorkbenchApp {
     }
   }
 
+  String _detectImportFormat(String source) {
+    final trimmed = source.trimLeft();
+    if (trimmed.startsWith('{') && trimmed.contains('"rules"')) {
+      return 'json';
+    }
+    if (source.contains('extends GrammarDefinition') ||
+        RegExp(r'\bmixin\s+\w+\s+on\b').hasMatch(source) ||
+        source.contains('Parser<') ||
+        source.contains('ExpressionBuilder') ||
+        source.contains('ref0(')) {
+      return 'dart';
+    }
+    if (RegExp(
+      r'^\s*(?:lexer\s+|parser\s+)?grammar\s+\w+\s*;',
+      multiLine: true,
+    ).hasMatch(source)) {
+      return 'antlr';
+    }
+    if (!source.contains('<-') &&
+        (source.contains('=/') ||
+            RegExp(r'%[xdbXB][0-9A-Fa-f]+').hasMatch(source) ||
+            RegExp(r'^\s*;', multiLine: true).hasMatch(source))) {
+      return 'abnf';
+    }
+    if (!source.contains('<-') &&
+        RegExp(
+          r'^\s*(?:fragment\s+)?[a-zA-Z_]\w*\s*:',
+          multiLine: true,
+        ).hasMatch(source) &&
+        source.contains(';')) {
+      return 'antlr';
+    }
+    return 'peg';
+  }
+
   void _applyImport() {
-    final source = _importTextarea.value.trim();
+    final rawSource = _importTextarea.value;
+    final source = rawSource.trim();
     if (source.isEmpty) {
       _importError.hidden = false.toJS;
       _importError.textContent = 'Paste a grammar before importing.';
@@ -801,16 +1051,16 @@ final class _WorkbenchApp {
     }
     var format = _importFormat.value;
     if (format == 'auto') {
-      format =
-          source.contains('extends GrammarDefinition') ||
-              source.contains('Parser<')
-          ? 'dart'
-          : 'peg';
+      format = _detectImportFormat(source);
     }
     try {
-      final model = format == 'dart'
-          ? importDartGrammar(source)
-          : parsePeg(source, name: 'ImportedGrammar');
+      final model = switch (format) {
+        'dart' => importDartGrammar(source),
+        'abnf' => importAbnfGrammar(rawSource),
+        'antlr' => importAntlrGrammar(source),
+        'json' => decodeGrammarJson(source),
+        _ => parsePeg(source, name: 'ImportedGrammar'),
+      };
       if (model.rules.isEmpty) {
         _importError.hidden = false.toJS;
         _importError.textContent = model.diagnostics.isEmpty
@@ -821,6 +1071,7 @@ final class _WorkbenchApp {
       _importError.hidden = true.toJS;
       _importDialog.close();
       _setGrammarIdentity(null);
+      _currentGrammarName = model.name;
       _applyModel(model);
       _showToast(
         'Imported ${model.rules.length} rules from ${format.toUpperCase()}',
@@ -829,6 +1080,9 @@ final class _WorkbenchApp {
       _importError.hidden = false.toJS;
       _importError.textContent =
           '${error.message} at ${error.failure.toPositionString()}';
+    } on FormatException catch (error) {
+      _importError.hidden = false.toJS;
+      _importError.textContent = error.message;
     }
   }
 
@@ -861,6 +1115,7 @@ final class _WorkbenchApp {
     _model = model;
     _compiled = compiled;
     _depGraph = depGraph;
+    _optimization = null;
 
     if (_selectedRule == null || model.ruleByName(_selectedRule!) == null) {
       _selectedRule = compiled.startRule;
@@ -893,13 +1148,62 @@ final class _WorkbenchApp {
             : 'wb-pill-ok'}';
 
     _renderDiagnostics(compiled.diagnostics);
-    _renderRuleList();
-    _populatePlaygroundRules(model, compiled.startRule);
+    _populateRuleSelect(_pgRuleSelect, model, compiled.startRule);
+    _populateRuleSelect(
+      _exRuleSelect,
+      model,
+      _selectedRule ?? compiled.startRule,
+    );
     _renderRailroad();
     _renderDependencyGraph();
     _renderAnalysis();
     _renderLinter();
     _runPlayground();
+    _renderRuleList();
+    _updateOptimizerBadge();
+
+    if (_isInspectorTabActive('optimizer')) {
+      _renderOptimizer();
+    } else if (_isInspectorTabActive('examples')) {
+      _renderExamples();
+    }
+  }
+
+  bool _isInspectorTabActive(String tabName) {
+    final active = document.querySelector(
+      '#inspector-tabs > .tab-button.active',
+    );
+    return active?.getAttribute('data-tab') == tabName;
+  }
+
+  OptimizationResult? _ensureOptimization() {
+    final compiled = _compiled;
+    if (compiled == null) return null;
+    return _optimization ??= optimizeGrammar(
+      compiled,
+      removeLabels: _optRemoveLabels.checked,
+    );
+  }
+
+  void _updateOptimizerBadge() {
+    final compiled = _compiled;
+    if (compiled == null || compiled.model.rules.isEmpty) {
+      _optBadge.textContent = '0';
+      _optBadge.className = 'wb-pill';
+      return;
+    }
+    if (compiled.model.rules.length > 40 &&
+        !_isInspectorTabActive('optimizer')) {
+      _optBadge.textContent = '…';
+      _optBadge.className = 'wb-pill';
+      return;
+    }
+    final opt = _ensureOptimization();
+    final saved = opt == null
+        ? 0
+        : (opt.beforeNodeCount - opt.afterNodeCount).clamp(0, 999999);
+    _optBadge.textContent = opt == null ? '0' : '${opt.simplifiedRuleCount}';
+    _optBadge.className = 'wb-pill ${saved > 0 ? 'wb-pill-ok' : ''}';
   }
 
   void _renderDiagnostics(List<ImportDiagnostic> diagnostics) {
@@ -929,6 +1233,15 @@ final class _WorkbenchApp {
         .toList();
     _ruleCount.textContent = '${filtered.length}';
 
+    final hitCounts = <String, int>{};
+    if (_showProfileBadges && _lastPlayground != null) {
+      for (final p in _lastPlayground!.profileEntries) {
+        if (p.isRule && p.count > 0) {
+          hitCounts[p.label] = p.count;
+        }
+      }
+    }
+
     final html = StringBuffer();
     for (final rule in filtered) {
       final isSelected = rule.name == _selectedRule;
@@ -939,12 +1252,14 @@ final class _WorkbenchApp {
           depGraph.cycleRules.contains(rule.name) ||
           (analysis?.cycleSet.isNotEmpty ?? false);
       final lintCount = analysis?.lintIssues.length ?? 0;
+      final hits = hitCounts[rule.name];
       html.writeln(
         '<li class="wb-rule-item${isSelected ? ' active' : ''}" '
         'data-rule="${escapeHtml(rule.name)}">'
         '<span>${escapeHtml(rule.name)}'
         '${rule.parameters.isNotEmpty ? '(${rule.parameters.join(',')})' : ''}</span>'
         '<span class="wb-rule-badges">'
+        '${hits != null ? '<span class="wb-pill wb-pill-hits" title="Profile activations">$hits×</span>' : ''}'
         '${isStart ? '<span class="wb-pill wb-pill-start" title="Start rule">S</span>' : ''}'
         '${isNullable ? '<span class="wb-pill wb-pill-null" title="Nullable">ε</span>' : ''}'
         '${isCycle ? '<span class="wb-pill wb-pill-cycle" title="Cyclic">↺</span>' : ''}'
@@ -975,6 +1290,12 @@ final class _WorkbenchApp {
     _renderDependencyGraph();
     _renderAnalysis();
     _syncPlaygroundRuleHighlight();
+    if (_model?.ruleByName(name)?.parameters.isEmpty == true) {
+      _exRuleSelect.value = name;
+      if (_isInspectorTabActive('examples')) {
+        _renderExamples();
+      }
+    }
     if (revealInEditor) {
       _revealRuleInEditor(name);
     }
@@ -990,21 +1311,15 @@ final class _WorkbenchApp {
         selected != null && row.getAttribute('data-rule') == selected,
       );
     }
-    final resultLinks = _pgResult.querySelectorAll('.wb-rule-link[data-rule]');
-    for (var i = 0; i < resultLinks.length; i++) {
-      final link = resultLinks.item(i) as HTMLElement;
-      link.classList.toggle(
-        'active',
-        selected != null && link.getAttribute('data-rule') == selected,
-      );
-    }
-    final diagLinks = _pgDiagnose.querySelectorAll('.wb-rule-link[data-rule]');
-    for (var i = 0; i < diagLinks.length; i++) {
-      final link = diagLinks.item(i) as HTMLElement;
-      link.classList.toggle(
-        'active',
-        selected != null && link.getAttribute('data-rule') == selected,
-      );
+    for (final panel in [_pgResult, _pgDiagnose, _pgProfile, _pgBacktrack]) {
+      final links = panel.querySelectorAll('.wb-rule-link[data-rule]');
+      for (var i = 0; i < links.length; i++) {
+        final link = links.item(i) as HTMLElement;
+        link.classList.toggle(
+          'active',
+          selected != null && link.getAttribute('data-rule') == selected,
+        );
+      }
     }
   }
 
@@ -1112,6 +1427,7 @@ final class _WorkbenchApp {
     final layout = switch (_dgLayout.value) {
       'stress' => DependencyLayoutKind.stress,
       'tree' => DependencyLayoutKind.tree,
+      'radial' => DependencyLayoutKind.radial,
       _ => DependencyLayoutKind.layered,
     };
     _depsOutput.innerHTML = renderDependencyGraphSvg(
@@ -1208,6 +1524,169 @@ final class _WorkbenchApp {
     }
   }
 
+  void _renderOptimizer() {
+    final opt = _ensureOptimization();
+    if (opt == null) {
+      _optStats.textContent = 'No compiled grammar';
+      _optimizerOutput.innerHTML =
+          '<p class="wb-muted">Compile a grammar to run optimize().</p>'.toJS;
+      return;
+    }
+
+    final delta = opt.beforeNodeCount - opt.afterNodeCount;
+    final pct = opt.beforeNodeCount > 0
+        ? (delta * 100 / opt.beforeNodeCount).round()
+        : 0;
+    _optStats.textContent =
+        'Nodes: ${opt.beforeNodeCount} → ${opt.afterNodeCount} '
+        '(${delta >= 0 ? '-$delta' : '+${-delta}'}, $pct%) · '
+        '${opt.simplifiedRuleCount} rule(s) simplified · '
+        'Fully inlined: ${opt.fullyInlinedNodeCount} nodes';
+    _optBadge.textContent = '${opt.simplifiedRuleCount}';
+
+    final diffs = _optChangedOnly.checked
+        ? opt.ruleDiffs.where((d) => d.changed).toList()
+        : opt.ruleDiffs;
+
+    if (diffs.isEmpty) {
+      _optimizerOutput.innerHTML =
+          '<p class="wb-trace-ok"><strong>Grammar is already optimal!</strong> '
+                  'No rule bodies changed (${opt.beforeNodeCount} → ${opt.afterNodeCount} nodes).</p>'
+              .toJS;
+      return;
+    }
+
+    final out = StringBuffer();
+    for (final diff in diffs) {
+      final status = diff.beforeRule == null
+          ? 'deduplicated'
+          : diff.afterRule == null
+          ? 'inlined / removed'
+          : diff.changed
+          ? 'simplified'
+          : 'unchanged';
+      final beforeRr = diff.beforeRule == null
+          ? '<span class="wb-muted">—</span>'
+          : renderRuleRailroadSvg(diff.beforeRule!);
+      final afterRr = diff.afterRule == null
+          ? '<span class="wb-muted">—</span>'
+          : renderRuleRailroadSvg(diff.afterRule!);
+      out.writeln(
+        '<div class="wb-opt-card${diff.changed ? ' wb-opt-card-changed' : ''}">'
+        '<div class="wb-opt-card-header">'
+        '<button type="button" class="wb-rule-link" data-rule="${escapeHtml(diff.ruleName)}">'
+        '${escapeHtml(diff.ruleName)}</button>'
+        '<span class="wb-pill ${diff.changed ? 'wb-pill-ok' : ''}">$status</span>'
+        '</div>'
+        '<div class="wb-opt-grid">'
+        '<div class="wb-opt-col wb-opt-before">'
+        '<h4>Before</h4>'
+        '<pre>${escapeHtml(diff.beforePeg.isEmpty ? '—' : diff.beforePeg)}</pre>'
+        '<div class="wb-opt-rr">$beforeRr</div>'
+        '</div>'
+        '<div class="wb-opt-col wb-opt-after">'
+        '<h4>After</h4>'
+        '<pre>${escapeHtml(diff.afterPeg.isEmpty ? '—' : diff.afterPeg)}</pre>'
+        '<div class="wb-opt-rr">$afterRr</div>'
+        '</div>'
+        '</div>'
+        '</div>',
+      );
+    }
+    _optimizerOutput.innerHTML = out.toString().toJS;
+
+    final links = _optimizerOutput.querySelectorAll('[data-rule]');
+    for (var i = 0; i < links.length; i++) {
+      final link = links.item(i) as HTMLElement;
+      final rule = link.getAttribute('data-rule');
+      if (rule != null) {
+        link.onClick.listen((_) => _selectRule(rule));
+      }
+    }
+  }
+
+  void _renderExamples() {
+    final compiled = _compiled;
+    if (compiled == null) {
+      _examplesOutput.innerHTML =
+          '<p class="wb-muted">Compile a grammar to generate examples.</p>'
+              .toJS;
+      return;
+    }
+    final ruleName = _exRuleSelect.value.isEmpty
+        ? compiled.startRule
+        : _exRuleSelect.value;
+    final seed = int.tryParse(_exSeed.value) ?? 42;
+    final maxDepth = (int.tryParse(_exDepth.value) ?? 6).clamp(1, 20);
+    final maxRepeat = (int.tryParse(_exRepeat.value) ?? 4).clamp(0, 16);
+    final count = (int.tryParse(_exCount.value) ?? 6).clamp(1, 30);
+
+    final examples = generateExamples(
+      compiled,
+      ruleName: ruleName,
+      count: count,
+      seed: seed,
+      maxDepth: maxDepth,
+      maxRepeat: maxRepeat,
+    );
+
+    if (examples.isEmpty) {
+      _examplesOutput.innerHTML =
+          '<p class="wb-muted">Could not synthesize finite examples for '
+                  '<code>${escapeHtml(ruleName)}</code> (rule may be uninhabited or blocked by lookahead).</p>'
+              .toJS;
+      return;
+    }
+
+    final out = StringBuffer();
+    for (var i = 0; i < examples.length; i++) {
+      final ex = examples[i];
+      final badgeCls = ex.verified ? 'wb-pill-ok' : 'wb-pill-warn';
+      final badgeText = ex.verified ? '✓ verified' : '⚠ unverified';
+      final display = ex.text.isEmpty ? 'ε (empty string)' : ex.text;
+      out.writeln(
+        '<div class="wb-example-card">'
+        '<div class="wb-example-head">'
+        '<span><span class="wb-pill $badgeCls">$badgeText</span> '
+        '<span class="wb-muted">seed ${ex.seed} · ${ex.text.length} chars</span></span>'
+        '<span class="wb-example-actions">'
+        '<button type="button" class="button button-outline button-sm" data-ex-copy="$i">Copy</button>'
+        '<button type="button" class="button button-sm" data-ex-send="$i">Send to Playground</button>'
+        '</span>'
+        '</div>'
+        '<pre class="wb-example-pre">${escapeHtml(display)}</pre>'
+        '</div>',
+      );
+    }
+    _examplesOutput.innerHTML = out.toString().toJS;
+
+    final copyBtns = _examplesOutput.querySelectorAll('[data-ex-copy]');
+    for (var i = 0; i < copyBtns.length; i++) {
+      final btn = copyBtns.item(i) as HTMLElement;
+      final idx = int.tryParse(btn.getAttribute('data-ex-copy') ?? '');
+      if (idx != null && idx < examples.length) {
+        btn.onClick.listen(
+          (_) => _copyText(examples[idx].text, 'Example copied'),
+        );
+      }
+    }
+
+    final sendBtns = _examplesOutput.querySelectorAll('[data-ex-send]');
+    for (var i = 0; i < sendBtns.length; i++) {
+      final btn = sendBtns.item(i) as HTMLElement;
+      final idx = int.tryParse(btn.getAttribute('data-ex-send') ?? '');
+      if (idx != null && idx < examples.length) {
+        btn.onClick.listen((_) {
+          _pgRuleSelect.value = ruleName;
+          _pgInput.value = examples[idx].text;
+          _activateInspectorTab('playground');
+          _runPlayground();
+          _showToast('Sent example to Playground ($ruleName)');
+        });
+      }
+    }
+  }
+
   String? _findOwningRule(CompiledGrammar compiled, Parser target) {
     if (target is LabeledParser && compiled.rules.containsKey(target.label)) {
       return target.label;
@@ -1220,17 +1699,22 @@ final class _WorkbenchApp {
     return null;
   }
 
-  void _populatePlaygroundRules(GrammarModel model, String startRule) {
-    final previous = _pgRuleSelect.value;
-    _pgRuleSelect.innerHTML = [
+  void _populateRuleSelect(
+    HTMLSelectElement select,
+    GrammarModel model,
+    String fallbackRule,
+  ) {
+    final previous = select.value;
+    select.innerHTML = [
       for (final rule in model.rules)
         if (rule.parameters.isEmpty)
           '<option value="${escapeHtml(rule.name)}">${escapeHtml(rule.name)}</option>',
     ].join().toJS;
-    if (previous.isNotEmpty && model.ruleByName(previous) != null) {
-      _pgRuleSelect.value = previous;
+    if (previous.isNotEmpty &&
+        model.ruleByName(previous)?.parameters.isEmpty == true) {
+      select.value = previous;
     } else {
-      _pgRuleSelect.value = startRule;
+      select.value = fallbackRule;
     }
   }
 
@@ -1262,10 +1746,16 @@ final class _WorkbenchApp {
       ruleName: ruleName,
       labeledOnlyTrace: _pgRulesOnly.checked,
     );
+    _lastPlayground = result;
+    _updatePlaygroundHeatmap();
+    if (_showProfileBadges) {
+      _renderRuleList();
+    }
 
     _pgStats.textContent =
         '${result.steps} steps · ${result.elapsedMicroseconds} µs';
 
+    // Result tab
     if (result.succeeded) {
       final endPos = result.matchedPosition ?? input.length;
       final trailing = endPos < input.length
@@ -1309,7 +1799,7 @@ final class _WorkbenchApp {
           'View Diagnose</button>',
         );
       }
-      if (result.traceEntries.isNotEmpty) {
+      if (result.traceTree.isNotEmpty) {
         actions.write(
           '<button type="button" class="wb-action-link" data-open-subtab="trace">'
           'View Trace</button>',
@@ -1329,42 +1819,138 @@ final class _WorkbenchApp {
     }
 
     _wirePlaygroundResultClicks(compiled, input.length);
+    _renderCollapsibleTrace(result, input.length);
+    _renderDiagnose(compiled, result, input);
+    _renderProfile(result);
+    _renderBacktrack(result, input);
+    _renderProgress(result, input.length);
+    _syncPlaygroundRuleHighlight();
+  }
 
-    // Trace tab
-    if (result.traceEntries.isEmpty) {
+  void _renderCollapsibleTrace(PlaygroundResult result, int inputLength) {
+    if (result.traceTree.isEmpty) {
       _pgTrace.innerHTML =
           '<span class="wb-muted">No trace events captured.</span>'.toJS;
-    } else {
-      final out = StringBuffer();
-      for (final entry in result.traceEntries) {
-        final pad = '  ' * entry.level;
-        final cls = entry.succeeded ? 'wb-trace-ok' : 'wb-trace-fail';
-        final detail = entry.succeeded
-            ? (entry.valuePreview ?? '')
-            : (entry.message ?? 'failed');
-        final isRuleMatch = entry.isRule && entry.label == _selectedRule;
-        final ruleAttr = entry.isRule
-            ? ' data-rule="${escapeHtml(entry.label)}"'
-            : '';
-        out.writeln(
-          '<div class="wb-trace-row${isRuleMatch ? ' wb-trace-row-match' : ''}" '
-          'data-start="${entry.start}" data-stop="${entry.stop}" '
-          'data-ok="${entry.succeeded ? '1' : '0'}"$ruleAttr>$pad'
-          '<span class="$cls">${entry.succeeded ? '✓' : '✗'} ${escapeHtml(entry.label)}</span> '
-          '<span class="wb-trace-span">[${entry.start}..${entry.stop}]</span> '
-          '${escapeHtml(detail)}</div>',
-        );
-      }
-      if (result.traceTruncated) {
-        out.writeln(
-          '<div class="wb-muted">Trace truncated to protect browser responsiveness.</div>',
-        );
-      }
-      _pgTrace.innerHTML = out.toString().toJS;
-      _wireTraceRowClicks(input.length);
+      return;
     }
 
-    // Diagnose tab
+    final out = StringBuffer()
+      ..writeln(
+        '<div class="wb-trace-toolbar">'
+        '<button type="button" class="button button-outline button-sm" id="trace-expand-all">Expand all</button>'
+        '<button type="button" class="button button-outline button-sm" id="trace-collapse-all">Collapse all</button>'
+        '<span class="wb-muted">${result.traceEntries.length} event(s)</span>'
+        '</div>',
+      )
+      ..writeln('<ul class="wb-trace-tree">');
+
+    void writeNode(TraceNode node) {
+      final hasChildren = node.children.isNotEmpty;
+      final cls = node.succeeded ? 'wb-trace-ok' : 'wb-trace-fail';
+      final detail = node.succeeded
+          ? (node.valuePreview ?? '')
+          : (node.message ?? 'failed');
+      final isRuleMatch = node.isRule && node.label == _selectedRule;
+      final ruleAttr = node.isRule
+          ? ' data-rule="${escapeHtml(node.label)}"'
+          : '';
+      final toggleHtml = hasChildren
+          ? '<button type="button" class="wb-trace-toggle" aria-expanded="true" title="Toggle subtree">▾</button>'
+          : '<span class="wb-trace-leaf-pad"></span>';
+      out.writeln('<li class="wb-trace-node">');
+      out.writeln(
+        '<div class="wb-trace-row${isRuleMatch ? ' wb-trace-row-match' : ''}" '
+        'data-start="${node.start}" data-stop="${node.stop}" '
+        'data-ok="${node.succeeded ? '1' : '0'}"$ruleAttr>$toggleHtml'
+        '<span class="$cls">${node.succeeded ? '✓' : '✗'} ${escapeHtml(node.label)}</span> '
+        '<span class="wb-trace-span">[${node.start}..${node.stop}]</span> '
+        '${escapeHtml(detail)}</div>',
+      );
+      if (hasChildren) {
+        out.writeln('<ul class="wb-trace-children">');
+        for (final child in node.children) {
+          writeNode(child);
+        }
+        out.writeln('</ul>');
+      }
+      out.writeln('</li>');
+    }
+
+    for (final root in result.traceTree) {
+      writeNode(root);
+    }
+    out.writeln('</ul>');
+    if (result.traceTruncated) {
+      out.writeln(
+        '<div class="wb-muted">Trace truncated to protect browser responsiveness.</div>',
+      );
+    }
+    _pgTrace.innerHTML = out.toString().toJS;
+
+    final toggles = _pgTrace.querySelectorAll('.wb-trace-toggle');
+    for (var i = 0; i < toggles.length; i++) {
+      final btn = toggles.item(i) as HTMLElement;
+      btn.onClick.listen((event) {
+        event.stopPropagation();
+        final li = btn.closest('.wb-trace-node');
+        if (li == null) return;
+        final collapsed = li.classList.toggle('collapsed');
+        btn.textContent = collapsed ? '▸' : '▾';
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      });
+    }
+
+    _pgTrace
+        .querySelector('#trace-expand-all')
+        ?.addEventListener(
+          'click',
+          ((Event _) {
+            final nodes = _pgTrace.querySelectorAll('.wb-trace-node');
+            for (var i = 0; i < nodes.length; i++) {
+              final li = nodes.item(i) as HTMLElement;
+              li.classList.remove('collapsed');
+              final btn = li.querySelector(
+                ':scope > .wb-trace-row > .wb-trace-toggle',
+              );
+              if (btn != null) {
+                btn.textContent = '▾';
+                btn.setAttribute('aria-expanded', 'true');
+              }
+            }
+          }).toJS,
+        );
+
+    _pgTrace
+        .querySelector('#trace-collapse-all')
+        ?.addEventListener(
+          'click',
+          ((Event _) {
+            final nodes = _pgTrace.querySelectorAll('.wb-trace-node');
+            for (var i = 0; i < nodes.length; i++) {
+              final li = nodes.item(i) as HTMLElement;
+              if (li.querySelector(':scope > .wb-trace-children') == null) {
+                continue;
+              }
+              li.classList.add('collapsed');
+              final btn = li.querySelector(
+                ':scope > .wb-trace-row > .wb-trace-toggle',
+              );
+              if (btn != null) {
+                btn.textContent = '▸';
+                btn.setAttribute('aria-expanded', 'false');
+              }
+            }
+          }).toJS,
+        );
+
+    _wireTraceRowClicks(inputLength);
+  }
+
+  void _renderDiagnose(
+    CompiledGrammar compiled,
+    PlaygroundResult result,
+    String input,
+  ) {
     if (result.succeeded) {
       _pgDiagnose.innerHTML =
           '<span class="wb-trace-ok">No failure — input parsed cleanly.</span>'
@@ -1378,7 +1964,7 @@ final class _WorkbenchApp {
       final pos = result.diagnoseEntries.first.position.clamp(0, input.length);
       final before = escapeHtml(input.substring(0, pos));
       final after = escapeHtml(input.substring(pos));
-      out.writeln(
+      out.write(
         '<div class="wb-diag-card wb-diag-card-clickable" data-pos="$pos" '
         'title="Jump to input position $pos">'
         '<strong>Farthest failure position ($pos):</strong>'
@@ -1396,7 +1982,7 @@ final class _WorkbenchApp {
               return '<span class="wb-muted">${escapeHtml(frame)}</span>';
             })
             .join('<span class="wb-muted">›</span>');
-        out.writeln(
+        out.write(
           '<div class="wb-diag-card">'
           '<div class="wb-diag-header" data-pos="${d.position}" '
           'title="Jump to input position ${d.position}">'
@@ -1409,8 +1995,256 @@ final class _WorkbenchApp {
       _pgDiagnose.innerHTML = out.toString().toJS;
       _wireDiagnoseClicks(input.length);
     }
+  }
 
-    _syncPlaygroundRuleHighlight();
+  void _renderProfile(PlaygroundResult result) {
+    if (result.profileEntries.isEmpty) {
+      _pgProfile.innerHTML =
+          '<span class="wb-muted">No profile data captured.</span>'.toJS;
+      return;
+    }
+    final sorted = List<ProfileEntry>.of(result.profileEntries);
+    if (_profileSortBy == 'calls') {
+      sorted.sort((a, b) => b.count.compareTo(a.count));
+    } else {
+      sorted.sort(
+        (a, b) => b.elapsedMicroseconds.compareTo(a.elapsedMicroseconds),
+      );
+    }
+    final maxMetric = sorted.fold<int>(
+      1,
+      (best, e) => math.max(
+        best,
+        _profileSortBy == 'calls' ? e.count : e.elapsedMicroseconds,
+      ),
+    );
+
+    final out = StringBuffer()
+      ..writeln(
+        '<div class="wb-diag-toolbar">'
+        '<label class="wb-inline-label" for="prof-sort">Sort by</label>'
+        '<select id="prof-sort" class="wb-select">'
+        '<option value="time"${_profileSortBy == 'time' ? ' selected' : ''}>Elapsed (µs)</option>'
+        '<option value="calls"${_profileSortBy == 'calls' ? ' selected' : ''}>Activations</option>'
+        '</select>'
+        '<label class="wb-check"><input id="prof-badges" type="checkbox"${_showProfileBadges ? ' checked' : ''}> '
+        'Show hit badges in Productions</label>'
+        '</div>'
+        '<table class="wb-diag-table">'
+        '<thead><tr>'
+        '<th>Rule / Parser</th>'
+        '<th class="wb-num">Calls</th>'
+        '<th class="wb-num">OK</th>'
+        '<th class="wb-num">Fail</th>'
+        '<th class="wb-num">Time (µs)</th>'
+        '<th>Hotspot</th>'
+        '</tr></thead><tbody>',
+      );
+
+    for (final entry in sorted) {
+      final metric = _profileSortBy == 'calls'
+          ? entry.count
+          : entry.elapsedMicroseconds;
+      final totalPct = (metric * 100 / maxMetric).clamp(0, 100);
+      final okFrac = entry.count > 0 ? entry.successCount / entry.count : 1.0;
+      final okPct = (totalPct * okFrac).toStringAsFixed(1);
+      final failPct = (totalPct * (1 - okFrac)).toStringAsFixed(1);
+      final nameHtml = entry.isRule
+          ? '<button type="button" class="wb-rule-link" data-rule="${escapeHtml(entry.label)}">${escapeHtml(entry.label)}</button>'
+          : escapeHtml(entry.label);
+      out.writeln(
+        '<tr${entry.isRule ? ' class="wb-clickable" data-rule="${escapeHtml(entry.label)}"' : ''}>'
+        '<td>$nameHtml</td>'
+        '<td class="wb-num">${entry.count}</td>'
+        '<td class="wb-num wb-trace-ok">${entry.successCount}</td>'
+        '<td class="wb-num wb-trace-fail">${entry.failureCount}</td>'
+        '<td class="wb-num">${entry.elapsedMicroseconds}</td>'
+        '<td><div class="wb-bar-wrap" title="$okPct% ok / $failPct% fail">'
+        '<div class="wb-bar-ok" style="width:$okPct%"></div>'
+        '<div class="wb-bar-fail" style="width:$failPct%"></div>'
+        '</div></td>'
+        '</tr>',
+      );
+    }
+    out.writeln('</tbody></table>');
+    _pgProfile.innerHTML = out.toString().toJS;
+
+    final sortSelect =
+        _pgProfile.querySelector('#prof-sort') as HTMLSelectElement?;
+    sortSelect?.onChange.listen((_) {
+      _profileSortBy = sortSelect.value;
+      _renderProfile(result);
+    });
+    final badgeToggle =
+        _pgProfile.querySelector('#prof-badges') as HTMLInputElement?;
+    badgeToggle?.onChange.listen((_) {
+      _showProfileBadges = badgeToggle.checked;
+      _renderRuleList();
+    });
+
+    final ruleTargets = _pgProfile.querySelectorAll('[data-rule]');
+    for (var i = 0; i < ruleTargets.length; i++) {
+      final el = ruleTargets.item(i) as HTMLElement;
+      final rule = el.getAttribute('data-rule');
+      if (rule != null) {
+        el.onClick.listen((event) {
+          event.stopPropagation();
+          _selectRule(rule);
+        });
+      }
+    }
+  }
+
+  void _renderBacktrack(PlaygroundResult result, String input) {
+    final totalDuplicates = result.backtrackEntries.fold<int>(
+      0,
+      (sum, e) => sum + e.duplicateCount,
+    );
+    var maxPosHits = 0;
+    var hottestPos = 0;
+    for (var i = 0; i < result.positionHits.length; i++) {
+      if (result.positionHits[i] > maxPosHits) {
+        maxPosHits = result.positionHits[i];
+        hottestPos = i;
+      }
+    }
+
+    final peakReparses = maxPosHits > 1 ? maxPosHits - 1 : 0;
+    final out = StringBuffer()
+      ..writeln(
+        '<div class="wb-diag-toolbar">'
+        '<span><strong>$totalDuplicates</strong> redundant activation(s) · '
+        '${peakReparses > 0 ? 'Peak re-parses: <strong>$peakReparses</strong> at offset <strong>$hottestPos</strong>' : 'No redundant re-parses'}</span>'
+        '</div>',
+      );
+
+    // Interactive character heatmap strip
+    if (input.isNotEmpty && result.positionHits.isNotEmpty) {
+      out.writeln('<div class="wb-heat-strip">');
+      final denom = math.max(1, maxPosHits - 1);
+      for (var i = 0; i < input.length; i++) {
+        final hits = i < result.positionHits.length
+            ? result.positionHits[i]
+            : 0;
+        final heatCls = hits <= 1 || maxPosHits <= 1
+            ? ''
+            : ' wb-heat-${(((hits - 1) / denom) * 4).round().clamp(0, 4) + 1}';
+        final ch = switch (input[i]) {
+          '\n' => '↵',
+          '\r' => '␍',
+          '\t' => '⇥',
+          ' ' => '·',
+          final c => c,
+        };
+        final hitDesc = hits > 1
+            ? '${hits - 1} redundant re-parse(s)'
+            : (hits == 1 ? 'visited once' : 'unvisited');
+        out.write(
+          '<button type="button" class="wb-heat-cell$heatCls" data-pos="$i" '
+          'title="Offset $i (${escapeHtml(ch)}): $hitDesc">'
+          '${escapeHtml(ch)}</button>',
+        );
+      }
+      out.writeln('</div>');
+    }
+
+    if (result.backtrackEntries.isEmpty) {
+      out.writeln(
+        '<p class="wb-trace-ok"><strong>No redundant backtracking detected</strong> — '
+        'every rule visited each input position at most once.</p>',
+      );
+    } else {
+      out.writeln(
+        '<table class="wb-diag-table">'
+        '<thead><tr>'
+        '<th>Rule / Parser</th>'
+        '<th class="wb-num">Calls</th>'
+        '<th class="wb-num">Unique Pos</th>'
+        '<th class="wb-num">Duplicates</th>'
+        '<th class="wb-num">Worst @ Pos</th>'
+        '</tr></thead><tbody>',
+      );
+      for (final entry in result.backtrackEntries) {
+        final nameHtml = entry.isRule
+            ? '<button type="button" class="wb-rule-link" data-rule="${escapeHtml(entry.label)}">${escapeHtml(entry.label)}</button>'
+            : escapeHtml(entry.label);
+        out.writeln(
+          '<tr class="wb-clickable" data-pos="${entry.worstPosition}"'
+          '${entry.isRule ? ' data-rule="${escapeHtml(entry.label)}"' : ''}>'
+          '<td>$nameHtml</td>'
+          '<td class="wb-num">${entry.count}</td>'
+          '<td class="wb-num">${entry.uniquePositions}</td>'
+          '<td class="wb-num wb-trace-fail"><strong>${entry.duplicateCount}</strong></td>'
+          '<td class="wb-num">${entry.maxHits}× @ ${entry.worstPosition}</td>'
+          '</tr>',
+        );
+      }
+      out.writeln('</tbody></table>');
+    }
+
+    _pgBacktrack.innerHTML = out.toString().toJS;
+
+    final cells = _pgBacktrack.querySelectorAll('[data-pos]');
+    for (var i = 0; i < cells.length; i++) {
+      final el = cells.item(i) as HTMLElement;
+      final pos = int.tryParse(el.getAttribute('data-pos') ?? '');
+      final rule = el.getAttribute('data-rule');
+      el.onClick.listen((_) {
+        if (pos != null) {
+          _highlightInputRange(pos, (pos + 1).clamp(0, input.length));
+        }
+        if (rule != null) {
+          _selectRule(rule);
+        }
+      });
+    }
+  }
+
+  void _renderProgress(PlaygroundResult result, int inputLength) {
+    if (result.progressEntries.isEmpty) {
+      _pgProgress.innerHTML =
+          '<span class="wb-muted">No progress events captured.</span>'.toJS;
+      return;
+    }
+    var backtracks = 0;
+    var peak = 0;
+    for (var i = 0; i < result.progressEntries.length; i++) {
+      final pos = result.progressEntries[i].position;
+      if (pos > peak) peak = pos;
+      if (i > 0 && pos < result.progressEntries[i - 1].position) {
+        backtracks++;
+      }
+    }
+    final svg = renderProgressChartSvg(
+      result.progressEntries,
+      inputLength: inputLength,
+    );
+    _pgProgress.innerHTML =
+        '<div class="wb-diag-toolbar">'
+                '<span><strong>${result.progressEntries.length}</strong> activations · '
+                'Peak pos: <strong>$peak/$inputLength</strong> · '
+                'Backtrack drops: <strong class="${backtracks > 0 ? 'wb-trace-fail' : 'wb-trace-ok'}">$backtracks</strong></span>'
+                '</div>'
+                '<div class="wb-progress-chart">$svg</div>'
+            .toJS;
+
+    final dots = _pgProgress.querySelectorAll('circle[data-pos]');
+    for (var i = 0; i < dots.length; i++) {
+      final dot = dots.item(i) as Element;
+      final pos = int.tryParse(dot.getAttribute('data-pos') ?? '');
+      final rule = dot.getAttribute('data-rule');
+      dot.addEventListener(
+        'click',
+        ((Event _) {
+          if (pos != null) {
+            _highlightInputRange(pos, (pos + 1).clamp(0, inputLength));
+          }
+          if (rule != null) {
+            _selectRule(rule);
+          }
+        }).toJS,
+      );
+    }
   }
 
   void _wirePlaygroundResultClicks(CompiledGrammar compiled, int inputLength) {
@@ -1534,41 +2368,117 @@ final class _WorkbenchApp {
     final dg = _depGraph;
     if (model == null || dg == null) return;
     _exportDownloadBtn.hidden = (_exportKind == 'share').toJS;
+    final showActionOption =
+        _exportKind == 'dart' ||
+        _exportKind == 'dart-opt' ||
+        _exportKind == 'peg';
+    _exportOptionsBar.hidden = (!showActionOption).toJS;
+    final preserveActions = _exportPreserveActions.checked;
+
+    if (_exportKind == 'share') {
+      _exportTextarea.value = _buildUncompressedShareUrl();
+      unawaited(_updateCompressedShareUrl());
+      return;
+    }
+
     _exportTextarea.value = switch (_exportKind) {
-      'dart' => exportDartGrammar(model),
-      'peg' => printPeg(model),
+      'dart' => exportDartGrammar(
+        model,
+        preserveActionComments: preserveActions,
+      ),
+      'dart-opt' =>
+        _ensureOptimization()?.exportDart(
+              preserveActionComments: preserveActions,
+            ) ??
+            exportDartGrammar(model, preserveActionComments: preserveActions),
+      'peg' => printPeg(model, includeActionComments: preserveActions),
+      'json' => encodeGrammarJson(model),
       'svg' => _currentRailroadSvg(),
       'dot' => exportDependencyDot(dg),
       'mermaid' => exportDependencyMermaid(dg),
-      'share' => _buildShareUrl(),
       _ => '',
     };
   }
 
-  String _buildShareUrl() {
-    final payload = jsonEncode({
-      'n': _currentGrammarName,
-      'g': _grammarEditor.value,
-      'i': _pgInput.value,
-    });
-    final encoded = base64Url.encode(utf8.encode(payload));
+  String _sharePayloadJson() => jsonEncode({
+    'n': _currentGrammarName,
+    'g': _grammarEditor.value,
+    'i': _pgInput.value,
+  });
+
+  String _buildUncompressedShareUrl() {
+    final encoded = base64Url.encode(utf8.encode(_sharePayloadJson()));
     final base = window.location.href.split('#').first;
     final url = '$base#g=$encoded';
     window.history.replaceState(null, '', '#g=$encoded');
     return url;
   }
 
-  bool _tryLoadFromHash() {
-    final hash = window.location.hash;
-    if (!hash.startsWith('#g=')) return false;
+  Future<void> _updateCompressedShareUrl() async {
+    final payloadBytes = Uint8List.fromList(utf8.encode(_sharePayloadJson()));
+    final uncompressed = base64Url.encode(payloadBytes);
     try {
-      final raw = utf8.decode(base64Url.decode(hash.substring(3)));
+      final compressed = await _compressDeflateRaw(payloadBytes);
+      final encoded = base64Url.encode(compressed);
+      if (encoded.length < uncompressed.length) {
+        final base = window.location.href.split('#').first;
+        final hash = '#gz=$encoded';
+        window.history.replaceState(null, '', hash);
+        if (_exportKind == 'share') {
+          _exportTextarea.value = '$base$hash';
+        }
+      }
+    } catch (_) {
+      // Keep uncompressed #g= fallback when CompressionStream is unavailable.
+    }
+  }
+
+  Future<Uint8List> _compressDeflateRaw(Uint8List data) async {
+    final blob = Blob([data.toJS].toJS);
+    final cs = CompressionStream('deflate-raw');
+    final stream = blob.stream().pipeThrough(
+      ReadableWritablePair(readable: cs.readable, writable: cs.writable),
+    );
+    final buffer = await Response(stream).arrayBuffer().toDart;
+    return buffer.toDart.asUint8List();
+  }
+
+  Future<Uint8List> _decompressDeflateRaw(Uint8List data) async {
+    final blob = Blob([data.toJS].toJS);
+    final ds = DecompressionStream('deflate-raw');
+    final stream = blob.stream().pipeThrough(
+      ReadableWritablePair(readable: ds.readable, writable: ds.writable),
+    );
+    final buffer = await Response(stream).arrayBuffer().toDart;
+    return buffer.toDart.asUint8List();
+  }
+
+  Future<bool> _tryLoadFromHash() async {
+    final hash = window.location.hash;
+    if (!hash.startsWith('#g=') && !hash.startsWith('#gz=')) return false;
+    try {
+      final String raw;
+      if (hash.startsWith('#gz=')) {
+        final compressed = Uint8List.fromList(
+          base64Url.decode(base64Url.normalize(hash.substring(4))),
+        );
+        final decompressed = await _decompressDeflateRaw(compressed);
+        raw = utf8.decode(decompressed);
+      } else {
+        raw = utf8.decode(
+          base64Url.decode(base64Url.normalize(hash.substring(3))),
+        );
+      }
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, Object?>) {
         final g = decoded['g'];
         final i = decoded['i'];
+        final n = decoded['n'];
         if (g is String && g.trim().isNotEmpty) {
           _setGrammarIdentity(null);
+          if (n is String && n.trim().isNotEmpty) {
+            _currentGrammarName = n.trim();
+          }
           _grammarEditor.value = g;
           _pgInput.value = i is String ? i : '';
           _compileFromEditor(name: _currentGrammarName);
@@ -1601,13 +2511,12 @@ final class _WorkbenchApp {
     _statusToast.textContent = message;
     _statusToast.hidden = false.toJS;
     _toastTimer?.cancel();
-    _toastTimer = Timer(const Duration(seconds: 3), () {
+    _toastTimer = Timer(const Duration(seconds: 2), () {
       _statusToast.hidden = true.toJS;
     });
   }
 }
 
 void main() {
-  initShared();
-  _WorkbenchApp().start();
+  unawaited(_WorkbenchApp().start());
 }

@@ -20,6 +20,7 @@ final List<(CharacterPredicate, BuiltinChar)> _canonicalPredicates = [
 GrammarModel decompileParser(
   Parser<Object?> root, {
   String name = 'DecompiledGrammar',
+  List<String>? preferredRuleOrder,
 }) {
   final nodes = allParser(root).toList();
   final inDegree = Map<Parser, int>.identity();
@@ -80,6 +81,21 @@ GrammarModel decompileParser(
         expression: decompiler.convertNode(inner, isRuleBody: true),
       ),
     );
+  }
+
+  if (preferredRuleOrder != null && preferredRuleOrder.isNotEmpty) {
+    final orderIndex = {
+      for (var i = 0; i < preferredRuleOrder.length; i++)
+        preferredRuleOrder[i]: i,
+    };
+    rules.sort((a, b) {
+      final ia = orderIndex[a.name];
+      final ib = orderIndex[b.name];
+      if (ia != null && ib != null) return ia.compareTo(ib);
+      if (ia != null) return -1;
+      if (ib != null) return 1;
+      return 0;
+    });
   }
 
   return GrammarModel(name: name, rules: rules, startRule: promoted[root]);
@@ -340,26 +356,52 @@ GrammarExpr _predicateToExpr(CharacterPredicate predicate) {
     }
   }
 
-  // Reconstruct via ASCII scan + non-ASCII probe using only public API.
+  // Reconstruct via Latin-1 scan + high-BMP probes using only public API.
   final matched = <int>[];
   final excluded = <int>[];
-  for (var code = 0; code <= 127; code++) {
+  for (var code = 0; code <= 0xFF; code++) {
     if (predicate.test(code)) {
       matched.add(code);
     } else {
       excluded.add(code);
     }
   }
-  final matchesHigh = predicate.test(0x100);
+  final matchesHigh =
+      predicate.test(0x100) || predicate.test(0x1000) || predicate.test(0xFFFD);
 
   if (!matchesHigh && matched.length == 1) {
     return StringLiteralExpr(String.fromCharCode(matched.first));
   }
   if (matchesHigh && excluded.isNotEmpty) {
-    return CharClassExpr('^${_rangesToPattern(excluded)}');
+    // Check if the predicate actually matches all codes above 0xFF (negated
+    // class) vs only a specific high-BMP range.
+    if (predicate.test(0x100) &&
+        predicate.test(0x1000) &&
+        predicate.test(0xFFFD)) {
+      return CharClassExpr('^${_rangesToPattern(excluded)}');
+    }
   }
-  if (matched.isNotEmpty) {
+  if (matched.isNotEmpty && !matchesHigh) {
     return CharClassExpr(_rangesToPattern(matched));
+  }
+  if (matchesHigh) {
+    // Scan full BMP to faithfully reconstruct Unicode ranges such as
+    // `[\u0020-\uffff]` or `[\ud800-\udbff]`.
+    final allMatched = List<int>.of(matched);
+    final allExcluded = List<int>.of(excluded);
+    for (var code = 0x100; code <= 0xFFFF; code++) {
+      if (predicate.test(code)) {
+        allMatched.add(code);
+      } else {
+        allExcluded.add(code);
+      }
+    }
+    if (allExcluded.isNotEmpty && allExcluded.length < allMatched.length) {
+      return CharClassExpr('^${_rangesToPattern(allExcluded)}');
+    }
+    if (allMatched.isNotEmpty) {
+      return CharClassExpr(_rangesToPattern(allMatched));
+    }
   }
   return const BuiltinCharExpr(BuiltinChar.any);
 }
@@ -397,8 +439,9 @@ String _escapeClassCode(int code) => switch (code) {
   0x5D => r'\]',
   0x2D => r'\-',
   0x5E => r'\^',
-  _ when code < 0x20 || code == 0x7F =>
+  _ when code < 0x20 || (code >= 0x7F && code <= 0xFF) =>
     '\\x${code.toRadixString(16).padLeft(2, '0')}',
+  _ when code > 0xFF => '\\u${code.toRadixString(16).padLeft(4, '0')}',
   _ => String.fromCharCode(code),
 };
 

@@ -3,12 +3,21 @@
 ///
 /// Provides a canonical [GrammarModel] intermediate representation linking:
 /// - PEG/EBNF parsing ([parsePeg], [PegGrammarDefinition]) and printing
-///   ([printPeg]),
-/// - Dart `GrammarDefinition` import ([importDartGrammar], powered by
-///   `lib/dart.dart`) and export ([exportDartGrammar]),
-/// - Live `Parser` graph decompilation ([decompileParser]),
+///   ([printPeg], [printPegRule]),
+/// - Dart `GrammarDefinition` import ([importDartGrammar],
+///   [importDartGrammarFiles], powered by `lib/dart.dart`) and export
+///   ([exportDartGrammar]),
+/// - RFC 5234 ABNF import ([importAbnfGrammar], [AbnfGrammarDefinition]),
+/// - ANTLR4 (`.g4`) subset import ([importAntlrGrammar],
+///   [AntlrGrammarDefinition]),
+/// - JSON IR serialization ([encodeGrammarJson], [decodeGrammarJson]),
+/// - Live `Parser` graph decompilation ([decompileParser]) and optimization
+///   ([optimizeGrammar]),
+/// - Seeded random example synthesis ([generateExample], [generateExamples]),
 /// - Static analysis, linting, and step-bounded playground execution with
-///   `trace()` and `diagnose()` ([compileGrammar], [runPlayground]),
+///   `trace()`, `diagnose()`, `profile()`, `backtrack()`, and `progress()`
+///   ([compileGrammar], [runPlayground], [renderProgressChartSvg],
+///   [renderBacktrackHeatmapHtml]),
 /// - Standalone SVG railroad diagrams ([renderRuleRailroadSvg],
 ///   [renderGrammarRailroadSvg]), and
 /// - Rule dependency graphs and DOT/Mermaid export ([buildDependencyGraph],
@@ -24,24 +33,34 @@
 /// print(result.succeeded); // true
 /// ```
 ///
+/// @docImport 'src/workbench/abnf_importer.dart';
+/// @docImport 'src/workbench/antlr_importer.dart';
 /// @docImport 'src/workbench/compiler.dart';
 /// @docImport 'src/workbench/dart_exporter.dart';
 /// @docImport 'src/workbench/dart_importer.dart';
 /// @docImport 'src/workbench/decompiler.dart';
 /// @docImport 'src/workbench/dependency_graph.dart';
+/// @docImport 'src/workbench/diagnostics.dart';
+/// @docImport 'src/workbench/generator.dart';
 /// @docImport 'src/workbench/model.dart';
+/// @docImport 'src/workbench/optimizer.dart';
 /// @docImport 'src/workbench/peg/peg_grammar.dart';
 /// @docImport 'src/workbench/peg/peg_highlighter.dart';
 /// @docImport 'src/workbench/peg/peg_printer.dart';
 /// @docImport 'src/workbench/railroad.dart';
 library;
 
+export 'src/workbench/abnf_importer.dart';
+export 'src/workbench/antlr_importer.dart';
 export 'src/workbench/compiler.dart';
 export 'src/workbench/dart_exporter.dart';
 export 'src/workbench/dart_importer.dart';
 export 'src/workbench/decompiler.dart';
 export 'src/workbench/dependency_graph.dart';
+export 'src/workbench/diagnostics.dart';
+export 'src/workbench/generator.dart';
 export 'src/workbench/model.dart';
+export 'src/workbench/optimizer.dart';
 export 'src/workbench/peg/peg_grammar.dart';
 export 'src/workbench/peg/peg_highlighter.dart';
 export 'src/workbench/peg/peg_printer.dart';
