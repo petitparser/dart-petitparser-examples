@@ -60,7 +60,7 @@ DependencyGraphModel buildDependencyGraph(GrammarModel model) {
   }
 
   for (final rule in model.rules) {
-    final paramSet = rule.parameters.toSet();
+    final paramSet = rule.parameterNames.toSet();
     final counts = <String, int>{};
     _collectRefs(rule.expression, paramSet, counts);
     for (final entry in counts.entries) {

@@ -5,7 +5,7 @@ import 'package:meta/meta.dart';
 
 /// Severity of a diagnostic message produced during grammar import or compilation.
 enum DiagnosticSeverity {
-  /// Informational notice (for example, stripped semantic actions).
+  /// Informational notice.
   info,
 
   /// Non-fatal issue where a placeholder or fallback was substituted.
@@ -61,6 +61,167 @@ final class ImportDiagnostic {
       : '[${severity.name}] $ruleName: $message';
 }
 
+const _stringMapEq = MapEquality<String, String>();
+const _intListEq = ListEquality<int>();
+const _exprListEq = ListEquality<GrammarExpr>();
+const _paramListEq = ListEquality<GrammarParameter>();
+const _targetCodeListEq = ListEquality<TargetCode>();
+
+/// A language-aware code, type, or name value supporting positional defaults
+/// and per-language overrides (`dart`, `java`, `kotlin`).
+///
+/// A positional argument in a PEG annotation populates [defaultValue], which
+/// binds to the grammar's `@lang(...)` when specified (or applies to every
+/// target language when `@lang` is omitted). Named arguments populate
+/// [byLanguage] and always take precedence for their target language.
+@immutable
+final class TargetCode {
+  /// Creates a [TargetCode] with an optional [defaultValue] and per-language
+  /// overrides in [byLanguage].
+  const new({this.defaultValue, this.byLanguage = const {}});
+
+  /// Creates a [TargetCode] containing only a positional [value].
+  const new single(String value) : defaultValue = value, byLanguage = const {};
+
+  /// Positional value bound to the grammar's default language (`@lang`).
+  final String? defaultValue;
+
+  /// Language-specific overrides keyed by lowercase language id (`dart`,
+  /// `java`, `kotlin`).
+  final Map<String, String> byLanguage;
+
+  /// Whether this value contains neither a default nor any language entries.
+  bool get isEmpty => defaultValue == null && byLanguage.isEmpty;
+
+  /// Whether this value contains at least one entry.
+  bool get isNotEmpty => !isEmpty;
+
+  /// The primary/first available value regardless of target language.
+  String? get primaryValue => defaultValue ?? byLanguage.values.firstOrNull;
+
+  /// Resolves the code/type string for [language], respecting [defaultLanguage].
+  ///
+  /// Returns `null` when [defaultValue] is bound to a different
+  /// [defaultLanguage] and no entry exists for [language].
+  String? resolve(String language, {String? defaultLanguage}) {
+    final normalized = language.toLowerCase();
+    final explicit = byLanguage[normalized];
+    if (explicit != null) return explicit;
+    if (defaultValue != null &&
+        (defaultLanguage == null ||
+            defaultLanguage.toLowerCase() == normalized)) {
+      return defaultValue;
+    }
+    return null;
+  }
+
+  /// Resolves a grammar/class name for [language], falling back to
+  /// [defaultValue] or any available entry so class names carry across targets.
+  String? resolveName(String language, {String? defaultLanguage}) {
+    final normalized = language.toLowerCase();
+    return byLanguage[normalized] ??
+        defaultValue ??
+        (defaultLanguage != null
+            ? byLanguage[defaultLanguage.toLowerCase()]
+            : null) ??
+        byLanguage.values.firstOrNull;
+  }
+
+  /// Serializes this value to a JSON string (if single positional) or map.
+  Object toJson() {
+    if (byLanguage.isEmpty && defaultValue != null) {
+      return defaultValue!;
+    }
+    return {
+      if (defaultValue != null) 'default': defaultValue,
+      for (final entry in byLanguage.entries) entry.key: entry.value,
+    };
+  }
+
+  /// Deserializes a [TargetCode] from a JSON string or map.
+  factory fromJson(Object? json) {
+    if (json is String) {
+      return TargetCode.single(json);
+    }
+    if (json is Map<String, Object?>) {
+      final def = json['default'] as String?;
+      final langs = <String, String>{};
+      for (final entry in json.entries) {
+        if (entry.key == 'default') continue;
+        if (entry.value is String) {
+          langs[entry.key] = entry.value! as String;
+        }
+      }
+      return TargetCode(defaultValue: def, byLanguage: langs);
+    }
+    throw FormatException('Expected string or map for TargetCode, got $json.');
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TargetCode &&
+          defaultValue == other.defaultValue &&
+          _stringMapEq.equals(byLanguage, other.byLanguage);
+
+  @override
+  int get hashCode => Object.hash(defaultValue, _stringMapEq.hash(byLanguage));
+
+  @override
+  String toString() {
+    final parts = <String>[
+      if (defaultValue != null) "'$defaultValue'",
+      for (final e in byLanguage.entries) "${e.key}: '${e.value}'",
+    ];
+    return parts.join(', ');
+  }
+}
+
+/// A formal parameter of a parameterized [GrammarRule].
+@immutable
+final class GrammarParameter {
+  /// Creates a [GrammarParameter].
+  const new(this.name, {this.type});
+
+  /// Parameter identifier.
+  final String name;
+
+  /// Optional parsed value type (`@type(...)`) for `Parser<T>`.
+  final TargetCode? type;
+
+  /// Serializes this parameter to a JSON string (if untyped) or map.
+  Object toJson() => type == null
+      ? name
+      : <String, Object?>{'name': name, 'type': type!.toJson()};
+
+  /// Deserializes a [GrammarParameter] from a JSON string or map.
+  factory fromJson(Object? json) {
+    if (json is String) return GrammarParameter(json);
+    if (json is Map<String, Object?>) {
+      return GrammarParameter(
+        json['name'] as String,
+        type: json.containsKey('type') && json['type'] != null
+            ? TargetCode.fromJson(json['type'])
+            : null,
+      );
+    }
+    throw FormatException(
+      'Expected string or map for GrammarParameter, got $json.',
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GrammarParameter && name == other.name && type == other.type;
+
+  @override
+  int get hashCode => Object.hash(name, type);
+
+  @override
+  String toString() => type == null ? name : '@type($type) $name';
+}
+
 /// Buffer- and syntax-independent intermediate representation of a grammar.
 ///
 /// Serves as the hub between PEG/EBNF text, Dart `GrammarDefinition` ASTs,
@@ -71,13 +232,37 @@ final class GrammarModel {
   /// Creates a [GrammarModel].
   const new({
     this.name = 'Grammar',
+    this.definitionName,
+    this.defaultLanguage,
+    this.headers = const [],
+    this.members = const [],
+    this.docComment,
     required this.rules,
     this.startRule,
     this.diagnostics = const [],
   });
 
-  /// Logical name of the grammar (used as the exported Dart class name base).
+  /// Logical display/fallback name of the grammar.
   final String name;
+
+  /// Explicit generated definition/class name (`@name(...)`), optionally
+  /// customized per target language.
+  final TargetCode? definitionName;
+
+  /// Default target language (`@lang(...)`) bound to positional code/type
+  /// arguments (for example, `'dart'`, `'java'`, or `'kotlin'`).
+  final String? defaultLanguage;
+
+  /// File-level header code blocks (`@header(...)`) such as imports, package
+  /// declarations, and top-level helper declarations.
+  final List<TargetCode> headers;
+
+  /// Class-body member declarations (`@member(...)`) emitted inside the
+  /// generated `GrammarDefinition`.
+  final List<TargetCode> members;
+
+  /// Optional file/grammar-level documentation comment.
+  final String? docComment;
 
   /// Ordered list of production rules in the grammar.
   final List<GrammarRule> rules;
@@ -105,14 +290,48 @@ final class GrammarModel {
     return rules.firstOrNull?.name;
   }
 
+  /// Resolves the target class name for [language].
+  ///
+  /// Uses [overrideClassName] if provided, otherwise [definitionName] verbatim,
+  /// otherwise `'${name}Definition'`.
+  String resolveClassName(String language, {String? overrideClassName}) {
+    if (overrideClassName != null) return overrideClassName;
+    final explicit = definitionName?.resolveName(
+      language,
+      defaultLanguage: defaultLanguage,
+    );
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    return '${name}Definition';
+  }
+
+  /// Resolves the `GrammarDefinition<T>` result type for [language] from the
+  /// effective start rule's `@type(...)`, falling back to [fallbackType].
+  String resolveStartType(String language, String fallbackType) {
+    final start = effectiveStartRule;
+    if (start == null) return fallbackType;
+    return ruleByName(start)?.type
+            ?.resolve(language, defaultLanguage: defaultLanguage) ??
+        fallbackType;
+  }
+
   /// Returns a copy of this model with updated fields.
   GrammarModel copyWith({
     String? name,
+    TargetCode? definitionName,
+    String? defaultLanguage,
+    List<TargetCode>? headers,
+    List<TargetCode>? members,
+    String? docComment,
     List<GrammarRule>? rules,
     String? startRule,
     List<ImportDiagnostic>? diagnostics,
   }) => GrammarModel(
     name: name ?? this.name,
+    definitionName: definitionName ?? this.definitionName,
+    defaultLanguage: defaultLanguage ?? this.defaultLanguage,
+    headers: headers ?? this.headers,
+    members: members ?? this.members,
+    docComment: docComment ?? this.docComment,
     rules: rules ?? this.rules,
     startRule: startRule ?? this.startRule,
     diagnostics: diagnostics ?? this.diagnostics,
@@ -120,8 +339,13 @@ final class GrammarModel {
 
   /// Serializes this model to a JSON-compatible map.
   Map<String, Object?> toJson() => {
-    'version': 1,
+    'version': 2,
     'name': name,
+    if (definitionName != null) 'definitionName': definitionName!.toJson(),
+    if (defaultLanguage != null) 'defaultLanguage': defaultLanguage,
+    if (headers.isNotEmpty) 'headers': [for (final h in headers) h.toJson()],
+    if (members.isNotEmpty) 'members': [for (final m in members) m.toJson()],
+    if (docComment != null) 'docComment': docComment,
     if (startRule != null) 'startRule': startRule,
     'rules': [for (final rule in rules) rule.toJson()],
     if (diagnostics.isNotEmpty)
@@ -134,9 +358,22 @@ final class GrammarModel {
     if (rawRules is! List) {
       throw const FormatException('Expected "rules" array in grammar JSON.');
     }
+    final rawHeaders = json['headers'];
+    final rawMembers = json['members'];
     final rawDiags = json['diagnostics'];
     return GrammarModel(
       name: (json['name'] as String?) ?? 'Grammar',
+      definitionName: json['definitionName'] != null
+          ? TargetCode.fromJson(json['definitionName'])
+          : null,
+      defaultLanguage: json['defaultLanguage'] as String?,
+      headers: rawHeaders is List
+          ? [for (final h in rawHeaders) TargetCode.fromJson(h)]
+          : const [],
+      members: rawMembers is List
+          ? [for (final m in rawMembers) TargetCode.fromJson(m)]
+          : const [],
+      docComment: json['docComment'] as String?,
       startRule: json['startRule'] as String?,
       rules: [
         for (final item in rawRules)
@@ -157,6 +394,11 @@ final class GrammarModel {
     return identical(this, other) ||
         other is GrammarModel &&
             name == other.name &&
+            definitionName == other.definitionName &&
+            defaultLanguage == other.defaultLanguage &&
+            _targetCodeListEq.equals(headers, other.headers) &&
+            _targetCodeListEq.equals(members, other.members) &&
+            docComment == other.docComment &&
             startRule == other.startRule &&
             listEq.equals(rules, other.rules) &&
             listEq.equals(diagnostics, other.diagnostics);
@@ -165,6 +407,11 @@ final class GrammarModel {
   @override
   int get hashCode => Object.hash(
     name,
+    definitionName,
+    defaultLanguage,
+    _targetCodeListEq.hash(headers),
+    _targetCodeListEq.hash(members),
+    docComment,
     startRule,
     const ListEquality<GrammarRule>().hash(rules),
     const ListEquality<ImportDiagnostic>().hash(diagnostics),
@@ -183,13 +430,15 @@ final class GrammarRule {
     this.parameters = const [],
     required this.expression,
     this.docComment,
+    this.type,
+    this.generic,
   });
 
   /// Identifier of this production rule.
   final String name;
 
-  /// Optional formal parameter names for parameterized productions.
-  final List<String> parameters;
+  /// Optional formal parameters for parameterized productions.
+  final List<GrammarParameter> parameters;
 
   /// Body expression of this rule.
   final GrammarExpr expression;
@@ -197,43 +446,82 @@ final class GrammarRule {
   /// Optional documentation comment associated with this rule.
   final String? docComment;
 
+  /// Optional return value type (`@type(...)`) for `Parser<T>`.
+  final TargetCode? type;
+
+  /// Optional generic type parameter declaration (`@generic(...)`, for
+  /// example, `'T'` or `'T extends num'`).
+  final TargetCode? generic;
+
+  /// Names of all formal [parameters].
+  List<String> get parameterNames => [for (final p in parameters) p.name];
+
+  /// Returns a copy of this rule with updated fields.
+  GrammarRule copyWith({
+    String? name,
+    List<GrammarParameter>? parameters,
+    GrammarExpr? expression,
+    String? docComment,
+    TargetCode? type,
+    TargetCode? generic,
+  }) => GrammarRule(
+    name: name ?? this.name,
+    parameters: parameters ?? this.parameters,
+    expression: expression ?? this.expression,
+    docComment: docComment ?? this.docComment,
+    type: type ?? this.type,
+    generic: generic ?? this.generic,
+  );
+
   /// Serializes this rule to a JSON-compatible map.
   Map<String, Object?> toJson() => {
     'name': name,
-    if (parameters.isNotEmpty) 'parameters': parameters,
+    if (parameters.isNotEmpty)
+      'parameters': [for (final p in parameters) p.toJson()],
     'expression': expression.toJson(),
     if (docComment != null) 'docComment': docComment,
+    if (type != null) 'type': type!.toJson(),
+    if (generic != null) 'generic': generic!.toJson(),
   };
 
   /// Deserializes a [GrammarRule] from a JSON map.
   factory fromJson(Map<String, Object?> json) => GrammarRule(
     name: json['name'] as String,
     parameters: json['parameters'] is List
-        ? [for (final p in json['parameters'] as List) p as String]
+        ? [
+            for (final p in json['parameters'] as List)
+              GrammarParameter.fromJson(p),
+          ]
         : const [],
     expression: GrammarExpr.fromJson(
       json['expression'] as Map<String, Object?>,
     ),
     docComment: json['docComment'] as String?,
+    type: json['type'] != null ? TargetCode.fromJson(json['type']) : null,
+    generic: json['generic'] != null
+        ? TargetCode.fromJson(json['generic'])
+        : null,
   );
 
   @override
-  bool operator ==(Object other) {
-    const listEq = ListEquality<String>();
-    return identical(this, other) ||
-        other is GrammarRule &&
-            name == other.name &&
-            listEq.equals(parameters, other.parameters) &&
-            expression == other.expression &&
-            docComment == other.docComment;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GrammarRule &&
+          name == other.name &&
+          _paramListEq.equals(parameters, other.parameters) &&
+          expression == other.expression &&
+          docComment == other.docComment &&
+          type == other.type &&
+          generic == other.generic;
 
   @override
   int get hashCode => Object.hash(
     name,
-    const ListEquality<String>().hash(parameters),
+    _paramListEq.hash(parameters),
     expression,
     docComment,
+    type,
+    generic,
   );
 
   @override
@@ -242,7 +530,7 @@ final class GrammarRule {
       : '$name(${parameters.join(', ')}) <- $expression';
 }
 
-/// Built-in terminal and control parsers shared across PEG and Dart grammars.
+/// Built-in terminal and control parsers shared across PEG and target grammars.
 enum BuiltinChar {
   /// Any single code unit (`any()`).
   any,
@@ -273,6 +561,9 @@ enum BuiltinChar {
 
   /// Empty match (`epsilon()`).
   epsilon,
+
+  /// Current buffer offset (`position()`).
+  position,
 }
 
 /// Repetition strategy for [RepeatExpr].
@@ -308,7 +599,26 @@ enum GrammarModifier {
   label,
 }
 
-const _exprListEq = ListEquality<GrammarExpr>();
+/// Host-language semantic action kind for [ActionExpr].
+enum ActionKind {
+  /// Value transformation (`.map(...)` or `.map2(...)`..`.map9(...)`).
+  map,
+
+  /// Semantic predicate filter (`.where(..., message: ...)`).
+  where,
+
+  /// Result type cast (`.cast<T>()`).
+  cast,
+
+  /// List element type cast (`.castList<T>()`).
+  castList,
+
+  /// Constant replacement value (`.constant(value)`).
+  constant,
+
+  /// Continuation-passing wrapper (`.callCC(handler)`).
+  callCC,
+}
 
 /// Base class for all grammar expression AST nodes in [GrammarModel].
 @immutable
@@ -390,10 +700,24 @@ sealed class GrammarExpr {
         label: json['label'] as String?,
         message: json['message'] as String?,
       ),
+      'pick' => PickExpr(
+        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+        json['index'] as int,
+      ),
+      'permute' => PermuteExpr(
+        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+        [for (final i in json['indexes'] as List) i as int],
+      ),
+      'comment' => CommentExpr(
+        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+        json['comment'] as String,
+      ),
       'action' => ActionExpr(
         GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
-        json['summary'] as String,
-        code: json['code'] as String?,
+        ActionKind.values.byName(json['kind'] as String),
+        TargetCode.fromJson(json['code']),
+        arity: json['arity'] as int?,
+        message: json['message'] as String?,
       ),
       _ => throw FormatException('Unknown grammar expression type "$type".'),
     };
@@ -498,7 +822,7 @@ final class CharClassExpr extends GrammarExpr {
   String toString() => '[$pattern]';
 }
 
-/// A built-in character, boundary, or epsilon terminal.
+/// A built-in character, boundary, position, or epsilon terminal.
 final class BuiltinCharExpr extends GrammarExpr {
   /// Creates a [BuiltinCharExpr].
   const new(this.kind);
@@ -860,22 +1184,134 @@ final class ModifierExpr extends GrammarExpr {
   String toString() => '$child@${kind.name}';
 }
 
-/// An annotation preserving a stripped semantic action (such as `.map(...)`).
+/// A portable structural combinator picking element [index] from a list result
+/// (`@pick(index)`). Supports negative indices from the end.
+final class PickExpr extends GrammarExpr {
+  /// Creates a [PickExpr].
+  const new(this.child, this.index);
+
+  /// Underlying list-producing expression.
+  final GrammarExpr child;
+
+  /// Zero-based (or negative) element index to pick.
+  final int index;
+
+  @override
+  Iterable<GrammarExpr> get childExpressions => [child];
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'pick',
+    'child': child.toJson(),
+    'index': index,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PickExpr && child == other.child && index == other.index;
+
+  @override
+  int get hashCode => Object.hash(PickExpr, child, index);
+
+  @override
+  String toString() => '$child@pick($index)';
+}
+
+/// A portable structural combinator permuting elements at [indexes] from a
+/// list result (`@permute(i1, i2, ...)`). Supports negative indices.
+final class PermuteExpr extends GrammarExpr {
+  /// Creates a [PermuteExpr].
+  const new(this.child, this.indexes);
+
+  /// Underlying list-producing expression.
+  final GrammarExpr child;
+
+  /// Element indices to select and reorder.
+  final List<int> indexes;
+
+  @override
+  Iterable<GrammarExpr> get childExpressions => [child];
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'permute',
+    'child': child.toJson(),
+    'indexes': indexes,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PermuteExpr &&
+          child == other.child &&
+          _intListEq.equals(indexes, other.indexes);
+
+  @override
+  int get hashCode => Object.hash(PermuteExpr, child, _intListEq.hash(indexes));
+
+  @override
+  String toString() => '$child@permute(${indexes.join(', ')})';
+}
+
+/// An inline/expression comment attached to [child].
+final class CommentExpr extends GrammarExpr {
+  /// Creates a [CommentExpr].
+  const new(this.child, this.comment);
+
+  /// Annotated expression.
+  final GrammarExpr child;
+
+  /// Comment text (without surrounding `//` or `/* ... */` delimiters).
+  final String comment;
+
+  @override
+  Iterable<GrammarExpr> get childExpressions => [child];
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'comment',
+    'child': child.toJson(),
+    'comment': comment,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommentExpr && child == other.child && comment == other.comment;
+
+  @override
+  int get hashCode => Object.hash(CommentExpr, child, comment);
+
+  @override
+  String toString() => '/* $comment */ $child';
+}
+
+/// A host-language semantic action attached to [child] (`@map`, `@where`,
+/// `@cast`, `@castList`, `@constant`, `@callCC`).
 ///
-/// The compiler ignores [summary] and compiles [child] directly so imported
-/// Dart grammars remain executable in the browser.
+/// The browser compiler wraps [child] in a transparent delegate marker so the
+/// grammar remains live-executable in the Playground while preserving actions
+/// losslessly across optimization, decompilation, and code export.
 final class ActionExpr extends GrammarExpr {
   /// Creates an [ActionExpr].
-  const new(this.child, this.summary, {this.code});
+  const new(this.child, this.kind, this.code, {this.arity, this.message});
 
   /// Underlying parser expression.
   final GrammarExpr child;
 
-  /// Short description of the stripped action (for example, `'map3'`).
-  final String summary;
+  /// Action kind.
+  final ActionKind kind;
 
-  /// Optional preserved source snippet of the stripped semantic action.
-  final String? code;
+  /// Target-language code or type expression.
+  final TargetCode code;
+
+  /// Optional explicit arity for multi-argument `@map` (for example, `arity: 2`
+  /// for tear-offs emitting `.map2(...)` in Dart).
+  final int? arity;
+
+  /// Optional failure message for `@where(..., message: '...')`.
+  final String? message;
 
   @override
   Iterable<GrammarExpr> get childExpressions => [child];
@@ -884,8 +1320,10 @@ final class ActionExpr extends GrammarExpr {
   Map<String, Object?> toJson() => {
     'type': 'action',
     'child': child.toJson(),
-    'summary': summary,
-    if (code != null) 'code': code,
+    'kind': kind.name,
+    'code': code.toJson(),
+    if (arity != null) 'arity': arity,
+    if (message != null) 'message': message,
   };
 
   @override
@@ -893,15 +1331,17 @@ final class ActionExpr extends GrammarExpr {
       identical(this, other) ||
       other is ActionExpr &&
           child == other.child &&
-          summary == other.summary &&
-          code == other.code;
+          kind == other.kind &&
+          code == other.code &&
+          arity == other.arity &&
+          message == other.message;
 
   @override
-  int get hashCode => Object.hash(ActionExpr, child, summary, code);
+  int get hashCode =>
+      Object.hash(ActionExpr, child, kind, code, arity, message);
 
   @override
-  String toString() =>
-      code == null ? '$child /* $summary */' : '$child /* $summary: $code */';
+  String toString() => '$child@${kind.name}($code)';
 }
 
 /// Encodes [model] as a JSON IR string.

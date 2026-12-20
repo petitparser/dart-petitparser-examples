@@ -53,6 +53,58 @@ void main() {
       check(inlined.optimizedParser.accept('y')).isTrue;
     });
 
+    test('preserves actions, comments, portable combinators, and metadata across optimization', () {
+      final model = parsePeg(r'''
+// Grammar-level doc
+@name('OptActionDefinition')
+@lang('dart')
+@header("import 'dart:math';")
+@member('int k = 1;')
+
+// Start rule doc
+@type('int')
+start <- (position item eof) @pick(1)
+
+// Item doc
+@type('int')
+item <- /* tag */ ('a' / 'b' / 'c') @where('(c) => c != "z"', message: 'bad') @map('(c) => c.codeUnitAt(0)')
+''');
+      final compiled = compileGrammar(model);
+
+      for (final removeLabels in [false, true]) {
+        final opt = optimizeGrammar(compiled, removeLabels: removeLabels);
+        final out = opt.optimizedModel;
+        check(out.definitionName).equals(model.definitionName);
+        check(out.defaultLanguage).equals('dart');
+        check(out.headers).deepEquals(model.headers);
+        check(out.members).deepEquals(model.members);
+        check(out.docComment).equals('Grammar-level doc');
+
+        final startRule = out.ruleByName('start')!;
+        check(startRule.docComment).equals('Start rule doc');
+        check(startRule.type?.resolve('dart')).equals('int');
+
+        final peg = printPeg(out);
+        check(peg).contains('@name(\'OptActionDefinition\')');
+        check(peg).contains('@lang(\'dart\')');
+        check(peg).contains('position');
+        check(peg).contains('@pick(1)');
+        check(peg).contains('/* tag */');
+        check(peg).contains('@where(');
+        check(peg).contains('@map(');
+        // Inner choice `'a' / 'b' / 'c'` should still have been optimized to `[a-c]`.
+        check(peg).contains('[a-c]');
+
+        final dartCode = opt.exportDart();
+        check(
+          dartCode,
+        ).contains('class OptActionDefinition extends GrammarDefinition<int>');
+        check(dartCode).contains(".where((c) => c != \"z\", message: 'bad')");
+        check(dartCode).contains('.map((c) => c.codeUnitAt(0))');
+        check(parseDart(dartCode).declarations).isNotEmpty;
+      }
+    });
+
     test('preserves Latin-1 / Unicode char classes and handles cyclic grammars safely', () {
       final latinModel = parsePeg(r'start <- [\x00-\xff]+ eof');
       final latinCompiled = compileGrammar(latinModel);
@@ -67,6 +119,65 @@ void main() {
       final cyclicCompiled = compileGrammar(cyclicModel);
       final cyclicOpt = optimizeGrammar(cyclicCompiled);
       check(cyclicOpt.optimizedModel.rules).isNotEmpty;
+    });
+
+    test('does not synthesize unreachable helper rules for identical typed action rule bodies', () {
+      final model = parsePeg('''
+@lang('dart')
+@type('String')
+start <- a / b
+@type('String')
+a <- (/* note */ 'x' 'y')@map('(p, q) => p + q')
+@type('String')
+b <- (/* note */ 'x' 'y')@map('(p, q) => p + q')
+''');
+      final opt = optimizeGrammar(compileGrammar(model));
+      check(opt.optimizedModel.ruleByName('rule_1')).isNull;
+      final dart = opt.exportDart();
+      check(dart).contains(
+        "Parser<String> a() => seq2(/* note */ char('x'), char('y')).map2((p, q) => p + q);",
+      );
+      check(dart).contains(
+        "Parser<String> b() => seq2(/* note */ char('x'), char('y')).map2((p, q) => p + q);",
+      );
+    });
+
+    test('reports human-readable reasons and supports single-rule apply', () {
+      final model = parsePeg('''
+        start <- chars lit flat eof
+        chars <- 'a' / 'b' / 'c'
+        lit <- ('h' 'i')@flatten('hi')
+        flat <- 'ok'@flatten
+      ''');
+      final compiled = compileGrammar(model);
+      final opt = optimizeGrammar(compiled);
+
+      final charsDiff = opt.ruleDiffs.firstWhere((d) => d.ruleName == 'chars');
+      check(charsDiff.changed).isTrue;
+      check(
+        charsDiff.reasons.any(
+          (r) => r.contains('Merged character choice alternatives'),
+        ),
+      ).isTrue;
+
+      final litDiff = opt.ruleDiffs.firstWhere((d) => d.ruleName == 'lit');
+      check(litDiff.changed).isTrue;
+      check(
+        litDiff.reasons.any((r) => r.contains('Merged consecutive literals')),
+      ).isTrue;
+
+      final flatDiff = opt.ruleDiffs.firstWhere((d) => d.ruleName == 'flat');
+      check(flatDiff.changed).isTrue;
+      check(flatDiff.reasons.any((r) => r.contains('redundant @flatten')))
+          .isTrue;
+
+      // Applying only `lit` must leave `chars` and `flat` untouched.
+      final partial = applyRuleOptimization(model, opt, 'lit');
+      check(printPegRule(partial.ruleByName('lit')!)).equals("lit <- 'hi'");
+      check(printPegRule(partial.ruleByName('chars')!))
+          .equals("chars <- 'a' / 'b' / 'c'");
+      check(printPegRule(partial.ruleByName('flat')!))
+          .equals("flat <- 'ok'@flatten");
     });
   });
 }

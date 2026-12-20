@@ -3,33 +3,108 @@ import 'model.dart';
 
 /// Exports a [GrammarModel] as idiomatic Dart 3 `GrammarDefinition` source code.
 ///
-/// When [preserveActionComments] is `true`, stripped semantic actions recorded
-/// on [ActionExpr] nodes are re-emitted as comments above their rule.
+/// When [includeActions] is `true` (default), Dart-targeted `@header`,
+/// `@member`, rule/parameter `@type`, `@generic`, and host-language actions
+/// (`@map`, `@where`, `@cast`, `@castList`, `@constant`, `@callCC`) are emitted
+/// as live Dart code. Set [includeActions] to `false` to export a pure
+/// recognizer without host-language actions or types.
 String exportDartGrammar(
   GrammarModel model, {
   String? className,
   bool includeImports = true,
-  bool preserveActionComments = true,
+  bool includeActions = true,
 }) {
   final resolvedClass = _sanitizeClassName(
-    className ?? '${model.name}Definition',
+    model.resolveClassName('dart', overrideClassName: className),
   );
+  final startType = includeActions
+      ? model.resolveStartType('dart', 'Object?')
+      : 'Object?';
   final nameMap = _buildDartNameMap(model.rules);
   final buffer = StringBuffer();
-  if (includeImports) {
-    buffer.writeln("import 'package:petitparser/petitparser.dart';");
+
+  final headerLibraries = <String>[];
+  final headerDirectives = <String>[];
+  final headerDecls = <String>[];
+  if (includeActions) {
+    for (final header in model.headers) {
+      final resolved = header.resolve(
+        'dart',
+        defaultLanguage: model.defaultLanguage,
+      );
+      if (resolved == null || resolved.trim().isEmpty) continue;
+      _splitDartHeader(
+        resolved,
+        headerLibraries,
+        headerDirectives,
+        headerDecls,
+      );
+    }
+  }
+
+  final hasDefaultPetitImport = headerDirectives.any(
+    (d) =>
+        d.trim() == "import 'package:petitparser/petitparser.dart';" ||
+        d.trim() == 'import "package:petitparser/petitparser.dart";',
+  );
+
+  for (final libDir in headerLibraries) {
+    buffer.writeln(libDir);
     buffer.writeln();
   }
-  buffer.writeln('class $resolvedClass extends GrammarDefinition<Object?> {');
+
+  if (includeImports || headerDirectives.isNotEmpty) {
+    final ordered = <String>[
+      ...headerDirectives,
+      if (includeImports && !hasDefaultPetitImport)
+        "import 'package:petitparser/petitparser.dart';",
+    ]..sort(_compareDartDirectives);
+    for (final dir in ordered) {
+      buffer.writeln(dir);
+    }
+    buffer.writeln();
+  }
+
+  for (final decl in headerDecls) {
+    buffer.writeln(decl);
+    buffer.writeln();
+  }
+
+  final grammarDoc = model.docComment;
+  if (grammarDoc != null && grammarDoc.isNotEmpty) {
+    for (final line in grammarDoc.split('\n')) {
+      buffer.writeln(line.isEmpty ? '///' : '/// $line');
+    }
+  }
+  buffer.writeln(
+    'class $resolvedClass extends GrammarDefinition<$startType> {',
+  );
+
+  var wroteBodySection = false;
+  if (includeActions) {
+    for (final member in model.members) {
+      final resolved = member.resolve(
+        'dart',
+        defaultLanguage: model.defaultLanguage,
+      );
+      if (resolved == null || resolved.trim().isEmpty) continue;
+      if (wroteBodySection) buffer.writeln();
+      for (final line in resolved.trimRight().split('\n')) {
+        buffer.writeln(line.isEmpty ? '' : '  $line');
+      }
+      wroteBodySection = true;
+    }
+  }
 
   final startName = model.effectiveStartRule;
   final hasStartRule = model.ruleByName('start') != null;
   if (!hasStartRule && startName != null) {
+    if (wroteBodySection) buffer.writeln();
     final mappedStart =
         nameMap[startName] ?? _sanitizeDartIdentifier(startName);
     buffer.writeln('  @override');
-    buffer.writeln('  Parser<Object?> start() => ref0($mappedStart);');
-    buffer.writeln();
+    buffer.writeln('  Parser<$startType> start() => ref0($mappedStart);');
+    wroteBodySection = true;
   }
 
   final paramRules = {
@@ -39,40 +114,110 @@ String exportDartGrammar(
   for (var i = 0; i < model.rules.length; i++) {
     final rule = model.rules[i];
     final dartName = nameMap[rule.name] ?? _sanitizeDartIdentifier(rule.name);
-    if (i > 0) buffer.writeln();
-    if (dartName == 'start' && rule.parameters.isEmpty) {
-      buffer.writeln('  @override');
-    }
+    if (wroteBodySection || i > 0) buffer.writeln();
     final doc = rule.docComment;
     if (doc != null && doc.isNotEmpty) {
       for (final line in doc.split('\n')) {
-        buffer.writeln('  /// $line');
+        buffer.writeln(line.isEmpty ? '  ///' : '  /// $line');
       }
     }
-    if (preserveActionComments) {
-      final actionComments = <String>[];
-      _collectActionSummaries(rule.expression, actionComments);
-      if (actionComments.isNotEmpty) {
-        buffer.writeln('  // Stripped action(s): ${actionComments.join(', ')}');
-      }
+    if (dartName == 'start' && rule.parameters.isEmpty) {
+      buffer.writeln('  @override');
     }
+    final retType = includeActions
+        ? (rule.type?.resolve('dart', defaultLanguage: model.defaultLanguage) ??
+              'Object?')
+        : 'Object?';
+    final generic = includeActions
+        ? _formatDartGeneric(
+            rule.generic?.resolve(
+              'dart',
+              defaultLanguage: model.defaultLanguage,
+            ),
+          )
+        : '';
     final paramMap = {
-      for (final p in rule.parameters) p: _sanitizeDartIdentifier(p),
+      for (final p in rule.parameters) p.name: _sanitizeDartIdentifier(p.name),
     };
     final paramsSig = rule.parameters
-        .map((p) => 'Parser<Object?> ${paramMap[p]}')
+        .map((p) {
+          final pType = includeActions
+              ? (p.type?.resolve(
+                      'dart',
+                      defaultLanguage: model.defaultLanguage,
+                    ) ??
+                    'Object?')
+              : 'Object?';
+          return 'Parser<$pType> ${paramMap[p.name]}';
+        })
         .join(', ');
     final exprCode = _emitExpr(
       rule.expression,
       paramMap: paramMap,
       nameMap: nameMap,
       paramArity: paramRules,
+      defaultLanguage: model.defaultLanguage,
+      includeActions: includeActions,
     );
-    buffer.writeln('  Parser<Object?> $dartName($paramsSig) => $exprCode;');
+    final genericSuffix = generic;
+    buffer.writeln(
+      '  Parser<$retType> $dartName$genericSuffix($paramsSig) => $exprCode;',
+    );
+    wroteBodySection = true;
   }
 
   buffer.writeln('}');
   return buffer.toString();
+}
+
+int _compareDartDirectives(String a, String b) {
+  int rank(String d) {
+    if (d.startsWith('import ')) {
+      if (d.contains("'dart:") || d.contains('"dart:')) return 0;
+      if (d.contains("'package:") || d.contains('"package:')) return 1;
+      return 2;
+    }
+    if (d.startsWith('export ')) return 3;
+    return 4;
+  }
+
+  final r = rank(a).compareTo(rank(b));
+  return r != 0 ? r : a.compareTo(b);
+}
+
+final _dartLibraryLine = RegExp(r'^\s*(?:library\b|part\s+of\b)[^;]*;\s*$');
+
+final _dartDirectiveLine = RegExp(r'^\s*(?:import|export|part)\b[^;]*;\s*$');
+
+void _splitDartHeader(
+  String raw,
+  List<String> libraries,
+  List<String> directives,
+  List<String> declarations,
+) {
+  final lines = raw.trim().split('\n');
+  final declLines = <String>[];
+  var inDirectives = true;
+  for (final line in lines) {
+    final trimmed = line.trim();
+    if (inDirectives && trimmed.isEmpty) continue;
+    if (inDirectives && _dartLibraryLine.hasMatch(line)) {
+      if (!libraries.contains(trimmed)) {
+        libraries.add(trimmed);
+      }
+    } else if (inDirectives && _dartDirectiveLine.hasMatch(line)) {
+      if (!directives.contains(trimmed)) {
+        directives.add(trimmed);
+      }
+    } else {
+      inDirectives = false;
+      declLines.add(line);
+    }
+  }
+  final rest = declLines.join('\n').trim();
+  if (rest.isNotEmpty) {
+    declarations.add(rest);
+  }
 }
 
 const _dartReservedWords = <String>{
@@ -128,6 +273,13 @@ Map<String, String> _buildDartNameMap(List<GrammarRule> rules) {
   return map;
 }
 
+String _formatDartGeneric(String? raw) {
+  final trimmed = raw?.trim();
+  if (trimmed == null || trimmed.isEmpty) return '';
+  if (trimmed.startsWith('<') && trimmed.endsWith('>')) return trimmed;
+  return '<$trimmed>';
+}
+
 String _sanitizeDartIdentifier(String raw) {
   var cleaned = raw
       .replaceAll('-', '_')
@@ -155,18 +307,191 @@ String _sanitizeClassName(String raw) {
   return base == 'GrammarDefinition' ? 'CustomGrammarDefinition' : base;
 }
 
-void _collectActionSummaries(GrammarExpr expr, List<String> out) {
-  if (expr is ActionExpr) {
-    final label = expr.code == null
-        ? expr.summary
-        : '${expr.summary}(${expr.code})';
-    if (!out.contains(label)) {
-      out.add(label);
+/// Infers `map` vs `map2`..`map9` arity from a Dart lambda expression string.
+///
+/// Returns `2..9` when [code] is a lambda with 2 to 9 positional parameters,
+/// or `1` otherwise (single-argument lambdas, zero-argument lambdas, tear-offs,
+/// or arbitrary expressions).
+int inferDartLambdaArity(String code) {
+  final s = code.trim();
+  final len = s.length;
+  if (len == 0) return 1;
+  var i = 0;
+
+  // Optional generic type parameter list `<T, U>` before `(...)`.
+  if (s.codeUnitAt(i) == 0x3C /* < */ ) {
+    var depth = 1;
+    i++;
+    while (i < len && depth > 0) {
+      final c = s.codeUnitAt(i++);
+      if (c == 0x3C) {
+        depth++;
+      } else if (c == 0x3E) {
+        depth--;
+      }
+    }
+    if (depth != 0) return 1;
+    while (i < len && _isWs(s.codeUnitAt(i))) {
+      i++;
     }
   }
-  for (final child in expr.childExpressions) {
-    _collectActionSummaries(child, out);
+
+  if (i >= len || s.codeUnitAt(i) != 0x28 /* ( */ ) return 1;
+  final paramStart = i + 1;
+  var parenDepth = 1;
+  var angleDepth = 0;
+  var bracketDepth = 0;
+  var braceDepth = 0;
+  var count = 0;
+  var hasTokenInSlot = false;
+  i++;
+
+  while (i < len && parenDepth > 0) {
+    final c = s.codeUnitAt(i);
+    if (c == 0x72 /* r */ &&
+        i + 1 < len &&
+        (s.codeUnitAt(i + 1) == 0x27 || s.codeUnitAt(i + 1) == 0x22)) {
+      hasTokenInSlot = true;
+      i = _skipDartString(s, i + 1, isRaw: true);
+      continue;
+    }
+    if (c == 0x27 || c == 0x22) {
+      hasTokenInSlot = true;
+      i = _skipDartString(s, i);
+      continue;
+    }
+    if (c == 0x2F && i + 1 < len && s.codeUnitAt(i + 1) == 0x2F) {
+      i += 2;
+      while (i < len && s.codeUnitAt(i) != 0x0A && s.codeUnitAt(i) != 0x0D) {
+        i++;
+      }
+      continue;
+    }
+    if (c == 0x2F && i + 1 < len && s.codeUnitAt(i + 1) == 0x2A) {
+      i += 2;
+      while (i + 1 < len &&
+          !(s.codeUnitAt(i) == 0x2A && s.codeUnitAt(i + 1) == 0x2F)) {
+        i++;
+      }
+      i = i + 1 < len ? i + 2 : len;
+      continue;
+    }
+    if (c == 0x28) {
+      parenDepth++;
+      hasTokenInSlot = true;
+    } else if (c == 0x29) {
+      parenDepth--;
+      if (parenDepth == 0) {
+        if (hasTokenInSlot) count++;
+        i++;
+        break;
+      }
+    } else if (c == 0x3C) {
+      angleDepth++;
+      hasTokenInSlot = true;
+    } else if (c == 0x3E) {
+      if (angleDepth > 0) angleDepth--;
+    } else if (c == 0x5B) {
+      bracketDepth++;
+      hasTokenInSlot = true;
+    } else if (c == 0x5D) {
+      if (bracketDepth > 0) bracketDepth--;
+    } else if (c == 0x7B) {
+      if (parenDepth == 1 &&
+          angleDepth == 0 &&
+          bracketDepth == 0 &&
+          braceDepth == 0) {
+        // Named parameter group `{...}` does not add positional arity.
+        braceDepth++;
+      } else {
+        braceDepth++;
+        hasTokenInSlot = true;
+      }
+    } else if (c == 0x7D) {
+      if (braceDepth > 0) braceDepth--;
+    } else if (c == 0x2C &&
+        parenDepth == 1 &&
+        angleDepth == 0 &&
+        bracketDepth == 0 &&
+        braceDepth == 0) {
+      if (hasTokenInSlot) count++;
+      hasTokenInSlot = false;
+    } else if (!_isWs(c) &&
+        !(parenDepth == 1 &&
+            angleDepth == 0 &&
+            bracketDepth == 0 &&
+            braceDepth > 0)) {
+      hasTokenInSlot = true;
+    }
+    i++;
   }
+
+  if (parenDepth != 0 || paramStart > len) return 1;
+
+  // Verify the parameter list is followed by optional `async`/`sync`/`*` and
+  // `=>` or `{`.
+  while (i < len && _isWs(s.codeUnitAt(i))) {
+    i++;
+  }
+  if (s.startsWith('async', i) &&
+      (i + 5 >= len || !_isIdentChar(s.codeUnitAt(i + 5)))) {
+    i += 5;
+    while (i < len && _isWs(s.codeUnitAt(i))) {
+      i++;
+    }
+    if (i < len && s.codeUnitAt(i) == 0x2A /* * */ ) i++;
+  } else if (s.startsWith('sync', i) &&
+      (i + 4 >= len || !_isIdentChar(s.codeUnitAt(i + 4)))) {
+    i += 4;
+    while (i < len && _isWs(s.codeUnitAt(i))) {
+      i++;
+    }
+    if (i < len && s.codeUnitAt(i) == 0x2A /* * */ ) i++;
+  }
+  while (i < len && _isWs(s.codeUnitAt(i))) {
+    i++;
+  }
+
+  final isLambda =
+      (i + 1 < len && s.codeUnitAt(i) == 0x3D && s.codeUnitAt(i + 1) == 0x3E) ||
+      (i < len && s.codeUnitAt(i) == 0x7B);
+  if (!isLambda) return 1;
+  return count >= 2 && count <= 9 ? count : 1;
+}
+
+bool _isWs(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
+
+bool _isIdentChar(int c) =>
+    (c >= 0x41 && c <= 0x5A) ||
+    (c >= 0x61 && c <= 0x7A) ||
+    (c >= 0x30 && c <= 0x39) ||
+    c == 0x5F ||
+    c == 0x24;
+
+int _skipDartString(String s, int pos, {bool isRaw = false}) {
+  final len = s.length;
+  final q = s.codeUnitAt(pos);
+  final isTriple =
+      pos + 2 < len && s.codeUnitAt(pos + 1) == q && s.codeUnitAt(pos + 2) == q;
+  var i = pos + (isTriple ? 3 : 1);
+  while (i < len) {
+    final c = s.codeUnitAt(i);
+    if (!isRaw && c == 0x5C && i + 1 < len) {
+      i += 2;
+    } else if (isTriple) {
+      if (c == q &&
+          i + 2 < len &&
+          s.codeUnitAt(i + 1) == q &&
+          s.codeUnitAt(i + 2) == q) {
+        return i + 3;
+      }
+      i++;
+    } else {
+      i++;
+      if (c == q) return i;
+    }
+  }
+  return len;
 }
 
 String _emitExpr(
@@ -174,12 +499,18 @@ String _emitExpr(
   required Map<String, String> paramMap,
   required Map<String, String> nameMap,
   required Map<String, int> paramArity,
+  required String? defaultLanguage,
+  required bool includeActions,
+  bool listSequence = false,
 }) {
-  String sub(GrammarExpr e) => _emitExpr(
+  String sub(GrammarExpr e, {bool listSeq = false}) => _emitExpr(
     e,
     paramMap: paramMap,
     nameMap: nameMap,
     paramArity: paramArity,
+    defaultLanguage: defaultLanguage,
+    includeActions: includeActions,
+    listSequence: listSeq,
   );
 
   switch (expr) {
@@ -225,6 +556,7 @@ String _emitExpr(
         BuiltinChar.newline => 'newline()',
         BuiltinChar.eof => 'endOfInput()',
         BuiltinChar.epsilon => 'epsilon()',
+        BuiltinChar.position => 'position()',
       };
 
     case FailureExpr(:final message):
@@ -234,13 +566,13 @@ String _emitExpr(
       final items = children.map(sub).toList();
       if (items.isEmpty) return 'epsilon()';
       if (items.length == 1) return items.first;
-      if (items.length <= 9) {
+      if (!listSequence && items.length <= 9) {
         return 'seq${items.length}(${items.join(', ')})';
       }
       return '[${items.join(', ')}].toSequenceParser()';
 
     case ChoiceExpr(:final children):
-      final items = children.map(sub).toList();
+      final items = children.map((c) => sub(c, listSeq: listSequence)).toList();
       if (items.isEmpty) return "failure(message: 'empty choice')";
       if (items.length == 1) return items.first;
       return '[${items.join(', ')}].toChoiceParser()';
@@ -299,18 +631,26 @@ String _emitExpr(
       :final label,
       :final message,
     ):
-      final inner = sub(child);
+      final preservesList =
+          listSequence &&
+          switch (kind) {
+            GrammarModifier.trim ||
+            GrammarModifier.end ||
+            GrammarModifier.skip ||
+            GrammarModifier.label => true,
+            GrammarModifier.flatten || GrammarModifier.token => false,
+          };
+      final inner = sub(child, listSeq: preservesList);
       return switch (kind) {
         GrammarModifier.trim => () {
           if (before == null && after == null) return '$inner.trim()';
           if (before == null && after != null) {
             return '$inner.trim(null, ${sub(after)})';
           }
-          final args = [
-            if (before != null) sub(before),
-            if (after != null) sub(after),
-          ];
-          return '$inner.trim(${args.join(', ')})';
+          if (before != null && (after == null || before == after)) {
+            return '$inner.trim(${sub(before)})';
+          }
+          return '$inner.trim(${sub(before!)}, ${sub(after!)})';
         }(),
         GrammarModifier.flatten =>
           message == null
@@ -334,8 +674,49 @@ String _emitExpr(
               : "$inner.labeled('${_escapeDartString(label)}')",
       };
 
-    case ActionExpr(:final child):
-      return sub(child);
+    case PickExpr(:final child, :final index):
+      return '${sub(child, listSeq: true)}.pick($index)';
+
+    case PermuteExpr(:final child, :final indexes):
+      return '${sub(child, listSeq: true)}.permute(const [${indexes.join(', ')}])';
+
+    case CommentExpr(:final child, :final comment):
+      final safe = comment.replaceAll('/*', '/ *').replaceAll('*/', '* /');
+      return '/* $safe */ ${sub(child, listSeq: listSequence)}';
+
+    case ActionExpr(
+      :final child,
+      :final kind,
+      :final code,
+      :final arity,
+      :final message,
+    ):
+      final resolved = includeActions
+          ? code.resolve('dart', defaultLanguage: defaultLanguage)
+          : null;
+      if (resolved == null) {
+        return sub(child, listSeq: listSequence);
+      }
+      final childListSeq =
+          kind == ActionKind.castList ||
+          (listSequence && kind == ActionKind.where);
+      final inner = sub(child, listSeq: childListSeq);
+      return switch (kind) {
+        ActionKind.map => () {
+          final effectiveArity = arity ?? inferDartLambdaArity(resolved);
+          return effectiveArity >= 2 && effectiveArity <= 9
+              ? '$inner.map$effectiveArity($resolved)'
+              : '$inner.map($resolved)';
+        }(),
+        ActionKind.where =>
+          message == null
+              ? '$inner.where($resolved)'
+              : "$inner.where($resolved, message: '${_escapeDartString(message)}')",
+        ActionKind.cast => '$inner.cast<$resolved>()',
+        ActionKind.castList => '$inner.castList<$resolved>()',
+        ActionKind.constant => '$inner.constant($resolved)',
+        ActionKind.callCC => '$inner.callCC($resolved)',
+      };
   }
 }
 

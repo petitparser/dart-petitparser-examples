@@ -67,17 +67,20 @@ GeneratedExample? generateExample(
   final target = _resolveTarget(compiled, ruleName);
   if (target == null) return null;
 
-  final minDepths = _computeMinDepths(target);
+  final cyclicNodes = _computeCyclicNodes(target);
+  final minDepths = _computeMinDepths(target, cyclicNodes);
   if ((minDepths[target] ?? _infDepth) >= _infDepth) {
     return null;
   }
 
   final generator = _ParserGenerator(
+    cyclicNodes: cyclicNodes,
     minDepths: minDepths,
     maxDepth: math.max(1, maxDepth),
     maxRepeat: math.max(0, maxRepeat),
     maxLookaheadRetries: math.max(1, maxLookaheadRetries),
   );
+  final (guarded, guard) = _buildVerifier(target, maxVerificationSteps);
 
   const maxCandidateAttempts = 8;
   GeneratedExample? fallback;
@@ -86,7 +89,7 @@ GeneratedExample? generateExample(
     final rng = math.Random(attemptSeed);
     final candidate = generator.generate(target, rng);
     if (candidate == null) continue;
-    final ok = _verifySample(target, candidate, maxVerificationSteps);
+    final ok = _verifyWithGuard(guarded, guard, candidate);
     final example = GeneratedExample(
       text: candidate,
       verified: ok,
@@ -115,29 +118,38 @@ List<GeneratedExample> generateExamples(
   final target = _resolveTarget(compiled, ruleName);
   if (target == null) return const [];
 
-  final minDepths = _computeMinDepths(target);
+  final cyclicNodes = _computeCyclicNodes(target);
+  final minDepths = _computeMinDepths(target, cyclicNodes);
   if ((minDepths[target] ?? _infDepth) >= _infDepth) {
     return const [];
   }
 
   final generator = _ParserGenerator(
+    cyclicNodes: cyclicNodes,
     minDepths: minDepths,
     maxDepth: math.max(1, maxDepth),
     maxRepeat: math.max(0, maxRepeat),
     maxLookaheadRetries: math.max(1, maxLookaheadRetries),
   );
+  final (guarded, guard) = _buildVerifier(target, maxVerificationSteps);
 
   final verified = <GeneratedExample>[];
   final unverified = <GeneratedExample>[];
   final seen = <String>{};
-  final maxTrials = math.max(count * 6, 16);
+  final maxTrials = math.max(count * 32, 96);
+  final maxConsecutiveStale = math.max(count * 10, 32);
+  var staleTrials = 0;
 
   for (var trial = 0; trial < maxTrials && verified.length < count; trial++) {
     final trialSeed = seed + trial * 104729;
     final rng = math.Random(trialSeed);
     final candidate = generator.generate(target, rng);
-    if (candidate == null || !seen.add(candidate)) continue;
-    final ok = _verifySample(target, candidate, maxVerificationSteps);
+    if (candidate == null || !seen.add(candidate)) {
+      if (++staleTrials >= maxConsecutiveStale) break;
+      continue;
+    }
+    staleTrials = 0;
+    final ok = _verifyWithGuard(guarded, guard, candidate);
     final example = GeneratedExample(
       text: candidate,
       verified: ok,
@@ -170,15 +182,27 @@ final class _VerifyBudgetExceeded implements Exception {
   const new();
 }
 
-bool _verifySample(Parser<Object?> target, String text, int maxSteps) {
-  var steps = 0;
+final class _StepGuard {
+  int steps = 0;
+}
+
+(Parser<Object?>, _StepGuard) _buildVerifier(
+  Parser<Object?> target,
+  int maxSteps,
+) {
+  final guard = _StepGuard();
   final guarded = transformParser(
     target,
     <P>(parser) => parser.callCC((continuation, context) {
-      if (++steps > maxSteps) throw const _VerifyBudgetExceeded();
+      if (++guard.steps > maxSteps) throw const _VerifyBudgetExceeded();
       return continuation(context);
     }),
   );
+  return (guarded, guard);
+}
+
+bool _verifyWithGuard(Parser<Object?> guarded, _StepGuard guard, String text) {
+  guard.steps = 0;
   try {
     final result = guarded.parse(text);
     return result is Success && result.position == text.length;
@@ -187,9 +211,62 @@ bool _verifySample(Parser<Object?> target, String text, int maxSteps) {
   }
 }
 
+/// Computes the set of parser nodes that participate in a recursion cycle
+/// using Tarjan's strongly connected components algorithm.
+Set<Parser> _computeCyclicNodes(Parser root) {
+  final cyclic = Set<Parser>.identity();
+  final indexByNode = Map<Parser, int>.identity();
+  final lowlinkByNode = Map<Parser, int>.identity();
+  final onStack = Set<Parser>.identity();
+  final stack = <Parser>[];
+  var nextIndex = 0;
+
+  void strongConnect(Parser v) {
+    indexByNode[v] = nextIndex;
+    lowlinkByNode[v] = nextIndex;
+    nextIndex++;
+    stack.add(v);
+    onStack.add(v);
+
+    for (final w in v.children) {
+      if (!indexByNode.containsKey(w)) {
+        strongConnect(w);
+        final lowV = lowlinkByNode[v]!;
+        final lowW = lowlinkByNode[w]!;
+        if (lowW < lowV) lowlinkByNode[v] = lowW;
+      } else if (onStack.contains(w)) {
+        final lowV = lowlinkByNode[v]!;
+        final idxW = indexByNode[w]!;
+        if (idxW < lowV) lowlinkByNode[v] = idxW;
+      }
+    }
+
+    if (lowlinkByNode[v] == indexByNode[v]) {
+      final component = <Parser>[];
+      while (true) {
+        final w = stack.removeLast();
+        onStack.remove(w);
+        component.add(w);
+        if (identical(w, v)) break;
+      }
+      if (component.length > 1 ||
+          component.first.children.any((c) => identical(c, v))) {
+        cyclic.addAll(component);
+      }
+    }
+  }
+
+  for (final node in allParser(root)) {
+    if (!indexByNode.containsKey(node)) {
+      strongConnect(node);
+    }
+  }
+  return cyclic;
+}
+
 /// Computes minimum recursion depth required for each parser node to produce a
 /// finite terminal string via bottom-up fixed-point relaxation.
-Map<Parser, int> _computeMinDepths(Parser root) {
+Map<Parser, int> _computeMinDepths(Parser root, Set<Parser> cyclicNodes) {
   final nodes = allParser(root).toList();
   final depths = Map<Parser, int>.identity();
   for (final node in nodes) {
@@ -199,7 +276,7 @@ Map<Parser, int> _computeMinDepths(Parser root) {
   for (var iter = 0; iter <= nodes.length + 1; iter++) {
     var changed = false;
     for (final node in nodes) {
-      final next = _nodeMinDepth(node, depths);
+      final next = _nodeMinDepth(node, depths, cyclicNodes);
       if (next < (depths[node] ?? _infDepth)) {
         depths[node] = next;
         changed = true;
@@ -210,7 +287,11 @@ Map<Parser, int> _computeMinDepths(Parser root) {
   return depths;
 }
 
-int _nodeMinDepth(Parser node, Map<Parser, int> depths) {
+int _nodeMinDepth(
+  Parser node,
+  Map<Parser, int> depths,
+  Set<Parser> cyclicNodes,
+) {
   int d(Parser child) => depths[child] ?? _infDepth;
 
   if (node is FailureParser) return _infDepth;
@@ -235,11 +316,16 @@ int _nodeMinDepth(Parser node, Map<Parser, int> depths) {
     final child = node.children.firstOrNull;
     if (child == null) return 0;
     final cd = d(child);
-    return cd >= _infDepth ? _infDepth : cd + 1;
+    if (cd >= _infDepth) return _infDepth;
+    return cyclicNodes.contains(node) ? cd + 1 : cd;
   }
   if (node is SettableParser) {
-    final cd = d(node.delegate);
-    return cd >= _infDepth ? _infDepth : cd + 1;
+    final child = node.delegate;
+    final cd = d(child);
+    if (cd >= _infDepth) return _infDepth;
+    return (child is! LabeledParser && cyclicNodes.contains(node))
+        ? cd + 1
+        : cd;
   }
   if (node is ChoiceParser) {
     var best = _infDepth;
@@ -291,19 +377,21 @@ int _nodeMinDepth(Parser node, Map<Parser, int> depths) {
 
 final class _ParserGenerator {
   new({
+    required this.cyclicNodes,
     required this.minDepths,
     required this.maxDepth,
     required this.maxRepeat,
     required this.maxLookaheadRetries,
   });
 
+  final Set<Parser> cyclicNodes;
   final Map<Parser, int> minDepths;
   final int maxDepth;
   final int maxRepeat;
   final int maxLookaheadRetries;
   final Map<CharacterPredicate, List<int>> _poolCache = {};
 
-  static const _hardCallLimit = 2000;
+  static const _hardCallLimit = 8000;
   int _calls = 0;
 
   String? generate(Parser root, math.Random rng) {
@@ -343,7 +431,13 @@ final class _ParserGenerator {
 
     if (node is RepeatingCharacterParser) {
       final pool = _poolFor(node.predicate);
-      final count = _chooseRepeatCount(node.min, node.max, depth, rng);
+      final count = _chooseRepeatCount(
+        node.min,
+        node.max,
+        depth,
+        rng,
+        allowAtMaxDepth: true,
+      );
       if (count > 0 && pool.isEmpty) return null;
       final out = StringBuffer();
       for (var i = 0; i < count; i++) {
@@ -355,15 +449,21 @@ final class _ParserGenerator {
     if (node is LabeledParser) {
       final child = node.children.firstOrNull;
       if (child == null) return '';
-      return _gen(child, rng, depth + 1);
+      final nextDepth = cyclicNodes.contains(node) ? depth + 1 : depth;
+      return _gen(child, rng, nextDepth);
     }
 
     if (node is SettableParser) {
-      return _gen(node.delegate, rng, depth + 1);
+      final child = node.delegate;
+      final nextDepth = (child is! LabeledParser && cyclicNodes.contains(node))
+          ? depth + 1
+          : depth;
+      return _gen(child, rng, nextDepth);
     }
 
     if (node is OptionalParser) {
-      if (depth >= maxDepth) return '';
+      final isTerminal = (minDepths[node.delegate] ?? 1) == 0;
+      if (depth >= maxDepth && !isTerminal) return '';
       if (rng.nextInt(3) == 0) return '';
       return _gen(node.delegate, rng, depth) ?? '';
     }
@@ -379,7 +479,16 @@ final class _ParserGenerator {
     }
 
     if (node is SeparatedRepeatingParser) {
-      final count = _chooseRepeatCount(node.min, node.max, depth, rng);
+      final isTerminal =
+          (minDepths[node.delegate] ?? 1) == 0 &&
+          (minDepths[node.separator] ?? 1) == 0;
+      final count = _chooseRepeatCount(
+        node.min,
+        node.max,
+        depth,
+        rng,
+        allowAtMaxDepth: isTerminal,
+      );
       if (count == 0) return '';
       final out = StringBuffer();
       for (var i = 0; i < count; i++) {
@@ -421,7 +530,14 @@ final class _ParserGenerator {
     }
 
     if (node is LimitedRepeatingParser) {
-      final count = _chooseRepeatCount(node.min, node.max, depth, rng);
+      final isTerminal = (minDepths[node.delegate] ?? 1) == 0;
+      final count = _chooseRepeatCount(
+        node.min,
+        node.max,
+        depth,
+        rng,
+        allowAtMaxDepth: isTerminal,
+      );
       if (count == 0) return '';
       final forbiddenPred = _extractSingleCharPredicate(node.limit);
       final out = StringBuffer();
@@ -459,7 +575,14 @@ final class _ParserGenerator {
     }
 
     if (node is RepeatingParser) {
-      final count = _chooseRepeatCount(node.min, node.max, depth, rng);
+      final isTerminal = (minDepths[node.delegate] ?? 1) == 0;
+      final count = _chooseRepeatCount(
+        node.min,
+        node.max,
+        depth,
+        rng,
+        allowAtMaxDepth: isTerminal,
+      );
       final out = StringBuffer();
       for (var i = 0; i < count; i++) {
         final part = _gen(node.delegate, rng, depth);
@@ -593,11 +716,17 @@ final class _ParserGenerator {
     return out.toString();
   }
 
-  int _chooseRepeatCount(int min, int max, int depth, math.Random rng) {
+  int _chooseRepeatCount(
+    int min,
+    int max,
+    int depth,
+    math.Random rng, {
+    bool allowAtMaxDepth = false,
+  }) {
     final cappedMax = max == unbounded
         ? math.max(min, maxRepeat)
         : math.min(max, math.max(min, maxRepeat));
-    if (depth >= maxDepth || cappedMax <= min) return min;
+    if ((!allowAtMaxDepth && depth >= maxDepth) || cappedMax <= min) return min;
     return min + rng.nextInt(cappedMax - min + 1);
   }
 
@@ -639,7 +768,13 @@ Parser _unwrapTransparent(Parser parser) {
       current is MapParser ||
       current is CastParser ||
       current is FlattenParser ||
-      current is TokenParser) {
+      current is TokenParser ||
+      current is PickParser ||
+      current is PermuteParser ||
+      current is ActionMarkerParser ||
+      current is CommentMarkerParser ||
+      current is WorkbenchPickParser ||
+      current is WorkbenchPermuteParser) {
     final child = current.children.firstOrNull;
     if (child == null) break;
     current = child;

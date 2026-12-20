@@ -655,6 +655,7 @@ sealed class ParameterNode extends DartNode {
     this.defaultValue,
     this.metadata = const [],
     this.isNamed = false,
+    this.isOptionalPositional = false,
     this.isRequired = false,
     this.isFinal = false,
     this.isVar = false,
@@ -676,6 +677,9 @@ sealed class ParameterNode extends DartNode {
 
   /// Whether this node is named.
   final bool isNamed;
+
+  /// Whether this node is an optional positional parameter (`[...]`).
+  final bool isOptionalPositional;
 
   /// Whether this node is required.
   final bool isRequired;
@@ -705,6 +709,7 @@ final class SimpleParameterNode extends ParameterNode {
     super.defaultValue,
     super.metadata,
     super.isNamed,
+    super.isOptionalPositional,
     super.isRequired,
     super.isFinal,
     super.isVar,
@@ -723,6 +728,7 @@ final class FunctionTypedParameterNode extends ParameterNode {
     super.defaultValue,
     super.metadata,
     super.isNamed,
+    super.isOptionalPositional,
     super.isRequired,
   });
 
@@ -1751,6 +1757,8 @@ final class InvocationExpressionNode extends ExpressionNode {
     required this.target,
     this.typeArguments = const [],
     this.arguments = const [],
+    this.isConst = false,
+    this.hasTargetTypeArguments = false,
   });
 
   /// The target.
@@ -1761,6 +1769,13 @@ final class InvocationExpressionNode extends ExpressionNode {
 
   /// The arguments.
   final List<ArgumentNode> arguments;
+
+  /// Whether this is an explicit `const` constructor invocation.
+  final bool isConst;
+
+  /// Whether [typeArguments] belong to the receiver of a named constructor
+  /// (e.g. `List<T>.of(...)`) rather than the invoked member (`x.foo<T>(...)`).
+  final bool hasTargetTypeArguments;
 
   @override
   String toString() => 'InvocationExpressionNode($target($arguments))';
@@ -1959,6 +1974,7 @@ final class CollectionLiteralNode extends ExpressionNode {
     this.typeArguments = const [],
     this.elements = const [],
     this.isConst = false,
+    this.isBraced = false,
   });
 
   /// The type arguments.
@@ -1969,6 +1985,9 @@ final class CollectionLiteralNode extends ExpressionNode {
 
   /// Whether this node is const.
   final bool isConst;
+
+  /// Whether this literal uses `{...}` braces (Set/Map) instead of `[...]` (List).
+  final bool isBraced;
 
   @override
   String toString() => 'CollectionLiteralNode($elements)';

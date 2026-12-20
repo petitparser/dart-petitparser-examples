@@ -10,13 +10,18 @@ void main() {
     test('imports real repository JsonDefinition', () {
       final source = File('lib/src/json/definition.dart').readAsStringSync();
       final model = importDartGrammar(source);
-      check(model.name).equals('Json');
+      check(model.name).equals('JsonDefinition');
+      check(model.defaultLanguage).equals('dart');
+      check(model.definitionName?.resolveName('dart')).equals('JsonDefinition');
       check(model.ruleByName('start')).isNotNull();
       check(model.ruleByName('object')).isNotNull();
       check(model.ruleByName('array')).isNotNull();
       check(model.ruleByName('numberToken')).isNotNull();
-      check(model.diagnostics.any((d) => d.severity == DiagnosticSeverity.info))
-          .isTrue;
+      check(
+        model.diagnostics.any(
+          (d) => d.message.contains('host-language semantic action'),
+        ),
+      ).isFalse;
       check(
         model.diagnostics.any((d) => d.severity == DiagnosticSeverity.warning),
       ).isTrue;
@@ -24,6 +29,25 @@ void main() {
       final compiled = compileGrammar(model);
       check(compiled.isSafeToRun).isTrue;
       check(runPlayground(compiled, '{"a": [1, true, null]}').succeeded).isTrue;
+    });
+
+    test('imports Smalltalk without preserved-action info or StringParser flatten warnings', () {
+      final source = File('lib/src/smalltalk/parser.dart').readAsStringSync();
+      final model = importDartGrammar(source);
+      check(
+        model.diagnostics.any(
+          (d) => d.message.contains('host-language semantic action'),
+        ),
+      ).isFalse;
+
+      final compiled = compileGrammar(model);
+      final badFlattens = compiled.lintIssues.where(
+        (issue) =>
+            issue.title == 'Unnecessary flatten' &&
+            issue.description.contains('StringParser'),
+      );
+      check(badFlattens).isEmpty;
+      check(compiled.ruleLintCount('start')).equals(0);
     });
 
     test('translates ExpressionBuilder into precedence-tiered rules', () {
@@ -50,10 +74,21 @@ class CalcDefinition extends GrammarDefinition<num> {
 }
 ''';
       final model = importDartGrammar(source);
-      check(model.name).equals('Calc');
+      check(model.name).equals('CalcDefinition');
       check(model.rules.length).isGreaterThan(4);
       check(model.ruleByName('start')).isNotNull();
+      check(model.ruleByName('start')?.type?.resolve('dart')).equals('num');
       check(model.ruleByName('start_primitive')).isNotNull();
+
+      // ExpressionBuilder actions must survive PEG + Dart export round-trip.
+      final peg = printPeg(model);
+      check(peg).contains('@map(');
+      final dartOut = exportDartGrammar(parsePeg(peg));
+      check(dartOut)
+          .contains('class CalcDefinition extends GrammarDefinition<num>');
+      check(dartOut).contains('.foldRight(');
+      check(dartOut).contains('.foldLeft(');
+      check(parseDart(dartOut).declarations).isNotEmpty;
 
       final compiled = compileGrammar(model);
       check(compiled.isSafeToRun).isTrue;
@@ -98,7 +133,7 @@ class CascadeBuilderDefinition extends GrammarDefinition<Object?> {
         File('lib/src/markdown/grammar/inlines.dart').readAsStringSync(),
         File('lib/src/markdown/grammar/blocks.dart').readAsStringSync(),
       ]);
-      check(model.name).equals('MarkdownGrammar');
+      check(model.name).equals('MarkdownGrammarDefinition');
       check(
         model.diagnostics.where((d) => d.severity != DiagnosticSeverity.info),
       ).isEmpty;
@@ -106,6 +141,154 @@ class CascadeBuilderDefinition extends GrammarDefinition<Object?> {
       check(compiled.isSafeToRun).isTrue;
       check(runPlayground(compiled, '# Heading\n\nParagraph.\n').succeeded)
           .isTrue;
+    });
+
+    test('round-trips headers, members, doc comments, types, generics, portable combinators, and all actions', () {
+      const source = r'''
+import 'dart:math' as math;
+import 'package:petitparser/petitparser.dart';
+
+int combineTwo(String a, String b) => int.parse(a) + int.parse(b);
+
+/// Top-level calculator grammar.
+class FullCalcDefinition extends GrammarDefinition<int> {
+  final int bias = 1;
+
+  /// Entry production.
+  @override
+  Parser<int> start() =>
+      [position(), ref0(expr), endOfInput()].toSequenceParser().pick(1).cast<int>();
+
+  /// Generic wrapper helper.
+  Parser<T> wrap<T>(Parser<T> inner) =>
+      [char('('), inner, char(')')].toSequenceParser().pick(1).cast<T>();
+
+  Parser<int> expr() => [
+    seq3(ref0(numRule), char('+'), ref0(numRule)).map3((a, _, b) => a + b),
+    seq2(digit(), digit()).map2(combineTwo),
+    [digit(), digit()].toSequenceParser().permute(const [1, 0]).map((l) => int.parse(l.join())),
+    ref0(numRule),
+  ].toChoiceParser();
+
+  Parser<int> numRule() => digit()
+      .plusString()
+      .trim()
+      .where((s) => s.length < 10, message: 'too large')
+      .map(int.parse)
+      .cast<int>();
+
+  Parser<List<String>> digits() => digit().plus().castList<String>();
+  Parser<bool> flag() => string('ok').constant(true);
+  Parser<String> cc() => digit().callCC((c, ctx) => c(ctx));
+}
+''';
+      final imported = importDartGrammar(source);
+      check(imported.name).equals('FullCalcDefinition');
+      check(imported.definitionName?.resolveName('dart'))
+          .equals('FullCalcDefinition');
+      check(imported.defaultLanguage).equals('dart');
+      check(imported.docComment).equals('Top-level calculator grammar.');
+      check(imported.headers.length).equals(2);
+      check(imported.members.length).equals(1);
+      check(imported.ruleByName('start')!.docComment)
+          .equals('Entry production.');
+      check(imported.ruleByName('start')!.type?.resolve('dart')).equals('int');
+      check(imported.ruleByName('wrap')!.generic?.resolve('dart')).equals('T');
+      check(
+        imported.ruleByName('wrap')!.parameters.single.type?.resolve('dart'),
+      ).equals('T');
+
+      // Full pipeline: PEG -> JSON IR -> compile -> optimize -> Dart export -> parseDart -> importDartGrammar.
+      final peg = printPeg(imported);
+      check(peg).contains("@name('FullCalcDefinition')");
+      check(peg).contains("@lang('dart')");
+      check(peg).contains("@header(");
+      check(peg).contains("@member(");
+      check(peg).contains('position');
+      check(peg).contains('@pick(1)');
+      check(peg).contains('@permute(1, 0)');
+      check(peg).contains("@map('combineTwo', arity: 2)");
+      check(peg)
+          .contains("@where('(s) => s.length < 10', message: 'too large')");
+      check(peg).contains("@cast('int')");
+      check(peg).contains("@castList('String')");
+      check(peg).contains("@constant('true')");
+      check(peg).contains("@callCC('(c, ctx) => c(ctx)')");
+
+      final fromPeg = parsePeg(peg);
+      check(fromPeg.copyWith(startRule: imported.startRule))
+          .equals(imported.copyWith(diagnostics: const []));
+
+      final fromJson = decodeGrammarJson(encodeGrammarJson(fromPeg));
+      check(fromJson).equals(fromPeg);
+
+      final compiled = compileGrammar(fromJson);
+      check(compiled.isSafeToRun).isTrue;
+      check(runPlayground(compiled, '12 + 34').succeeded).isTrue;
+
+      final optimized = optimizeGrammar(compiled);
+      final exportedDart = optimized.exportDart();
+      check(exportedDart)
+          .contains('class FullCalcDefinition extends GrammarDefinition<int>');
+      check(exportedDart).contains("import 'dart:math' as math;");
+      check(exportedDart).contains('int combineTwo(');
+      check(exportedDart).contains('final int bias = 1;');
+      check(exportedDart).contains('/// Top-level calculator grammar.');
+      check(exportedDart).contains('.map2(combineTwo)');
+      check(exportedDart).contains('.map3((a, _, b) => a + b)');
+      check(parseDart(exportedDart).declarations).isNotEmpty;
+
+      final reimported = importDartGrammar(exportedDart);
+      check(reimported.name).equals('FullCalcDefinition');
+      check(reimported.ruleByName('start')!.type?.resolve('dart'))
+          .equals('int');
+    });
+
+    test('preserves optionalWith, epsilonWith, neg, keyword where, and polymorphic token types', () {
+      const source = r'''
+class EdgeDefinition extends GrammarDefinition<String> {
+  static const _kw = {'if', 'else'};
+
+  @override
+  Parser<String> start() => [
+    ref0(ident),
+    ref0(emptyVal),
+    ref0(negated),
+  ].toChoiceParser();
+
+  Parser<String> ident() =>
+      letter().plusString().where((s) => !_kw.contains(s));
+
+  Parser<String> emptyVal() => [
+    digit().plusString().optionalWith('0'),
+    epsilonWith('none'),
+  ].toChoiceParser();
+
+  Parser<String> negated() => string('end').neg();
+
+  Parser<Token<T>> tok<T>(Object input) => switch (input) {
+    final Parser<T> p => p.token().trim(),
+    final String s => tok(s.toParser()),
+    _ => throw ArgumentError.value(input),
+  };
+}
+''';
+      final model = importDartGrammar(source);
+      final peg = printPeg(model);
+      final reparsed = parsePeg(peg, name: model.name);
+      check(reparsed.copyWith(startRule: model.startRule))
+          .equals(model.copyWith(diagnostics: const []));
+
+      final exported = exportDartGrammar(reparsed);
+      // `optionalWith` preserves default value, `epsilonWith` uses `.constant`.
+      check(exported).contains(r".optional().map(($v) => $v ?? '0')");
+      check(exported).contains("epsilon().constant('none')");
+      // `neg()` preserves `Parser<String>` via `any().skip(before: ...)`.
+      check(exported).contains("any().skip(before: string('end').not())");
+      // Keyword guard uses `.skip(before: ...)` so `.where` receives `String`.
+      check(exported).contains('.skip(before: ');
+      // Polymorphic `tok<T>(Object input)` extracts `@type('T')`.
+      check(exported).contains('Parser<Token<T>> tok<T>(Parser<T> input)');
     });
 
     test('reports error on invalid Dart syntax or empty class', () {
@@ -286,6 +469,11 @@ class CascadeBuilderDefinition extends GrammarDefinition<Object?> {
         // PEG round-trip (matches what the browser editor executes)
         final peg = printPeg(model);
         final reparsed = parsePeg(peg, name: model.name);
+        check(
+          reparsed.copyWith(startRule: model.startRule),
+          because:
+              '$label must round-trip through PEG without structural drift',
+        ).equals(model.copyWith(diagnostics: const []));
         final compiled = compileGrammar(reparsed);
         check(
           compiled.diagnostics.where(

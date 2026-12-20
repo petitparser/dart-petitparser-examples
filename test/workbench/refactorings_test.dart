@@ -1,0 +1,217 @@
+import 'package:checks/checks.dart';
+import 'package:petitparser_examples/workbench.dart';
+import 'package:test/scaffolding.dart';
+
+void main() {
+  group('validateProductionName', () {
+    test('accepts valid identifiers and rejects invalid or reserved ones', () {
+      check(validateProductionName('expr')).isNull;
+      check(validateProductionName('_rule-1')).isNull;
+      check(validateProductionName('')).isNotNull();
+      check(validateProductionName('123rule')).isNotNull();
+      check(validateProductionName('a b')).isNotNull();
+      check(validateProductionName('digit')).isNotNull();
+      check(validateProductionName('eof')).isNotNull();
+      check(validateProductionName('position')).isNotNull();
+    });
+  });
+
+  group('renameProduction', () {
+    test('renames rule declaration, references, and startRule while respecting parameter shadowing', () {
+      final model = parsePeg('''
+start <- expr eof
+expr <- term ('+' term)*
+wrap(term) <- '(' term ')' / expr
+term <- digit+
+''', name: 'Test').copyWith(startRule: 'start');
+
+      final renamed = renameProduction(model, 'term', 'factor');
+      check(renamed.ruleByName('term')).isNull;
+      check(renamed.ruleByName('factor')).isNotNull();
+
+      final exprPeg = printPegRule(renamed.ruleByName('expr')!);
+      check(exprPeg).equals("expr <- factor ('+' factor)*");
+
+      // Inside wrap(term), parameter `term` must NOT be renamed to `factor`.
+      final wrapPeg = printPegRule(renamed.ruleByName('wrap')!);
+      check(wrapPeg).equals("wrap(term) <- '(' term ')' / expr");
+
+      // Renaming start updates startRule too.
+      final renamedStart = renameProduction(renamed, 'start', 'entry');
+      check(renamedStart.startRule).equals('entry');
+      check(renamedStart.effectiveStartRule).equals('entry');
+    });
+
+    test('rejects unknown, invalid, reserved, or colliding names', () {
+      final model = parsePeg('''
+start <- expr
+expr <- digit+
+''');
+      check(() => renameProduction(model, 'missing', 'x'))
+          .throws<ArgumentError>();
+      check(() => renameProduction(model, 'expr', '')).throws<ArgumentError>();
+      check(() => renameProduction(model, 'expr', '1bad'))
+          .throws<ArgumentError>();
+      check(() => renameProduction(model, 'expr', 'digit'))
+          .throws<ArgumentError>();
+      check(() => renameProduction(model, 'expr', 'start'))
+          .throws<ArgumentError>();
+      check(renameProduction(model, 'expr', 'expr')).equals(model);
+    });
+  });
+
+  group('renameProductionInPeg', () {
+    test('preserves comments, formatting, strings, modifiers, and parameter shadowing', () {
+      const source = '''
+// Keep term comment untouched
+/* Block comment mentioning term */
+start <- term@trim(ws) 'term' [term] eof
+wrap(term) <- '(' term ')'
+term <- digit+@label('term')
+ws <- [ \\t]+
+''';
+      final updated = renameProductionInPeg(source, 'term', 'atom');
+      check(updated).equals('''
+// Keep term comment untouched
+/* Block comment mentioning term */
+start <- atom@trim(ws) 'term' [term] eof
+wrap(term) <- '(' term ')'
+atom <- digit+@label('term')
+ws <- [ \\t]+
+''');
+    });
+
+    test('preserves annotations, types, actions, comments, and portable combinators', () {
+      final model = parsePeg(r'''
+// Doc
+@name('MetaDef')
+@lang('dart')
+@header("import 'dart:math';")
+@member('int x = 1;')
+
+@type('int')
+start <- (/* cmt */ term @pick(0) @permute(0) @map('int.parse')) eof
+
+@generic('T')
+@type('T')
+term <- digit+@flatten
+''');
+      final renamed = renameProduction(model, 'term', 'num');
+      check(renamed.definitionName).equals(model.definitionName);
+      check(renamed.headers).deepEquals(model.headers);
+      check(renamed.members).deepEquals(model.members);
+      check(renamed.docComment).equals('Doc');
+      check(renamed.ruleByName('num')!.generic?.resolve('dart')).equals('T');
+      check(renamed.ruleByName('num')!.type?.resolve('dart')).equals('T');
+      final startPeg = printPegRule(renamed.ruleByName('start')!);
+      check(startPeg).contains('/* cmt */ num@pick(0)@permute(0)@map');
+
+      final inlined = inlineProduction(renamed, 'num');
+      check(inlined.ruleByName('num')).isNull;
+      check(inlined.definitionName).equals(model.definitionName);
+      check(printPegRule(inlined.ruleByName('start')!))
+          .contains('digit+@flatten');
+    });
+
+    test('handles named modifier argument labels without renaming them', () {
+      const source = '''
+start <- before@skip(before: '(', after: ')')
+before <- digit+
+''';
+      final updated = renameProductionInPeg(source, 'before', 'num');
+      check(updated).equals('''
+start <- num@skip(before: '(', after: ')')
+num <- digit+
+''');
+    });
+
+    test(
+      'ignores triple-quoted strings and respects typed parameter shadowing',
+      () {
+        const source = """
+@member('''
+int term() => 1;
+''')
+start <- term @map('''(x) => term(x)''')
+wrap(@type('int') term) <- '(' term ')'
+term <- digit+
+""";
+        final updated = renameProductionInPeg(source, 'term', 'num');
+        check(updated).equals("""
+@member('''
+int term() => 1;
+''')
+start <- num @map('''(x) => term(x)''')
+wrap(@type('int') term) <- '(' term ')'
+num <- digit+
+""");
+      },
+    );
+
+    test(
+      'respects shadowing with triple-quoted param types and multiline headers',
+      () {
+        const src = """
+start <- term
+wrap(
+  /* keep */ @type('''it's T''') term,
+) <- '(' term ')'
+term <- digit+
+""";
+        final updated = renameProductionInPeg(src, 'term', 'num');
+        check(updated).equals("""
+start <- num
+wrap(
+  /* keep */ @type('''it's T''') term,
+) <- '(' term ')'
+num <- digit+
+""");
+      },
+    );
+  });
+
+  group('inlineProduction', () {
+    test('inlines non-recursive rule and removes its declaration', () {
+      final model = parsePeg('''
+start <- sign num eof
+sign <- '+' / '-'
+num <- digit+
+''');
+      final inlined = inlineProduction(model, 'sign');
+      check(inlined.ruleByName('sign')).isNull;
+      check(inlined.rules).length.equals(2);
+      final compiled = compileGrammar(inlined);
+      check(runPlayground(compiled, '+42').succeeded).isTrue;
+      check(runPlayground(compiled, '-7').succeeded).isTrue;
+    });
+
+    test('rejects recursive, parameterized, and missing rules', () {
+      final model = parsePeg('''
+start <- expr eof
+expr <- '(' expr ')' / wrap(digit)
+wrap(x) <- '[' x ']'
+''');
+      check(() => inlineProduction(model, 'expr')).throws<ArgumentError>();
+      check(() => inlineProduction(model, 'wrap')).throws<ArgumentError>();
+      check(() => inlineProduction(model, 'missing')).throws<ArgumentError>();
+    });
+  });
+
+  group('removeUnusedProductions and sortProductions', () {
+    test('removes unreachable rules and sorts keeping start first', () {
+      final model = parsePeg('''
+start <- zeta alpha eof
+zeta <- 'z'
+dead <- 'x'
+alpha <- 'a'
+''');
+      final pruned = removeUnusedProductions(model);
+      check(pruned.rules.map((r) => r.name).toList())
+          .deepEquals(['start', 'zeta', 'alpha']);
+
+      final sorted = sortProductions(pruned);
+      check(sorted.rules.map((r) => r.name).toList())
+          .deepEquals(['start', 'alpha', 'zeta']);
+    });
+  });
+}

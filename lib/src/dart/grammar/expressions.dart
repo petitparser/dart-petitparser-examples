@@ -404,7 +404,7 @@ mixin DartExpressionGrammar
             .map((l) => l[1] as String)
             .optional(),
         ref0(argumentList),
-      ).map4((_, type, ctorName, args) {
+      ).map4((keyword, type, ctorName, args) {
         ExpressionNode target = IdentifierNode(type.name);
         if (ctorName != null) {
           target = PropertyAccessNode(target: target, propertyName: ctorName);
@@ -413,6 +413,9 @@ mixin DartExpressionGrammar
           target: target,
           typeArguments: type.typeArguments,
           arguments: args,
+          isConst: keyword.value == 'const',
+          hasTargetTypeArguments:
+              ctorName != null && type.typeArguments.isNotEmpty,
         );
       });
 
@@ -435,6 +438,7 @@ mixin DartExpressionGrammar
           target: target,
           typeArguments: typeArgs,
           arguments: args,
+          hasTargetTypeArguments: ctorName != null && typeArgs.isNotEmpty,
         );
       });
 
@@ -488,7 +492,7 @@ mixin DartExpressionGrammar
                 .map((l) => l.elements)
                 .optionalWith(const <CollectionElementNode>[]),
             seq2(ref1(token, ',').optional(), ref1(token, ']')),
-          ).map3((_, elems, _) => elems),
+          ).map3((_, elems, _) => (elems, false)),
           // Set / Map literal {...}
           seq3(
             ref1(token, '{'),
@@ -497,13 +501,14 @@ mixin DartExpressionGrammar
                 .map((l) => l.elements)
                 .optionalWith(const <CollectionElementNode>[]),
             seq2(ref1(token, ',').optional(), ref1(token, '}')),
-          ).map3((_, elems, _) => elems),
+          ).map3((_, elems, _) => (elems, true)),
         ].toChoiceParser(),
       ).map3(
-        (constKw, typeArgs, elements) => CollectionLiteralNode(
+        (constKw, typeArgs, body) => CollectionLiteralNode(
           typeArguments: typeArgs,
-          elements: elements,
+          elements: body.$1,
           isConst: constKw != null,
+          isBraced: body.$2,
         ),
       );
 

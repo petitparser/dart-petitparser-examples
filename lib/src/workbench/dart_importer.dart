@@ -1,6 +1,8 @@
 import 'package:petitparser/petitparser.dart';
 
 import '../../dart.dart';
+import 'dart_exporter.dart' show inferDartLambdaArity;
+import 'dart_printer.dart';
 import 'model.dart';
 
 /// Imports a Dart `GrammarDefinition` (or mixin / top-level PetitParser
@@ -12,12 +14,14 @@ import 'model.dart';
 ///   with a `GrammarDefinition` class across multiple files),
 /// - Top-level `Parser` variables and immediately invoked `ExpressionBuilder`
 ///   functions,
-/// - Full `ExpressionBuilder` translation into precedence-tiered rules, and
-/// - Polymorphic `token(...)` / `keyword(...)` / `bracket(...)` helpers.
-///
-/// Semantic actions such as `.map(...)` and `.where(...)` cannot be executed
-/// in the browser; they are stripped during compilation while preserved as
-/// [ActionExpr] annotations and reported via [DiagnosticSeverity.info].
+/// - Full `ExpressionBuilder` translation into precedence-tiered rules
+///   (preserving operator and wrapper callbacks),
+/// - Polymorphic `token(...)` / `keyword(...)` / `bracket(...)` helpers, and
+/// - Full round-tripping of definition name (`@name`), language (`@lang`),
+///   imports/top-level helpers (`@header`), class members (`@member`), doc
+///   comments, rule/parameter `@type`, `@generic`, portable `@pick`/`@permute`/
+///   `position`, and host-language actions (`@map`, `@where`, `@cast`,
+///   `@castList`, `@constant`, `@callCC`).
 GrammarModel importDartGrammar(String source) {
   final units = _parseDartUnits(source);
   if (units case _ParseFailure(:final message)) {
@@ -27,15 +31,19 @@ GrammarModel importDartGrammar(String source) {
       diagnostics: [ImportDiagnostic(DiagnosticSeverity.error, message)],
     );
   }
-  return _importCompilationUnits((units as _ParsedUnits).units);
+  final docs = _extractDartDocComments([source]);
+  return _importCompilationUnits((units as _ParsedUnits).units, docs);
 }
 
 /// Imports multiple Dart source files (such as a `GrammarDefinition` class and
 /// its supporting `mixin` files) into a single merged [GrammarModel].
 GrammarModel importDartGrammarFiles(Iterable<String> sources) {
+  final sourceList = [
+    for (final source in sources)
+      if (source.trim().isNotEmpty) source,
+  ];
   final units = <CompilationUnitNode>[];
-  for (final source in sources) {
-    if (source.trim().isEmpty) continue;
+  for (final source in sourceList) {
     final parsed = _parseDartUnits(source);
     if (parsed case _ParseFailure(:final message)) {
       return GrammarModel(
@@ -46,7 +54,8 @@ GrammarModel importDartGrammarFiles(Iterable<String> sources) {
     }
     units.addAll((parsed as _ParsedUnits).units);
   }
-  return _importCompilationUnits(units);
+  final docs = _extractDartDocComments(sourceList);
+  return _importCompilationUnits(units, docs);
 }
 
 sealed class _ParseOutcome {
@@ -123,13 +132,18 @@ String? _hoistInterleavedDirectives(String source) {
   return '${directives.join('\n')}\n\n${body.join('\n')}';
 }
 
-GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
+GrammarModel _importCompilationUnits(
+  List<CompilationUnitNode> units,
+  _ExtractedDartDocs docs,
+) {
   final diagnostics = <ImportDiagnostic>[];
   final stringConsts = <String, String>{};
   final intConsts = <String, int>{};
   final boolConsts = <String, bool>{};
   final stringListConsts = <String, List<String>>{};
   final petitparserPrefixes = <String>{};
+  final headerDirectives = <String>[];
+  final seenDirectives = <String>{};
 
   for (final unit in units) {
     for (final directive in unit.directives) {
@@ -137,6 +151,14 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
           directive.uri.startsWith('package:petitparser/') &&
           directive.asName != null) {
         petitparserPrefixes.add(directive.asName!);
+      }
+      if (!_isDefaultPetitParserImport(directive) &&
+          directive is! PartDirectiveNode &&
+          directive is! PartOfDirectiveNode) {
+        final printed = printDartDirective(directive);
+        if (seenDirectives.add(printed)) {
+          headerDirectives.add(printed);
+        }
       }
     }
     for (final decl in unit.declarations) {
@@ -164,6 +186,9 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
     for (final mx in mixins)
       if (_isGrammarMixin(mx)) mx,
   ];
+  final grammarDeclSet = Set<DeclarationNode>.identity()
+    ..addAll(grammarClasses)
+    ..addAll(grammarMixins);
 
   // Collect constants and default constructor field values from all grammar
   // containers.
@@ -202,10 +227,15 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
   }
 
   var grammarName = 'Grammar';
+  String? grammarDoc;
   final ruleFunctions = <String, FunctionDeclarationNode>{};
   final ruleFunctionOrder = <FunctionDeclarationNode>[];
   final parserFields = <String, ExpressionNode>{};
+  final parserFieldTypes = <String, TypeNode?>{};
   final parserFieldOrder = <(String, ExpressionNode)>[];
+  final importedTopLevelDecls = Set<DeclarationNode>.identity();
+  final promotedMemberDecls = Set<DeclarationNode>.identity();
+  final promotedParserFieldNames = <String>{};
 
   if (grammarClasses.isNotEmpty || grammarMixins.isNotEmpty) {
     final primaryClass =
@@ -215,9 +245,11 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
         }).firstOrNull ??
         grammarClasses.firstOrNull;
     if (primaryClass != null) {
-      grammarName = _stripDefinitionSuffix(primaryClass.name);
+      grammarName = primaryClass.name;
+      grammarDoc = docs.typeDocs[primaryClass.name];
     } else if (grammarMixins.isNotEmpty) {
-      grammarName = _stripDefinitionSuffix(grammarMixins.first.name);
+      grammarName = grammarMixins.first.name;
+      grammarDoc = docs.typeDocs[grammarMixins.first.name];
     }
 
     final containers = <List<DeclarationNode>>[
@@ -227,6 +259,7 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
 
     for (final members in containers) {
       final uninitializedParserFields = <String>{};
+      final uninitializedFieldTypes = <String, TypeNode?>{};
       for (final member in members) {
         if (member is FunctionDeclarationNode &&
             !member.isStatic &&
@@ -236,27 +269,40 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
             member.body != null &&
             member.body is! EmptyFunctionBodyNode &&
             _looksLikeRule(member)) {
+          promotedMemberDecls.add(member);
           if (!ruleFunctions.containsKey(member.name)) {
             ruleFunctions[member.name] = member;
             ruleFunctionOrder.add(member);
           }
         } else if (member is FieldDeclarationNode && !member.isStatic) {
+          var allPromoted = member.variables.isNotEmpty;
           for (final v in member.variables) {
             final init = v.initializer;
             if (init == null) {
               if (_isParserType(member.type)) {
                 uninitializedParserFields.add(v.name);
+                uninitializedFieldTypes[v.name] = member.type;
+                promotedParserFieldNames.add(v.name);
+              } else {
+                allPromoted = false;
               }
               continue;
             }
             if ((_isParserType(member.type) ||
                     _looksLikeParserExpr(init, petitparserPrefixes)) &&
                 !_isBuildInvocation(init)) {
+              promotedParserFieldNames.add(v.name);
               if (!parserFields.containsKey(v.name)) {
                 parserFields[v.name] = init;
+                parserFieldTypes[v.name] = member.type;
                 parserFieldOrder.add((v.name, init));
               }
+            } else {
+              allPromoted = false;
             }
+          }
+          if (allPromoted) {
+            promotedMemberDecls.add(member);
           }
         }
       }
@@ -281,6 +327,7 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
           for (final entry in defaults.entries) {
             if (!parserFields.containsKey(entry.key)) {
               parserFields[entry.key] = entry.value;
+              parserFieldTypes[entry.key] = uninitializedFieldTypes[entry.key];
               parserFieldOrder.add((entry.key, entry.value));
             }
           }
@@ -294,29 +341,83 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
           decl.body != null &&
           decl.body is! EmptyFunctionBodyNode &&
           _looksLikeRule(decl)) {
+        importedTopLevelDecls.add(decl);
         if (!ruleFunctions.containsKey(decl.name)) {
           ruleFunctions[decl.name] = decl;
           ruleFunctionOrder.add(decl);
         }
       } else if (decl is FieldDeclarationNode) {
+        var anyPromoted = false;
         for (final v in decl.variables) {
           final init = v.initializer;
           if (init == null || _isBuildInvocation(init)) continue;
           if (_isParserType(decl.type) ||
               _looksLikeParserExpr(init, petitparserPrefixes)) {
+            anyPromoted = true;
             if (!parserFields.containsKey(v.name)) {
               parserFields[v.name] = init;
+              parserFieldTypes[v.name] = decl.type;
               parserFieldOrder.add((v.name, init));
             }
           }
+        }
+        if (anyPromoted) {
+          importedTopLevelDecls.add(decl);
         }
       }
     }
     if (parserFieldOrder.isNotEmpty) {
       grammarName = _capitalize(parserFieldOrder.first.$1);
+      grammarDoc = docs.memberDocs[parserFieldOrder.first.$1];
     } else if (ruleFunctionOrder.isNotEmpty) {
       grammarName = _capitalize(ruleFunctionOrder.first.name);
+      grammarDoc = docs.memberDocs[ruleFunctionOrder.first.name];
     }
+  }
+
+  // Collect @header blocks (non-petitparser directives + top-level helper
+  // declarations outside the grammar class/mixin).
+  final headers = <TargetCode>[];
+  if (headerDirectives.isNotEmpty) {
+    headers.add(TargetCode.single(headerDirectives.join('\n')));
+  }
+  final helperDecls = <String>[];
+  for (final decl in allDeclarations) {
+    if (grammarDeclSet.contains(decl) || importedTopLevelDecls.contains(decl)) {
+      continue;
+    }
+    helperDecls.add(printDartDeclaration(decl));
+  }
+  if (helperDecls.isNotEmpty) {
+    headers.add(TargetCode.single(helperDecls.join('\n\n')));
+  }
+
+  // Collect @member blocks (non-rule class members inside grammar containers).
+  final memberBlocks = <TargetCode>[];
+  final seenMemberKeys = <String>{};
+  final containerMembers = <DeclarationNode>[
+    for (final cls in grammarClasses) ...cls.members,
+    for (final mx in grammarMixins) ...mx.members,
+  ];
+  for (final member in containerMembers) {
+    if (promotedMemberDecls.contains(member)) continue;
+    // Skip abstract forward-reference stubs in mixins (e.g.
+    // `Parser<ExpressionNode> expression();` or `Indent get indent;`).
+    if (member is FunctionDeclarationNode &&
+        !member.isExternal &&
+        (member.body == null || member.body is EmptyFunctionBodyNode)) {
+      continue;
+    }
+    // Skip constructors/factories that bind promoted parser fields (which are
+    // now emitted as methods rather than fields).
+    if (member is ConstructorDeclarationNode &&
+        promotedParserFieldNames.isNotEmpty &&
+        _constructorUsesPromotedFields(member, promotedParserFieldNames)) {
+      continue;
+    }
+    final dedupeKey = _memberDedupeKey(member);
+    if (dedupeKey != null && !seenMemberKeys.add(dedupeKey)) continue;
+    memberBlocks.add(TargetCode.single(printDartDeclaration(member)));
   }
 
   final knownRuleNames = <String>{...ruleFunctions.keys, ...parserFields.keys};
@@ -329,6 +430,7 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
     petitparserPrefixes: petitparserPrefixes,
     ruleFunctions: ruleFunctions,
     knownRuleNames: knownRuleNames,
+    memberDocs: docs.memberDocs,
     diagnostics: diagnostics,
   );
 
@@ -352,9 +454,15 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
   }
 
   for (final (name, init) in parserFieldOrder) {
-    final imported = importer.importFieldInitializer(name, init);
+    final imported = importer.importFieldInitializer(
+      name,
+      init,
+      fieldType: parserFieldTypes[name],
+    );
     rules.addAll(imported);
   }
+
+  _inferUntypedFieldRuleTypes(rules, parserFields.keys.toSet());
 
   if (rules.isEmpty) {
     diagnostics.add(
@@ -364,15 +472,6 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
       ),
     );
   } else {
-    if (importer.strippedActions > 0) {
-      diagnostics.add(
-        ImportDiagnostic(
-          DiagnosticSeverity.info,
-          'Stripped ${importer.strippedActions} semantic action(s) '
-          '(.map/.where/.cast/...) so the grammar can run in the browser.',
-        ),
-      );
-    }
     if (importer.indentSimplifications > 0) {
       diagnostics.add(
         ImportDiagnostic(
@@ -386,6 +485,11 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
 
   return GrammarModel(
     name: grammarName,
+    definitionName: rules.isEmpty ? null : TargetCode.single(grammarName),
+    defaultLanguage: rules.isEmpty ? null : 'dart',
+    headers: rules.isEmpty ? const [] : headers,
+    members: rules.isEmpty ? const [] : memberBlocks,
+    docComment: grammarDoc,
     rules: rules,
     startRule: rules.any((r) => r.name == 'start')
         ? 'start'
@@ -394,11 +498,30 @@ GrammarModel _importCompilationUnits(List<CompilationUnitNode> units) {
   );
 }
 
-String _stripDefinitionSuffix(String name) {
-  if (name.endsWith('Definition') && name.length > 'Definition'.length) {
-    return name.substring(0, name.length - 'Definition'.length);
+bool _isDefaultPetitParserImport(DirectiveNode directive) =>
+    directive is ImportDirectiveNode &&
+    directive.uri == 'package:petitparser/petitparser.dart' &&
+    directive.asName == null &&
+    !directive.isDeferred &&
+    directive.configurations.isEmpty &&
+    directive.combinators.isEmpty;
+
+bool _constructorUsesPromotedFields(
+  ConstructorDeclarationNode ctor,
+  Set<String> promotedFields,
+) {
+  for (final p in ctor.parameters) {
+    if (p.isThis && promotedFields.contains(p.name)) return true;
   }
-  return name;
+  if (ctor.isFactory) {
+    final bodyText = ctor.body == null ? '' : printDartNode(ctor.body!);
+    for (final field in promotedFields) {
+      if (RegExp('\\b${RegExp.escape(field)}\\s*:').hasMatch(bodyText)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 String _capitalize(String name) {
@@ -691,6 +814,7 @@ final class _DartExprImporter {
     required this.petitparserPrefixes,
     required this.ruleFunctions,
     required this.knownRuleNames,
+    required this.memberDocs,
     required this.diagnostics,
   });
 
@@ -701,9 +825,9 @@ final class _DartExprImporter {
   final Set<String> petitparserPrefixes;
   final Map<String, FunctionDeclarationNode> ruleFunctions;
   final Set<String> knownRuleNames;
+  final Map<String, String> memberDocs;
   final List<ImportDiagnostic> diagnostics;
 
-  int strippedActions = 0;
   int indentSimplifications = 0;
   final Map<String, ({Set<String> words, bool ignoreCase})>
   _dynamicKeywordSets = {};
@@ -809,17 +933,24 @@ final class _DartExprImporter {
     return null;
   }
 
-  /// Effective formal parser parameter names for [fn], omitting optional
+  /// Effective formal parser parameters for [fn], omitting optional
   /// diagnostic-only parameters such as `[String? message]`.
-  List<String> effectiveParams(FunctionDeclarationNode fn) {
-    final params = <String>[];
+  List<GrammarParameter> effectiveParameters(FunctionDeclarationNode fn) {
+    final params = <GrammarParameter>[];
     for (var i = 0; i < fn.parameters.length; i++) {
       final p = fn.parameters[i];
       if (_isOptionalDiagnosticParam(p, i, fn.parameters.length)) continue;
-      params.add(p.name);
+      final inferredType =
+          _extractParserInnerType(p.type) ??
+          _inferParameterInnerType(p, fn.body);
+      params.add(GrammarParameter(p.name, type: inferredType));
     }
     return params;
   }
+
+  List<String> effectiveParams(FunctionDeclarationNode fn) => [
+    for (final p in effectiveParameters(fn)) p.name,
+  ];
 
   bool _isOptionalDiagnosticParam(ParameterNode p, int index, int total) {
     if (index == 0 && total == 1) return false;
@@ -987,7 +1118,15 @@ final class _DartExprImporter {
   List<GrammarRule> importFunction(FunctionDeclarationNode fn) {
     final body = fn.body;
     if (body == null || body is EmptyFunctionBodyNode) return const [];
-    final params = effectiveParams(fn);
+    final params = effectiveParameters(fn);
+    final paramNames = {for (final p in params) p.name};
+    final ruleType = _extractParserInnerType(fn.returnType);
+    final ruleGeneric = fn.typeParameters.isEmpty
+        ? null
+        : TargetCode.single(
+            fn.typeParameters.map(printDartTypeParameter).join(', '),
+          );
+    final doc = memberDocs[fn.name];
 
     if (body is ExpressionFunctionBodyNode) {
       final extraRules = <GrammarRule>[];
@@ -995,11 +1134,18 @@ final class _DartExprImporter {
         body.expression,
         ruleName: fn.name,
         locals: const {},
-        params: params.toSet(),
+        params: paramNames,
         extraRules: extraRules,
       );
       return [
-        GrammarRule(name: fn.name, parameters: params, expression: expr),
+        GrammarRule(
+          name: fn.name,
+          parameters: params,
+          expression: expr,
+          docComment: doc,
+          type: ruleType,
+          generic: ruleGeneric,
+        ),
         ...extraRules,
       ];
     }
@@ -1009,13 +1155,22 @@ final class _DartExprImporter {
         ruleName: fn.name,
         params: params,
         block: body.block,
+        docComment: doc,
+        ruleType: ruleType,
+        ruleGeneric: ruleGeneric,
       );
     }
 
     return const [];
   }
 
-  List<GrammarRule> importFieldInitializer(String name, ExpressionNode init) {
+  List<GrammarRule> importFieldInitializer(
+    String name,
+    ExpressionNode init, {
+    TypeNode? fieldType,
+  }) {
+    final ruleType = _extractParserInnerType(fieldType);
+    final doc = memberDocs[name];
     final unwrapped = init is ParenthesizedExpressionNode
         ? init.expression
         : init;
@@ -1031,6 +1186,8 @@ final class _DartExprImporter {
             ruleName: name,
             params: const [],
             block: body.block,
+            docComment: doc,
+            ruleType: ruleType,
           );
         }
         if (body is ExpressionFunctionBodyNode) {
@@ -1040,20 +1197,39 @@ final class _DartExprImporter {
             ruleName: name,
             extraRules: extraRules,
           );
-          return [GrammarRule(name: name, expression: expr), ...extraRules];
+          return [
+            GrammarRule(
+              name: name,
+              expression: expr,
+              docComment: doc,
+              type: ruleType,
+            ),
+            ...extraRules,
+          ];
         }
       }
     }
 
     final extraRules = <GrammarRule>[];
     final expr = convertExpr(init, ruleName: name, extraRules: extraRules);
-    return [GrammarRule(name: name, expression: expr), ...extraRules];
+    return [
+      GrammarRule(
+        name: name,
+        expression: expr,
+        docComment: doc,
+        type: ruleType,
+      ),
+      ...extraRules,
+    ];
   }
 
   List<GrammarRule> _importBlockBody({
     required String ruleName,
-    required List<String> params,
+    required List<GrammarParameter> params,
     required BlockStatementNode block,
+    String? docComment,
+    TargetCode? ruleType,
+    TargetCode? ruleGeneric,
     Map<String, GrammarExpr> initialLocals = const {},
     Map<String, String> stringParams = const {},
   }) {
@@ -1062,7 +1238,7 @@ final class _DartExprImporter {
     final builders = <String, _ExprBuilderState>{};
     final groupVars = <String, _ExprGroupState>{};
     final extraRules = <GrammarRule>[];
-    final paramSet = params.toSet();
+    final paramSet = {for (final p in params) p.name};
 
     for (final stmt in block.statements) {
       if (stmt is VariableDeclarationStatementNode) {
@@ -1072,7 +1248,10 @@ final class _DartExprImporter {
           if (init is CascadeExpressionNode) {
             final (rootTarget, sections) = _flattenCascade(init);
             if (_isExpressionBuilderInit(rootTarget)) {
-              final builder = _ExprBuilderState(ruleName);
+              final builder = _ExprBuilderState(
+                ruleName,
+                valueType: _extractExpressionBuilderType(rootTarget),
+              );
               builders[v.name] = builder;
               for (final section in sections) {
                 _applyBuilderSection(
@@ -1110,7 +1289,10 @@ final class _DartExprImporter {
             }
           }
           if (_isExpressionBuilderInit(init)) {
-            builders[v.name] = _ExprBuilderState(ruleName);
+            builders[v.name] = _ExprBuilderState(
+              ruleName,
+              valueType: _extractExpressionBuilderType(init),
+            );
           } else if (_extractGroupOwner(init, builders) case final builder?) {
             final group = _ExprGroupState();
             builder.groups.add(group);
@@ -1155,7 +1337,14 @@ final class _DartExprImporter {
               extraRules: extraRules,
             );
             return [
-              GrammarRule(name: ruleName, parameters: params, expression: expr),
+              GrammarRule(
+                name: ruleName,
+                parameters: params,
+                expression: expr,
+                docComment: docComment,
+                type: ruleType,
+                generic: ruleGeneric,
+              ),
               ...extraRules,
             ];
           }
@@ -1172,7 +1361,14 @@ final class _DartExprImporter {
               extraRules: extraRules,
             );
             return [
-              GrammarRule(name: ruleName, parameters: params, expression: expr),
+              GrammarRule(
+                name: ruleName,
+                parameters: params,
+                expression: expr,
+                docComment: docComment,
+                type: ruleType,
+                generic: ruleGeneric,
+              ),
               ...extraRules,
             ];
           }
@@ -1182,10 +1378,18 @@ final class _DartExprImporter {
         final builderInfo = _findBuilderBuild(ret, builders);
         if (builderInfo != null) {
           final (builder, isWrapped) = builderInfo;
+          final effectiveType =
+              ruleType ??
+              (builder.valueType != null && builder.valueType != 'Object?'
+                  ? TargetCode.single(builder.valueType!)
+                  : null);
           final loopbackName = isWrapped ? '${ruleName}_expr' : ruleName;
           final emitted = builder.emitRules(
             topRuleName: loopbackName,
             outerParams: isWrapped ? const [] : params,
+            docComment: isWrapped ? null : docComment,
+            outerType: isWrapped ? null : effectiveType,
+            outerGeneric: isWrapped ? null : ruleGeneric,
           );
           if (!isWrapped) {
             return [...emitted, ...extraRules];
@@ -1207,6 +1411,9 @@ final class _DartExprImporter {
               name: ruleName,
               parameters: params,
               expression: outerExpr,
+              docComment: docComment,
+              type: effectiveType,
+              generic: ruleGeneric,
             ),
             ...emitted,
             ...extraRules,
@@ -1225,6 +1432,9 @@ final class _DartExprImporter {
               builders: builders,
               extraRules: extraRules,
             ),
+            docComment: docComment,
+            type: ruleType,
+            generic: ruleGeneric,
           ),
           ...extraRules,
         ];
@@ -1495,6 +1705,9 @@ final class _DartExprImporter {
     if (methodName == 'optional') {
       if (group != null) {
         group.isOptional = true;
+        if (section.arguments.isNotEmpty) {
+          group.optionalDefault = section.arguments.first.value;
+        }
       }
       return;
     }
@@ -1518,23 +1731,31 @@ final class _DartExprImporter {
       case 'wrapper':
         if (section.arguments.length >= 2) {
           final rightArg = sub(section.arguments[1].value);
-          builder.wrappers.add((firstArg, rightArg));
-          if (section.arguments.length >= 3) {
-            strippedActions++;
-          }
+          final actionNode = section.arguments.length >= 3
+              ? section.arguments[2].value
+              : null;
+          builder.wrappers.add((firstArg, rightArg, actionNode));
         }
       case 'prefix':
-        (group ?? _ensureGroup(builder)).prefixes.add(firstArg);
-        if (section.arguments.length >= 2) strippedActions++;
+        final actionNode = section.arguments.length >= 2
+            ? section.arguments[1].value
+            : null;
+        (group ?? _ensureGroup(builder)).prefixes.add((firstArg, actionNode));
       case 'postfix':
-        (group ?? _ensureGroup(builder)).postfixes.add(firstArg);
-        if (section.arguments.length >= 2) strippedActions++;
+        final actionNode = section.arguments.length >= 2
+            ? section.arguments[1].value
+            : null;
+        (group ?? _ensureGroup(builder)).postfixes.add((firstArg, actionNode));
       case 'left':
-        (group ?? _ensureGroup(builder)).leftOps.add(firstArg);
-        if (section.arguments.length >= 2) strippedActions++;
+        final actionNode = section.arguments.length >= 2
+            ? section.arguments[1].value
+            : null;
+        (group ?? _ensureGroup(builder)).leftOps.add((firstArg, actionNode));
       case 'right':
-        (group ?? _ensureGroup(builder)).rightOps.add(firstArg);
-        if (section.arguments.length >= 2) strippedActions++;
+        final actionNode = section.arguments.length >= 2
+            ? section.arguments[1].value
+            : null;
+        (group ?? _ensureGroup(builder)).rightOps.add((firstArg, actionNode));
     }
   }
 
@@ -1588,7 +1809,7 @@ final class _DartExprImporter {
                 propertyName == 'increase' ||
                 propertyName == 'decrease')) {
           indentSimplifications++;
-          return ActionExpr(
+          return CommentExpr(
             const BuiltinCharExpr(BuiltinChar.epsilon),
             'indent.$propertyName',
           );
@@ -1673,7 +1894,11 @@ final class _DartExprImporter {
         );
         return lhs;
 
-      case InvocationExpressionNode(:final target, :final arguments):
+      case InvocationExpressionNode(
+        :final target,
+        :final typeArguments,
+        :final arguments,
+      ):
         if (target is IdentifierNode) {
           return _convertFunctionCall(
             target.name,
@@ -1721,12 +1946,13 @@ final class _DartExprImporter {
               target.propertyName == 'during' &&
               arguments.isNotEmpty) {
             indentSimplifications++;
-            return ActionExpr(sub(arguments.first.value), 'indent.during');
+            return CommentExpr(sub(arguments.first.value), 'indent.during');
           }
           return _convertMethodCall(
             target.target,
             target.propertyName,
             arguments,
+            typeArguments: typeArguments,
             ruleName: ruleName,
             locals: locals,
             params: params,
@@ -2055,13 +2281,17 @@ final class _DartExprImporter {
       case 'endOfInput':
         return const BuiltinCharExpr(BuiltinChar.eof);
       case 'epsilon':
-      case 'epsilonWith':
         return const BuiltinCharExpr(BuiltinChar.epsilon);
-      case 'position':
-        return const ActionExpr(
-          BuiltinCharExpr(BuiltinChar.epsilon),
-          'position',
+      case 'epsilonWith':
+        final valNode = posArgs.firstOrNull?.value;
+        if (valNode == null) return const BuiltinCharExpr(BuiltinChar.epsilon);
+        return ActionExpr(
+          const BuiltinCharExpr(BuiltinChar.epsilon),
+          ActionKind.constant,
+          TargetCode.single(printDartExpression(valNode)),
         );
+      case 'position':
+        return const BuiltinCharExpr(BuiltinChar.position);
 
       case 'failure':
         final msgNode =
@@ -2099,6 +2329,28 @@ final class _DartExprImporter {
     }
   }
 
+  bool _hasPolymorphicStringSwitch(FunctionDeclarationNode fn) {
+    final body = fn.body;
+    if (body is! ExpressionFunctionBodyNode) return false;
+    final expr = body.expression;
+    if (expr is! SwitchExpressionNode) return false;
+    final switched = expr.expression;
+    if (switched is! IdentifierNode) return false;
+    if (!fn.parameters.any((p) => p.name == switched.name)) return false;
+    var hasStringCase = false;
+    var hasParserCase = false;
+    for (final c in expr.cases) {
+      if (c.pattern case VariablePatternNode(:final type)) {
+        if (_isParserType(type)) {
+          hasParserCase = true;
+        } else if (type is NamedTypeNode && type.name == 'String') {
+          hasStringCase = true;
+        }
+      }
+    }
+    return hasStringCase && hasParserCase;
+  }
+
   GrammarExpr _buildRuleInvocation(
     String targetName,
     List<ArgumentNode> arguments, {
@@ -2114,7 +2366,11 @@ final class _DartExprImporter {
     final targetFn = ruleFunctions[targetName];
     if (targetFn != null &&
         inlineDepth < 8 &&
-        needsStringSpecialization(targetFn)) {
+        (needsStringSpecialization(targetFn) ||
+            (_hasPolymorphicStringSwitch(targetFn) &&
+                arguments.any(
+                  (a) => _evalStringSilent(a.value, stringParams) != null,
+                )))) {
       final specialized = _trySpecializeHelper(
         targetFn,
         arguments,
@@ -2205,7 +2461,10 @@ final class _DartExprImporter {
         continue;
       }
       final strVal = _evalStringSilent(argNode, callerStringParams);
-      if (strVal != null && typeName == 'String') {
+      if (strVal != null &&
+          (typeName == 'String' ||
+              typeName == 'Object' ||
+              typeName == 'dynamic')) {
         nextStrings[param.name] = strVal;
       } else {
         nextLocals[param.name] = convertExpr(
@@ -2255,6 +2514,7 @@ final class _DartExprImporter {
     ExpressionNode receiver,
     String method,
     List<ArgumentNode> arguments, {
+    List<TypeNode> typeArguments = const [],
     required String ruleName,
     required Map<String, GrammarExpr> locals,
     required Set<String> params,
@@ -2366,22 +2626,55 @@ final class _DartExprImporter {
 
     switch (method) {
       case 'star':
-      case 'starString':
         return RepeatExpr(base, 0, null);
+      case 'starString':
+        final msgNode = namedArg('message')?.value;
+        return ModifierExpr(
+          RepeatExpr(base, 0, null),
+          GrammarModifier.flatten,
+          message: msgNode == null
+              ? null
+              : _evalStringSilent(msgNode, stringParams),
+        );
       case 'plus':
-      case 'plusString':
         return RepeatExpr(base, 1, null);
+      case 'plusString':
+        final msgNode = namedArg('message')?.value;
+        return ModifierExpr(
+          RepeatExpr(base, 1, null),
+          GrammarModifier.flatten,
+          message: msgNode == null
+              ? null
+              : _evalStringSilent(msgNode, stringParams),
+        );
       case 'optional':
-      case 'optionalWith':
         return OptionalExpr(base);
+      case 'optionalWith':
+        final defaultNode = posArgs.firstOrNull?.value;
+        if (defaultNode == null) return OptionalExpr(base);
+        return ActionExpr(
+          OptionalExpr(base),
+          ActionKind.map,
+          TargetCode.single(_formatDefaultValueMap(defaultNode)),
+        );
       case 'times':
-      case 'timesString':
         final count = posArgs.isEmpty
             ? 1
             : (_evalInt(posArgs.first.value, ruleName: ruleName) ?? 1);
         return RepeatExpr(base, count, count);
+      case 'timesString':
+        final count = posArgs.isEmpty
+            ? 1
+            : (_evalInt(posArgs.first.value, ruleName: ruleName) ?? 1);
+        final msgNode = namedArg('message')?.value;
+        return ModifierExpr(
+          RepeatExpr(base, count, count),
+          GrammarModifier.flatten,
+          message: msgNode == null
+              ? null
+              : _evalStringSilent(msgNode, stringParams),
+        );
       case 'repeat':
-      case 'repeatString':
         final min = posArgs.isEmpty
             ? 0
             : (_evalInt(posArgs.first.value, ruleName: ruleName) ?? 0);
@@ -2389,6 +2682,21 @@ final class _DartExprImporter {
             ? min
             : _evalIntOrUnbounded(posArgs[1].value, ruleName: ruleName);
         return RepeatExpr(base, min, max);
+      case 'repeatString':
+        final min = posArgs.isEmpty
+            ? 0
+            : (_evalInt(posArgs.first.value, ruleName: ruleName) ?? 0);
+        final max = posArgs.length < 2
+            ? min
+            : _evalIntOrUnbounded(posArgs[1].value, ruleName: ruleName);
+        final msgNode = namedArg('message')?.value;
+        return ModifierExpr(
+          RepeatExpr(base, min, max),
+          GrammarModifier.flatten,
+          message: msgNode == null
+              ? null
+              : _evalStringSilent(msgNode, stringParams),
+        );
       case 'starLazy':
         final limit = posArgs.isEmpty ? null : sub(posArgs.first.value);
         return RepeatExpr(base, 0, null, mode: RepeatMode.lazy, limit: limit);
@@ -2448,8 +2756,15 @@ final class _DartExprImporter {
             : _evalIntOrUnbounded(posArgs[2].value, ruleName: ruleName);
         return SeparatedExpr(base, sep, min: min, max: max);
       case 'trim':
-        final before = posArgs.isNotEmpty ? sub(posArgs[0].value) : null;
-        final after = posArgs.length >= 2 ? sub(posArgs[1].value) : null;
+        final before =
+            posArgs.isNotEmpty && posArgs[0].value is! NullLiteralNode
+            ? sub(posArgs[0].value)
+            : null;
+        final after = posArgs.length >= 2
+            ? (posArgs[1].value is NullLiteralNode
+                  ? null
+                  : sub(posArgs[1].value))
+            : before;
         return ModifierExpr(
           base,
           GrammarModifier.trim,
@@ -2491,17 +2806,19 @@ final class _DartExprImporter {
       case 'not':
         return LookaheadExpr(base, positive: false);
       case 'neg':
-        // In PetitParser, `p.neg()` consumes 1 character that does NOT match `p`:
-        // equivalent to `[^x]` for a single-char literal, or `!p any` in general.
+        // In PetitParser, `p.neg()` consumes 1 character that does NOT match `p`
+        // and returns that character (`Parser<String>`): equivalent to `[^x]`
+        // for a single-char literal, or `any@skip(before: !p)` in general.
         if (base is StringLiteralExpr &&
             base.value.length == 1 &&
             !base.ignoreCase) {
           return CharClassExpr('^${_escapeForCharClass(base.value)}');
         }
-        return SequenceExpr([
-          LookaheadExpr(base, positive: false),
+        return ModifierExpr(
           const BuiltinCharExpr(BuiltinChar.any),
-        ]);
+          GrammarModifier.skip,
+          before: LookaheadExpr(base, positive: false),
+        );
       case 'then':
       case 'seq':
         if (posArgs.isEmpty) return base;
@@ -2517,21 +2834,52 @@ final class _DartExprImporter {
           if (base is ChoiceExpr) ...base.children else base,
           next,
         ]);
+      case 'pick':
+        final idxNode = posArgs.firstOrNull?.value;
+        final idx = idxNode == null
+            ? null
+            : _evalInt(idxNode, ruleName: ruleName);
+        if (idx != null) return PickExpr(base, idx);
+        return base;
+      case 'permute':
+        final indexes = _evalIntList(
+          posArgs.firstOrNull?.value,
+          ruleName: ruleName,
+        );
+        if (indexes != null && indexes.isNotEmpty) {
+          return PermuteExpr(base, indexes);
+        }
+        return base;
       case 'where':
         // Translate `.where((id) => !keywords.contains(id))` into a negative
         // keyword lookahead when `keywords` is a known constant or collected
-        // keyword set (e.g. Pascal, Dart, Python identifiers).
-        final kwGuard = _tryBuildKeywordExclusionGuard(
-          posArgs.firstOrNull?.value,
-        );
-        strippedActions++;
-        final guarded = kwGuard == null ? base : SequenceExpr([kwGuard, base]);
+        // keyword set (e.g. Pascal, Dart, Python identifiers) so the grammar
+        // remains executable in the browser Playground while preserving the
+        // host-language predicate and failure message.
+        final predNode = posArgs.firstOrNull?.value;
+        final kwGuard = _tryBuildKeywordExclusionGuard(predNode);
+        final msgNode = namedArg('message')?.value;
+        final msg = msgNode == null
+            ? null
+            : _evalStringSilent(msgNode, stringParams);
+        final guarded = kwGuard == null
+            ? base
+            : ModifierExpr(base, GrammarModifier.skip, before: kwGuard);
+        if (predNode == null) return guarded;
         return ActionExpr(
           guarded,
-          method,
-          code: _summarizeActionCode(posArgs.firstOrNull?.value),
+          ActionKind.where,
+          TargetCode.single(printDartExpression(predNode)),
+          message: msg,
         );
       case 'map':
+        final fnNode = posArgs.firstOrNull?.value;
+        if (fnNode == null) return base;
+        return ActionExpr(
+          base,
+          ActionKind.map,
+          TargetCode.single(printDartExpression(fnNode)),
+        );
       case 'map2':
       case 'map3':
       case 'map4':
@@ -2540,17 +2888,47 @@ final class _DartExprImporter {
       case 'map7':
       case 'map8':
       case 'map9':
-      case 'cast':
-      case 'castList':
-      case 'constant':
-      case 'permute':
-      case 'pick':
-      case 'callCC':
-        strippedActions++;
+        final fnNode = posArgs.firstOrNull?.value;
+        if (fnNode == null) return base;
+        final expectedArity = int.parse(method.substring(3));
+        final printed = printDartExpression(fnNode);
+        final inferredFromLambda =
+            inferDartLambdaArity(printed) == expectedArity;
         return ActionExpr(
           base,
-          method,
-          code: _summarizeActionCode(posArgs.firstOrNull?.value),
+          ActionKind.map,
+          TargetCode.single(printed),
+          arity: inferredFromLambda ? null : expectedArity,
+        );
+      case 'cast':
+        final castType = typeArguments.isNotEmpty
+            ? printDartType(typeArguments.first)
+            : 'Object?';
+        return ActionExpr(base, ActionKind.cast, TargetCode.single(castType));
+      case 'castList':
+        final elemType = typeArguments.isNotEmpty
+            ? printDartType(typeArguments.first)
+            : 'Object?';
+        return ActionExpr(
+          base,
+          ActionKind.castList,
+          TargetCode.single(elemType),
+        );
+      case 'constant':
+        final valNode = posArgs.firstOrNull?.value;
+        if (valNode == null) return base;
+        return ActionExpr(
+          base,
+          ActionKind.constant,
+          TargetCode.single(printDartExpression(valNode)),
+        );
+      case 'callCC':
+        final handlerNode = posArgs.firstOrNull?.value;
+        if (handlerNode == null) return base;
+        return ActionExpr(
+          base,
+          ActionKind.callCC,
+          TargetCode.single(printDartExpression(handlerNode)),
         );
       default:
         diagnostics.add(
@@ -2846,7 +3224,16 @@ final class _DartExprImporter {
   }
 
   int? _evalInt(ExpressionNode node, {required String ruleName}) {
+    if (node is ParenthesizedExpressionNode) {
+      return _evalInt(node.expression, ruleName: ruleName);
+    }
     if (node is IntegerLiteralNode) return node.value;
+    if (node is UnaryExpressionNode &&
+        node.isPrefix &&
+        (node.operator == '-' || node.operator == '+')) {
+      final inner = _evalInt(node.operand, ruleName: ruleName);
+      if (inner != null) return node.operator == '-' ? -inner : inner;
+    }
     if (node is IdentifierNode) {
       final value = intConsts[node.name];
       if (value != null) return value;
@@ -2861,32 +3248,223 @@ final class _DartExprImporter {
     return null;
   }
 
+  List<int>? _evalIntList(ExpressionNode? node, {required String ruleName}) {
+    if (node is! CollectionLiteralNode) return null;
+    final out = <int>[];
+    for (final elem in node.elements) {
+      if (elem is! ExpressionElementNode) return null;
+      final val = _evalInt(elem.expression, ruleName: ruleName);
+      if (val == null) return null;
+      out.add(val);
+    }
+    return out;
+  }
+
   int? _evalIntOrUnbounded(ExpressionNode node, {required String ruleName}) {
     if (node is IdentifierNode && node.name == 'unbounded') return null;
     return _evalInt(node, ruleName: ruleName);
   }
 }
 
+String? _memberDedupeKey(DeclarationNode member) => switch (member) {
+  FunctionDeclarationNode(:final name, :final isGetter, :final isSetter) =>
+    '${isGetter
+        ? 'get:'
+        : isSetter
+        ? 'set:'
+        : 'fn:'}$name',
+  FieldDeclarationNode(:final variables) when variables.length == 1 =>
+    'field:${variables.first.name}',
+  _ => null,
+};
+
+TargetCode? _extractParserInnerType(TypeNode? type) {
+  if (type is! NamedTypeNode || !_isParserType(type)) return null;
+  if (type.typeArguments.isEmpty) return null;
+  final printed = printDartType(type.typeArguments.first);
+  if (printed == 'Object?') return null;
+  return TargetCode.single(printed);
+}
+
+TargetCode? _inferParameterInnerType(
+  ParameterNode param,
+  FunctionBodyNode? body,
+) {
+  final type = param.type;
+  if (type is NamedTypeNode && type.name == 'String' && !type.isNullable) {
+    return const TargetCode.single('String');
+  }
+  if (body == null) return null;
+  // Detect polymorphic helpers such as:
+  // `Parser<Token<T>> token<T>(Object input) => switch (input) { final Parser<T> p => ... }`
+  ExpressionNode? expr;
+  if (body is ExpressionFunctionBodyNode) {
+    expr = body.expression;
+  } else if (body is BlockFunctionBodyNode) {
+    for (final stmt in body.block.statements) {
+      if (stmt is IfStatementNode) {
+        final cond = stmt.condition;
+        if (cond is TypeTestExpressionNode &&
+            !cond.isNegated &&
+            cond.expression is IdentifierNode &&
+            (cond.expression as IdentifierNode).name == param.name) {
+          final inner = _extractParserInnerType(cond.type);
+          if (inner != null) return inner;
+        }
+      } else if (stmt is ReturnStatementNode && stmt.expression != null) {
+        expr = stmt.expression;
+      }
+    }
+  }
+  if (expr is SwitchExpressionNode &&
+      expr.expression is IdentifierNode &&
+      (expr.expression as IdentifierNode).name == param.name) {
+    TargetCode? candidate;
+    for (final c in expr.cases) {
+      final pattern = c.pattern;
+      final caseType = switch (pattern) {
+        VariablePatternNode(:final type) => type,
+        ObjectPatternNode(:final type) => type,
+        _ => null,
+      };
+      if (caseType is NamedTypeNode && _isParserType(caseType)) {
+        final inner = _extractParserInnerType(caseType);
+        if (inner == null) return null;
+        if (candidate != null && candidate != inner) return null;
+        candidate = inner;
+      }
+    }
+    return candidate;
+  }
+  return null;
+}
+
+void _inferUntypedFieldRuleTypes(
+  List<GrammarRule> rules,
+  Set<String> fieldRuleNames,
+) {
+  if (fieldRuleNames.isEmpty) return;
+  final knownTypes = <String, String>{
+    for (final r in rules)
+      if (r.type?.defaultValue != null) r.name: r.type!.defaultValue!,
+  };
+  var changed = true;
+  while (changed) {
+    changed = false;
+    for (var i = 0; i < rules.length; i++) {
+      final rule = rules[i];
+      if (!fieldRuleNames.contains(rule.name) || rule.type != null) continue;
+      final inferred = _inferExprDartType(rule.expression, knownTypes);
+      if (inferred != null && inferred != 'Object?') {
+        knownTypes[rule.name] = inferred;
+        rules[i] = rule.copyWith(type: TargetCode.single(inferred));
+        changed = true;
+      }
+    }
+  }
+}
+
+String? _inferExprDartType(GrammarExpr expr, Map<String, String> knownTypes) =>
+    switch (expr) {
+      StringLiteralExpr() || CharClassExpr() => 'String',
+      BuiltinCharExpr(:final kind) => switch (kind) {
+        BuiltinChar.position => 'int',
+        BuiltinChar.eof || BuiltinChar.epsilon => null,
+        _ => 'String',
+      },
+      RefExpr(:final name, :final arguments) when arguments.isEmpty =>
+        knownTypes[name],
+      OptionalExpr(:final child) => () {
+        final inner = _inferExprDartType(child, knownTypes);
+        if (inner == null) return null;
+        return inner.endsWith('?') ? inner : '$inner?';
+      }(),
+      SequenceExpr(:final children)
+          when children.length >= 2 && children.length <= 9 =>
+        () {
+          final types = <String>[];
+          for (final c in children) {
+            final t = _inferExprDartType(c, knownTypes);
+            if (t == null) return null;
+            types.add(t);
+          }
+          return '(${types.join(', ')})';
+        }(),
+      ModifierExpr(:final kind, :final child) => switch (kind) {
+        GrammarModifier.flatten => 'String',
+        GrammarModifier.trim ||
+        GrammarModifier.skip ||
+        GrammarModifier.end ||
+        GrammarModifier.label => _inferExprDartType(child, knownTypes),
+        GrammarModifier.token => null,
+      },
+      ChoiceExpr(:final children) when children.isNotEmpty => () {
+        final first = _inferExprDartType(children.first, knownTypes);
+        if (first == null) return null;
+        return children.every((c) => _inferExprDartType(c, knownTypes) == first)
+            ? first
+            : null;
+      }(),
+      CommentExpr(:final child) => _inferExprDartType(child, knownTypes),
+      _ => null,
+    };
+
+String _formatDefaultValueMap(ExpressionNode defaultNode) {
+  final code = printDartExpression(defaultNode);
+  final needsParens =
+      defaultNode is BinaryExpressionNode ||
+      defaultNode is ConditionalExpressionNode ||
+      defaultNode is IfNullExpressionNode ||
+      defaultNode is CascadeExpressionNode;
+  return needsParens
+      ? r'($v) => $v ?? ('
+            '$code)'
+      : r'($v) => $v ?? '
+            '$code';
+}
+
+bool _isVoidExpr(GrammarExpr expr) =>
+    expr is BuiltinCharExpr && expr.kind == BuiltinChar.epsilon;
+
+String? _extractExpressionBuilderType(ExpressionNode init) {
+  if (init is InvocationExpressionNode && init.typeArguments.isNotEmpty) {
+    return printDartType(init.typeArguments.first);
+  }
+  return null;
+}
+
 const _loopbackPlaceholder = '__expression_builder_loopback__';
 
 final class _ExprBuilderState {
-  new(this.baseName);
+  new(this.baseName, {this.valueType});
 
   final String baseName;
+  final String? valueType;
   final List<GrammarExpr> primitives = [];
-  final List<(GrammarExpr, GrammarExpr)> wrappers = [];
+  final List<(GrammarExpr, GrammarExpr, ExpressionNode?)> wrappers = [];
   final List<_ExprGroupState> groups = [];
 
   /// Translates this `ExpressionBuilder` into stratified, left-recursion-free
   /// precedence-tiered rules matching PetitParser's `ExpressionBuilder`
   /// semantics (including wrappers, prefix > postfix > right > left > optional
-  /// intra-group order, and lower-prefix RHS support on higher infix groups).
+  /// intra-group order, lower-prefix RHS support on higher infix groups, and
+  /// all operator/wrapper semantic action callbacks).
   List<GrammarRule> emitRules({
     required String topRuleName,
-    List<String> outerParams = const [],
+    List<GrammarParameter> outerParams = const [],
+    String? docComment,
+    TargetCode? outerType,
+    TargetCode? outerGeneric,
   }) {
     GrammarExpr resolveLoopback(GrammarExpr expr) =>
         _replaceRef(expr, _loopbackPlaceholder, topRuleName);
+
+    final dartType = valueType ?? 'Object?';
+    final tierType =
+        outerType ??
+        (valueType != null && valueType != 'Object?'
+            ? TargetCode.single(valueType!)
+            : null);
 
     final nonEmptyGroups = [
       for (final g in groups)
@@ -2894,12 +3472,23 @@ final class _ExprBuilderState {
     ];
 
     final baseAlts = <GrammarExpr>[
-      for (final (left, right) in wrappers)
-        SequenceExpr([
-          resolveLoopback(left),
-          RefExpr(topRuleName),
-          resolveLoopback(right),
-        ]),
+      for (final (left, right, actionNode) in wrappers)
+        () {
+          final seq = SequenceExpr([
+            resolveLoopback(left),
+            RefExpr(topRuleName),
+            resolveLoopback(right),
+          ]);
+          if (actionNode == null) return seq;
+          final printed = printDartExpression(actionNode);
+          final inferred = inferDartLambdaArity(printed) == 3;
+          return ActionExpr(
+            seq,
+            ActionKind.map,
+            TargetCode.single(printed),
+            arity: inferred ? null : 3,
+          );
+        }(),
       for (final p in primitives) resolveLoopback(p),
     ];
     final primitiveExpr = baseAlts.isEmpty
@@ -2912,6 +3501,9 @@ final class _ExprBuilderState {
           name: topRuleName,
           parameters: outerParams,
           expression: primitiveExpr,
+          docComment: docComment,
+          type: tierType,
+          generic: outerGeneric,
         ),
       ];
     }
@@ -2939,7 +3531,13 @@ final class _ExprBuilderState {
 
     final emitted = <GrammarRule>[];
     final primRuleName = '${baseName}_primitive';
-    emitted.add(GrammarRule(name: primRuleName, expression: primitiveExpr));
+    emitted.add(
+      GrammarRule(
+        name: primRuleName,
+        expression: primitiveExpr,
+        type: tierType,
+      ),
+    );
 
     var prevRuleName = primRuleName;
     var hasHigherInfix = false;
@@ -2955,60 +3553,236 @@ final class _ExprBuilderState {
       GrammarExpr current = RefExpr(prevRuleName);
 
       if (g.prefixes.isNotEmpty) {
+        final hasActions = g.prefixes.any((e) => e.$2 != null);
         final preOp = _choiceOrSingle([
-          for (final p in g.prefixes) resolveLoopback(p),
+          for (final (op, action) in g.prefixes)
+            () {
+              final resolvedOp = resolveLoopback(op);
+              if (!hasActions) return resolvedOp;
+              final isVoid = _isVoidExpr(resolvedOp);
+              final opParam = isVoid ? '_' : r'$op';
+              final opArg = isVoid ? 'null' : r'$op';
+              return ActionExpr(
+                resolvedOp,
+                ActionKind.map,
+                TargetCode.single(
+                  action == null
+                      ? '($opParam) => ($dartType '
+                            r'$v) => $v'
+                      : '($opParam) => ($dartType '
+                            r'$v) => ('
+                            '${printDartExpression(action)}'
+                            ')($opArg, '
+                            r'$v)',
+                ),
+              );
+            }(),
         ]);
+        const foldPrefix =
+            r'($ops, $v) => $ops.reversed.fold($v, ($acc, $fn) => $fn($acc))';
         if (hasHigherInfix) {
           final strictName = '${baseName}_strict_prefix_${i + 1}';
           strictPrefixRuleNames[i] = strictName;
+          GrammarExpr strictExpr = SequenceExpr([
+            RepeatExpr(preOp, 1, null),
+            RefExpr(prevRuleName),
+          ]);
+          if (hasActions) {
+            strictExpr = ActionExpr(
+              strictExpr,
+              ActionKind.map,
+              const TargetCode.single(foldPrefix),
+            );
+          }
           emitted.add(
             GrammarRule(
               name: strictName,
-              expression: SequenceExpr([
-                RepeatExpr(preOp, 1, null),
-                RefExpr(prevRuleName),
-              ]),
+              expression: strictExpr,
+              type: tierType,
             ),
           );
         }
         current = SequenceExpr([RepeatExpr(preOp, 0, null), current]);
+        if (hasActions) {
+          current = ActionExpr(
+            current,
+            ActionKind.map,
+            const TargetCode.single(foldPrefix),
+          );
+        }
       }
 
       if (g.postfixes.isNotEmpty) {
+        final hasActions = g.postfixes.any((e) => e.$2 != null);
         final postOp = _choiceOrSingle([
-          for (final p in g.postfixes) resolveLoopback(p),
+          for (final (op, action) in g.postfixes)
+            () {
+              final resolvedOp = resolveLoopback(op);
+              if (!hasActions) return resolvedOp;
+              final isVoid = _isVoidExpr(resolvedOp);
+              final opParam = isVoid ? '_' : r'$op';
+              final opArg = isVoid ? 'null' : r'$op';
+              return ActionExpr(
+                resolvedOp,
+                ActionKind.map,
+                TargetCode.single(
+                  action == null
+                      ? '($opParam) => ($dartType '
+                            r'$v) => $v'
+                      : '($opParam) => ($dartType '
+                            r'$v) => ('
+                            '${printDartExpression(action)}'
+                            r')($v, '
+                            '$opArg)',
+                ),
+              );
+            }(),
         ]);
         current = SequenceExpr([current, RepeatExpr(postOp, 0, null)]);
+        if (hasActions) {
+          current = ActionExpr(
+            current,
+            ActionKind.map,
+            const TargetCode.single(
+              r'($v, $ops) => $ops.fold($v, ($acc, $fn) => $fn($acc))',
+            ),
+          );
+        }
       }
 
       if (g.rightOps.isNotEmpty) {
+        final hasActions = g.rightOps.any((e) => e.$2 != null);
         final op = _choiceOrSingle([
-          for (final r in g.rightOps) resolveLoopback(r),
+          for (final (r, action) in g.rightOps)
+            () {
+              final resolvedOp = resolveLoopback(r);
+              if (!hasActions) return resolvedOp;
+              final isVoid = _isVoidExpr(resolvedOp);
+              final opParam = isVoid ? '_' : r'$op';
+              final opArg = isVoid ? 'null' : r'$op';
+              return ActionExpr(
+                resolvedOp,
+                ActionKind.map,
+                TargetCode.single(
+                  action == null
+                      ? '($opParam) => ($dartType '
+                            r'$a, '
+                            '$dartType '
+                            r'$b) => $a'
+                      : '($opParam) => ($dartType '
+                            r'$a, '
+                            '$dartType '
+                            r'$b) => ('
+                            '${printDartExpression(action)}'
+                            r')($a, '
+                            '$opArg, '
+                            r'$b)',
+                ),
+              );
+            }(),
         ]);
         final sep = SeparatedExpr(current, op, min: 1);
-        current = lowerPrefixRule == null
-            ? sep
-            : SequenceExpr([
-                sep,
-                OptionalExpr(SequenceExpr([op, RefExpr(lowerPrefixRule)])),
-              ]);
+        if (lowerPrefixRule == null) {
+          current = hasActions
+              ? ActionExpr(
+                  sep,
+                  ActionKind.map,
+                  const TargetCode.single(
+                    r'($list) => $list.foldRight(($a, $fn, $b) => $fn($a, $b))',
+                  ),
+                )
+              : sep;
+        } else {
+          final seq = SequenceExpr([
+            sep,
+            OptionalExpr(SequenceExpr([op, RefExpr(lowerPrefixRule)])),
+          ]);
+          current = hasActions
+              ? ActionExpr(
+                  seq,
+                  ActionKind.map,
+                  const TargetCode.single(
+                    r'($list, $tail) => $tail == null '
+                    r'? $list.foldRight(($a, $fn, $b) => $fn($a, $b)) '
+                    r': SeparatedList([...$list.elements, $tail.$2], [...$list.separators, $tail.$1])'
+                    r'.foldRight(($a, $fn, $b) => $fn($a, $b))',
+                  ),
+                )
+              : seq;
+        }
       }
 
       if (g.leftOps.isNotEmpty) {
+        final hasActions = g.leftOps.any((e) => e.$2 != null);
         final op = _choiceOrSingle([
-          for (final l in g.leftOps) resolveLoopback(l),
+          for (final (l, action) in g.leftOps)
+            () {
+              final resolvedOp = resolveLoopback(l);
+              if (!hasActions) return resolvedOp;
+              final isVoid = _isVoidExpr(resolvedOp);
+              final opParam = isVoid ? '_' : r'$op';
+              final opArg = isVoid ? 'null' : r'$op';
+              return ActionExpr(
+                resolvedOp,
+                ActionKind.map,
+                TargetCode.single(
+                  action == null
+                      ? '($opParam) => ($dartType '
+                            r'$a, '
+                            '$dartType '
+                            r'$b) => $a'
+                      : '($opParam) => ($dartType '
+                            r'$a, '
+                            '$dartType '
+                            r'$b) => ('
+                            '${printDartExpression(action)}'
+                            r')($a, '
+                            '$opArg, '
+                            r'$b)',
+                ),
+              );
+            }(),
         ]);
         final sep = SeparatedExpr(current, op, min: 1);
-        current = lowerPrefixRule == null
-            ? sep
-            : SequenceExpr([
-                sep,
-                OptionalExpr(SequenceExpr([op, RefExpr(lowerPrefixRule)])),
-              ]);
+        if (lowerPrefixRule == null) {
+          current = hasActions
+              ? ActionExpr(
+                  sep,
+                  ActionKind.map,
+                  const TargetCode.single(
+                    r'($list) => $list.foldLeft(($a, $fn, $b) => $fn($a, $b))',
+                  ),
+                )
+              : sep;
+        } else {
+          final seq = SequenceExpr([
+            sep,
+            OptionalExpr(SequenceExpr([op, RefExpr(lowerPrefixRule)])),
+          ]);
+          current = hasActions
+              ? ActionExpr(
+                  seq,
+                  ActionKind.map,
+                  const TargetCode.single(
+                    r'($list, $tail) { '
+                    r'final $v = $list.foldLeft(($a, $fn, $b) => $fn($a, $b)); '
+                    r'return $tail == null ? $v : $tail.$1($v, $tail.$2); '
+                    r'}',
+                  ),
+                )
+              : seq;
+        }
       }
 
       if (g.isOptional) {
         current = OptionalExpr(current);
+        if (g.optionalDefault case final defNode?) {
+          current = ActionExpr(
+            current,
+            ActionKind.map,
+            TargetCode.single(_formatDefaultValueMap(defNode)),
+          );
+        }
       }
 
       emitted.add(
@@ -3016,6 +3790,9 @@ final class _ExprBuilderState {
           name: tierName,
           parameters: isLast ? outerParams : const [],
           expression: current,
+          docComment: isLast ? docComment : null,
+          type: tierType,
+          generic: isLast ? outerGeneric : null,
         ),
       );
       prevRuleName = tierName;
@@ -3036,6 +3813,7 @@ final class _ExprBuilderState {
           GrammarRule(
             name: lowerName,
             expression: _choiceOrSingle(List.of(lowerStrict)),
+            type: tierType,
           ),
         );
       }
@@ -3056,11 +3834,12 @@ final class _ExprBuilderState {
 }
 
 final class _ExprGroupState {
-  final List<GrammarExpr> prefixes = [];
-  final List<GrammarExpr> postfixes = [];
-  final List<GrammarExpr> leftOps = [];
-  final List<GrammarExpr> rightOps = [];
+  final List<(GrammarExpr, ExpressionNode?)> prefixes = [];
+  final List<(GrammarExpr, ExpressionNode?)> postfixes = [];
+  final List<(GrammarExpr, ExpressionNode?)> leftOps = [];
+  final List<(GrammarExpr, ExpressionNode?)> rightOps = [];
   bool isOptional = false;
+  ExpressionNode? optionalDefault;
 
   bool get isEmpty =>
       prefixes.isEmpty &&
@@ -3144,28 +3923,308 @@ GrammarExpr _replaceRef(GrammarExpr expr, String from, String to) =>
           label: label,
           message: message,
         ),
-      ActionExpr(:final child, :final summary, :final code) => ActionExpr(
+      PickExpr(:final child, :final index) => PickExpr(
         _replaceRef(child, from, to),
-        summary,
-        code: code,
+        index,
       ),
+      PermuteExpr(:final child, :final indexes) => PermuteExpr(
+        _replaceRef(child, from, to),
+        indexes,
+      ),
+      CommentExpr(:final child, :final comment) => CommentExpr(
+        _replaceRef(child, from, to),
+        comment,
+      ),
+      ActionExpr(
+        :final child,
+        :final kind,
+        :final code,
+        :final arity,
+        :final message,
+      ) =>
+        ActionExpr(
+          _replaceRef(child, from, to),
+          kind,
+          code,
+          arity: arity,
+          message: message,
+        ),
       _ => expr,
     };
 
-String? _summarizeActionCode(ExpressionNode? arg) {
-  if (arg == null) return null;
-  if (arg is IdentifierNode) return arg.name;
-  if (arg is PropertyAccessNode) {
-    final target = arg.target;
-    if (target is IdentifierNode) return '${target.name}.${arg.propertyName}';
-    return arg.propertyName;
-  }
-  if (arg is FunctionExpressionNode) {
-    final params = arg.parameters.map((p) => p.name).join(', ');
-    return '($params) => ...';
-  }
-  return null;
+final class _ExtractedDartDocs {
+  const new(this.typeDocs, this.memberDocs);
+
+  final Map<String, String> typeDocs;
+  final Map<String, String> memberDocs;
 }
+
+/// Scans raw Dart [sources] to extract `///` and `/** ... */` doc comments
+/// preceding class/mixin declarations and rule method/field declarations.
+_ExtractedDartDocs _extractDartDocComments(Iterable<String> sources) {
+  final typeDocs = <String, String>{};
+  final memberDocs = <String, String>{};
+
+  for (final source in sources) {
+    final len = source.length;
+    var i = 0;
+    var braceDepth = 0;
+    final pendingDocLines = <String>[];
+
+    bool isIdentStart(int c) =>
+        (c >= 0x41 && c <= 0x5A) ||
+        (c >= 0x61 && c <= 0x7A) ||
+        c == 0x5F ||
+        c == 0x24;
+    bool isIdentPart(int c) => isIdentStart(c) || (c >= 0x30 && c <= 0x39);
+
+    int skipString(int pos) {
+      var p = pos;
+      var isRaw = false;
+      if (p < len && source.codeUnitAt(p) == 0x72 /* r */ ) {
+        isRaw = true;
+        p++;
+      }
+      if (p >= len) return p;
+      final q = source.codeUnitAt(p);
+      final isTriple =
+          p + 2 < len &&
+          source.codeUnitAt(p + 1) == q &&
+          source.codeUnitAt(p + 2) == q;
+      p += isTriple ? 3 : 1;
+      while (p < len) {
+        final c = source.codeUnitAt(p);
+        if (!isRaw && c == 0x5C && p + 1 < len) {
+          p += 2;
+        } else if (isTriple) {
+          if (c == q &&
+              p + 2 < len &&
+              source.codeUnitAt(p + 1) == q &&
+              source.codeUnitAt(p + 2) == q) {
+            return p + 3;
+          }
+          p++;
+        } else {
+          p++;
+          if (c == q) return p;
+        }
+      }
+      return len;
+    }
+
+    int skipBalanced(int pos, int open, int close) {
+      var p = pos + 1;
+      var depth = 1;
+      while (p < len && depth > 0) {
+        final c = source.codeUnitAt(p);
+        if (c == 0x27 || c == 0x22) {
+          p = skipString(p);
+        } else if (c == open) {
+          depth++;
+          p++;
+        } else if (c == close) {
+          depth--;
+          p++;
+        } else {
+          p++;
+        }
+      }
+      return p;
+    }
+
+    void attachPendingDoc(int declStart, int depth) {
+      if (pendingDocLines.isEmpty) return;
+      final doc = pendingDocLines.join('\n').trim();
+      pendingDocLines.clear();
+      if (doc.isEmpty) return;
+
+      // Scan ahead past `@annotations(...)` and read the declaration header.
+      var p = declStart;
+      while (p < len) {
+        while (p < len && _isSpaceCode(source.codeUnitAt(p))) {
+          p++;
+        }
+        if (p < len && source.codeUnitAt(p) == 0x40 /* @ */ ) {
+          p++;
+          while (p < len &&
+              (isIdentPart(source.codeUnitAt(p)) ||
+                  source.codeUnitAt(p) == 0x2E)) {
+            p++;
+          }
+          while (p < len && _isSpaceCode(source.codeUnitAt(p))) {
+            p++;
+          }
+          if (p < len && source.codeUnitAt(p) == 0x28 /* ( */ ) {
+            p = skipBalanced(p, 0x28, 0x29);
+          }
+          continue;
+        }
+        break;
+      }
+
+      // Extract identifiers up to `{`, `(`, `=`, or `;` (skipping `<...>`).
+      final idents = <String>[];
+      while (p < len) {
+        final c = source.codeUnitAt(p);
+        if (c == 0x7B || c == 0x28 || c == 0x3D || c == 0x3B) break;
+        if (c == 0x3C /* < */ ) {
+          p = skipBalanced(p, 0x3C, 0x3E);
+          continue;
+        }
+        if (c == 0x27 || c == 0x22) {
+          p = skipString(p);
+          continue;
+        }
+        if (isIdentStart(c)) {
+          final start = p;
+          p++;
+          while (p < len && isIdentPart(source.codeUnitAt(p))) {
+            p++;
+          }
+          idents.add(source.substring(start, p));
+          continue;
+        }
+        p++;
+      }
+      if (idents.isEmpty) return;
+
+      if (depth == 0) {
+        final classIdx = idents.indexOf('class');
+        if (classIdx >= 0 && classIdx + 1 < idents.length) {
+          typeDocs.putIfAbsent(idents[classIdx + 1], () => doc);
+          return;
+        }
+        final mixinIdx = idents.indexOf('mixin');
+        if (mixinIdx >= 0 && mixinIdx + 1 < idents.length) {
+          typeDocs.putIfAbsent(idents[mixinIdx + 1], () => doc);
+          return;
+        }
+        memberDocs.putIfAbsent(idents.last, () => doc);
+      } else if (depth == 1) {
+        memberDocs.putIfAbsent(idents.last, () => doc);
+      }
+    }
+
+    while (i < len) {
+      final c = source.codeUnitAt(i);
+      if (_isSpaceCode(c)) {
+        i++;
+        continue;
+      }
+
+      // Doc line comment: /// ...
+      if (c == 0x2F &&
+          i + 2 < len &&
+          source.codeUnitAt(i + 1) == 0x2F &&
+          source.codeUnitAt(i + 2) == 0x2F &&
+          !(i + 3 < len && source.codeUnitAt(i + 3) == 0x2F)) {
+        i += 3;
+        final start = i;
+        while (i < len &&
+            source.codeUnitAt(i) != 0x0A &&
+            source.codeUnitAt(i) != 0x0D) {
+          i++;
+        }
+        var line = source.substring(start, i).trimRight();
+        if (line.startsWith(' ')) line = line.substring(1);
+        if (braceDepth <= 1) {
+          pendingDocLines.add(line);
+        }
+        continue;
+      }
+
+      // Regular line comment: // ...
+      if (c == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2F) {
+        i += 2;
+        while (i < len &&
+            source.codeUnitAt(i) != 0x0A &&
+            source.codeUnitAt(i) != 0x0D) {
+          i++;
+        }
+        continue;
+      }
+
+      // Doc block comment: /** ... */
+      if (c == 0x2F &&
+          i + 2 < len &&
+          source.codeUnitAt(i + 1) == 0x2A &&
+          source.codeUnitAt(i + 2) == 0x2A &&
+          !(i + 3 < len && source.codeUnitAt(i + 3) == 0x2F)) {
+        i += 3;
+        final start = i;
+        while (i + 1 < len &&
+            !(source.codeUnitAt(i) == 0x2A &&
+                source.codeUnitAt(i + 1) == 0x2F)) {
+          i++;
+        }
+        final raw = source.substring(start, i);
+        i = i + 1 < len ? i + 2 : len;
+        if (braceDepth <= 1) {
+          for (final rawLine in raw.split('\n')) {
+            var s = rawLine.trim();
+            if (s.startsWith('*')) {
+              s = s.substring(1);
+              if (s.startsWith(' ')) s = s.substring(1);
+            }
+            if (pendingDocLines.isNotEmpty || s.isNotEmpty) {
+              pendingDocLines.add(s);
+            }
+          }
+          while (pendingDocLines.isNotEmpty && pendingDocLines.last.isEmpty) {
+            pendingDocLines.removeLast();
+          }
+        }
+        continue;
+      }
+
+      // Regular block comment: /* ... */
+      if (c == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2A) {
+        i += 2;
+        while (i + 1 < len &&
+            !(source.codeUnitAt(i) == 0x2A &&
+                source.codeUnitAt(i + 1) == 0x2F)) {
+          i++;
+        }
+        i = i + 1 < len ? i + 2 : len;
+        continue;
+      }
+
+      // String literals (including raw strings)
+      if (c == 0x27 ||
+          c == 0x22 ||
+          (c == 0x72 &&
+              i + 1 < len &&
+              (source.codeUnitAt(i + 1) == 0x27 ||
+                  source.codeUnitAt(i + 1) == 0x22))) {
+        i = skipString(i);
+        continue;
+      }
+
+      if (pendingDocLines.isNotEmpty && braceDepth <= 1) {
+        attachPendingDoc(i, braceDepth);
+      }
+
+      if (c == 0x7B /* { */ ) {
+        braceDepth++;
+        pendingDocLines.clear();
+        i++;
+        continue;
+      }
+      if (c == 0x7D /* } */ ) {
+        if (braceDepth > 0) braceDepth--;
+        pendingDocLines.clear();
+        i++;
+        continue;
+      }
+
+      i++;
+    }
+  }
+
+  return _ExtractedDartDocs(typeDocs, memberDocs);
+}
+
+bool _isSpaceCode(int c) => c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
 
 /// Decodes Dart escape sequences inside a non-raw [StringLiteralNode].
 String _decodeDartString(StringLiteralNode node) {

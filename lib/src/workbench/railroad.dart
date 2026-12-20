@@ -46,7 +46,7 @@ String renderRuleRailroadSvg(GrammarRule rule) {
   final trackY = padTop + layout.entryY;
   final title = rule.parameters.isEmpty
       ? rule.name
-      : '${rule.name}(${rule.parameters.join(', ')})';
+      : '${rule.name}(${rule.parameterNames.join(', ')})';
 
   final out = StringBuffer()
     ..writeln(
@@ -124,7 +124,7 @@ String renderGrammarRailroadSvg(GrammarModel model, {String? selectedRule}) {
     final bgY = y - 4.0;
     final title = rule.parameters.isEmpty
         ? rule.name
-        : '${rule.name}(${rule.parameters.join(', ')})';
+        : '${rule.name}(${rule.parameterNames.join(', ')})';
     final trackY = y + ruleHeader + box.entryY;
     out
       ..writeln(
@@ -428,6 +428,15 @@ _Box _layoutExpr(GrammarExpr expr) {
         GrammarModifier.label => label ?? 'label',
       };
       return _wrapGroup(_layoutExpr(child), tag);
+
+    case PickExpr(:final child, :final index):
+      return _wrapGroup(_layoutExpr(child), '@pick($index)');
+
+    case PermuteExpr(:final child, :final indexes):
+      return _wrapGroup(_layoutExpr(child), '@permute(${indexes.join(', ')})');
+
+    case CommentExpr(:final child):
+      return _layoutExpr(child);
 
     case ActionExpr(:final child):
       return _layoutExpr(child);

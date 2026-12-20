@@ -308,14 +308,20 @@ mixin DartTypeGrammar
     ).map2((normal, _) => normal),
   ].toChoiceParser();
 
-  Parser<List<ParameterNode>> optionalPositionalFormalParameters() => seq4(
-    ref1(token, '['),
-    ref0(defaultFormalParameter)
-        .plusSeparated(ref1(token, ','))
-        .map((l) => l.elements),
-    ref1(token, ',').optional(),
-    ref1(token, ']'),
-  ).map4((_, params, _, _) => params);
+  Parser<List<ParameterNode>> optionalPositionalFormalParameters() =>
+      seq4(
+        ref1(token, '['),
+        ref0(defaultFormalParameter)
+            .plusSeparated(ref1(token, ','))
+            .map((l) => l.elements),
+        ref1(token, ',').optional(),
+        ref1(token, ']'),
+      ).map4(
+        (_, params, _, _) => [
+          for (final p in params)
+            _updateParameter(p, isOptionalPositional: true),
+        ],
+      );
 
   Parser<List<ParameterNode>> optionalNamedFormalParameters() => seq4(
     ref1(token, '{'),
@@ -331,6 +337,7 @@ mixin DartTypeGrammar
     List<AnnotationNode> prependMetadata = const [],
     ExpressionNode? defaultValue,
     bool? isNamed,
+    bool? isOptionalPositional,
     bool? isRequired,
   }) {
     final metadata = prependMetadata.isEmpty
@@ -343,6 +350,8 @@ mixin DartTypeGrammar
         defaultValue: defaultValue ?? param.defaultValue,
         metadata: metadata,
         isNamed: isNamed ?? param.isNamed,
+        isOptionalPositional:
+            isOptionalPositional ?? param.isOptionalPositional,
         isRequired: isRequired ?? param.isRequired,
         isFinal: param.isFinal,
         isVar: param.isVar,
@@ -358,6 +367,8 @@ mixin DartTypeGrammar
         defaultValue: defaultValue ?? param.defaultValue,
         metadata: metadata,
         isNamed: isNamed ?? param.isNamed,
+        isOptionalPositional:
+            isOptionalPositional ?? param.isOptionalPositional,
         isRequired: isRequired ?? param.isRequired,
       );
     }

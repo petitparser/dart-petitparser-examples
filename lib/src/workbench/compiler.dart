@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:petitparser/debug.dart';
 import 'package:petitparser/petitparser.dart';
@@ -5,6 +6,174 @@ import 'package:petitparser/reflection.dart';
 
 import 'diagnostics.dart';
 import 'model.dart';
+
+const _pickListEq = ListEquality<int>();
+
+/// Transparent [DelegateParser] that carries a host-language [ActionExpr]
+/// through compilation, `optimize()` (untouched by `RemoveDelegate`), and
+/// decompilation without altering live Playground parsing.
+@internal
+final class ActionMarkerParser extends DelegateParser<Object?, Object?> {
+  /// Creates an [ActionMarkerParser].
+  new(super.delegate, this.kind, this.code, {this.arity, this.message});
+
+  /// Action kind.
+  final ActionKind kind;
+
+  /// Target-language code or type expression.
+  final TargetCode code;
+
+  /// Optional explicit arity for `@map`.
+  final int? arity;
+
+  /// Optional failure message for `@where`.
+  final String? message;
+
+  @override
+  Result<Object?> parseOn(Context context) => delegate.parseOn(context);
+
+  @override
+  int fastParseOn(String buffer, int position) =>
+      delegate.fastParseOn(buffer, position);
+
+  @override
+  ActionMarkerParser copy() =>
+      ActionMarkerParser(delegate, kind, code, arity: arity, message: message);
+
+  @override
+  bool hasEqualProperties(ActionMarkerParser other) =>
+      super.hasEqualProperties(other) &&
+      kind == other.kind &&
+      code == other.code &&
+      arity == other.arity &&
+      message == other.message;
+
+  @override
+  String toString() => '${super.toString()}[@${kind.name}]';
+}
+
+/// Transparent [DelegateParser] that carries an inline [CommentExpr] through
+/// compilation, optimization, and decompilation.
+@internal
+final class CommentMarkerParser extends DelegateParser<Object?, Object?> {
+  /// Creates a [CommentMarkerParser].
+  new(super.delegate, this.comment);
+
+  /// Preserved comment text.
+  final String comment;
+
+  @override
+  Result<Object?> parseOn(Context context) => delegate.parseOn(context);
+
+  @override
+  int fastParseOn(String buffer, int position) =>
+      delegate.fastParseOn(buffer, position);
+
+  @override
+  CommentMarkerParser copy() => CommentMarkerParser(delegate, comment);
+
+  @override
+  bool hasEqualProperties(CommentMarkerParser other) =>
+      super.hasEqualProperties(other) && comment == other.comment;
+
+  @override
+  String toString() => '${super.toString()}[/* $comment */]';
+}
+
+/// Safe live-executable [DelegateParser] implementing `@pick(index)` in the
+/// Workbench Playground while preserving [index] across optimization.
+@internal
+final class WorkbenchPickParser extends DelegateParser<Object?, Object?> {
+  /// Creates a [WorkbenchPickParser].
+  new(super.delegate, this.index);
+
+  /// Element index (supports negative indices from the end).
+  final int index;
+
+  @override
+  Result<Object?> parseOn(Context context) {
+    final result = delegate.parseOn(context);
+    if (result is Failure) return result;
+    final value = result.value;
+    if (value is List) {
+      final resolved = index < 0 ? value.length + index : index;
+      if (resolved >= 0 && resolved < value.length) {
+        return result.success(value[resolved]);
+      }
+      return result.failure(
+        'pick index $index out of range (length ${value.length})',
+      );
+    }
+    return result.failure('pick expects a List value');
+  }
+
+  @override
+  int fastParseOn(String buffer, int position) =>
+      delegate.fastParseOn(buffer, position);
+
+  @override
+  WorkbenchPickParser copy() => WorkbenchPickParser(delegate, index);
+
+  @override
+  bool hasEqualProperties(WorkbenchPickParser other) =>
+      super.hasEqualProperties(other) && index == other.index;
+
+  @override
+  String toString() => '${super.toString()}[@pick($index)]';
+}
+
+/// Safe live-executable [DelegateParser] implementing `@permute(indexes)` in
+/// the Workbench Playground while preserving [indexes] across optimization.
+@internal
+final class WorkbenchPermuteParser extends DelegateParser<Object?, Object?> {
+  /// Creates a [WorkbenchPermuteParser].
+  new(super.delegate, List<int> indexes)
+    : indexes = List<int>.of(indexes, growable: false);
+
+  /// Element indices (supports negative indices from the end).
+  final List<int> indexes;
+
+  @override
+  Result<Object?> parseOn(Context context) {
+    final result = delegate.parseOn(context);
+    if (result is Failure) return result;
+    final value = result.value;
+    if (value is List) {
+      final out = <Object?>[];
+      for (final idx in indexes) {
+        final resolved = idx < 0 ? value.length + idx : idx;
+        if (resolved < 0 || resolved >= value.length) {
+          return result.failure(
+            'permute index $idx out of range (length ${value.length})',
+          );
+        }
+        out.add(value[resolved]);
+      }
+      return result.success(out);
+    }
+    return result.failure('permute expects a List value');
+  }
+
+  @override
+  int fastParseOn(String buffer, int position) =>
+      delegate.fastParseOn(buffer, position);
+
+  @override
+  WorkbenchPermuteParser copy() => WorkbenchPermuteParser(delegate, indexes);
+
+  @override
+  bool hasEqualProperties(WorkbenchPermuteParser other) =>
+      super.hasEqualProperties(other) &&
+      _pickListEq.equals(indexes, other.indexes);
+
+  @override
+  String toString() => '${super.toString()}[@permute(${indexes.join(', ')})]';
+}
+
+final _ruleAnalysisCache = Expando<Map<String, RuleAnalysis?>>();
+final _ownerByParserCache = Expando<Map<Parser, String>>();
+final _ruleLintCountsCache = Expando<Map<String, int>>();
+final _ruleNullableCache = Expando<Map<String, bool>>();
 
 /// Compiled, statically analyzed representation of a [GrammarModel].
 final class CompiledGrammar {
@@ -45,9 +214,14 @@ final class CompiledGrammar {
       !lintIssues.any((issue) => issue.type == LinterType.error);
 
   /// Returns static analysis details for [ruleName], or `null` if unavailable.
+  ///
+  /// Results are memoized per [CompiledGrammar] instance so repeated lookups
+  /// during interactive editing remain fast on large grammars.
   RuleAnalysis? analyzeRule(String ruleName) {
+    final cache = _ruleAnalysisCache[this] ??= <String, RuleAnalysis?>{};
+    if (cache.containsKey(ruleName)) return cache[ruleName];
     final target = rules[ruleName];
-    if (target == null) return null;
+    if (target == null) return cache[ruleName] = null;
     final inRootGraph = analyzer.parsers.contains(target);
     final ruleAnalyzer = inRootGraph ? analyzer : Analyzer(target);
     final ruleIssues = inRootGraph ? lintIssues : linter(target);
@@ -65,7 +239,7 @@ final class CompiledGrammar {
         scopedIssues.add(issue);
       }
     }
-    return RuleAnalysis(
+    return cache[ruleName] = RuleAnalysis(
       ruleName: ruleName,
       isNullable: nullable,
       firstSet: first,
@@ -73,6 +247,91 @@ final class CompiledGrammar {
       cycleSet: cycle,
       lintIssues: scopedIssues,
     );
+  }
+
+  /// Returns whether [ruleName] is nullable using the root [analyzer] without
+  /// computing FIRST/FOLLOW sets.
+  bool isRuleNullable(String ruleName) {
+    final cache = _ruleNullableCache[this] ??= <String, bool>{};
+    return cache.putIfAbsent(ruleName, () {
+      final target = rules[ruleName];
+      if (target == null) return false;
+      if (analyzer.parsers.contains(target)) {
+        return analyzer.isNullable(target);
+      }
+      return false;
+    });
+  }
+
+  /// Returns the nearest enclosing production rule name owning [target], or
+  /// `null` if [target] does not belong to any declared rule.
+  ///
+  /// Walks each labeled production independently and stops at nested rule
+  /// boundaries so issues inside a callee are attributed to that callee rather
+  /// than to `start` or an arbitrary caller.
+  String? owningRuleOf(Parser target) {
+    var ownerByParser = _ownerByParserCache[this];
+    if (ownerByParser == null) {
+      ownerByParser = Map<Parser, String>.identity();
+      for (final entry in rules.entries) {
+        final ruleName = entry.key;
+        final root = entry.value;
+        ownerByParser[root] = ruleName;
+        final visited = Set<Parser>.identity()..add(root);
+        void walk(Parser node) {
+          for (final child in node.children) {
+            if (!visited.add(child)) continue;
+            if (child is LabeledParser && rules.containsKey(child.label)) {
+              // Stop at nested production rule boundaries.
+              continue;
+            }
+            ownerByParser!.putIfAbsent(child, () => ruleName);
+            walk(child);
+          }
+        }
+
+        walk(root);
+      }
+
+      // Cover any nodes reachable from the root parser not yet indexed.
+      final fallbackRule = startRule.isEmpty ? null : startRule;
+      if (fallbackRule != null) {
+        final visited = Set<Parser>.identity();
+        void walkFallback(Parser node, String? currentRule) {
+          if (!visited.add(node)) return;
+          final rule = node is LabeledParser && rules.containsKey(node.label)
+              ? node.label
+              : currentRule;
+          if (rule != null) {
+            ownerByParser!.putIfAbsent(node, () => rule);
+          }
+          for (final child in node.children) {
+            walkFallback(child, rule);
+          }
+        }
+
+        walkFallback(parser, fallbackRule);
+      }
+      _ownerByParserCache[this] = ownerByParser;
+    }
+    return ownerByParser[target];
+  }
+
+  /// Returns the number of root-graph [lintIssues] directly owned by
+  /// [ruleName], computed once per [CompiledGrammar].
+  int ruleLintCount(String ruleName) {
+    var counts = _ruleLintCountsCache[this];
+    if (counts == null) {
+      counts = <String, int>{};
+      for (final issue in lintIssues) {
+        final owner = owningRuleOf(issue.parser);
+        if (owner != null) {
+          counts[owner] = (counts[owner] ?? 0) + 1;
+        }
+      }
+      _ruleLintCountsCache[this] = counts;
+    }
+    return counts[ruleName] ?? 0;
   }
 }
 
@@ -425,7 +684,7 @@ final class _ExprCompiler {
         }
         final nextEnv = <String, Parser<Object?>>{...env};
         for (var i = 0; i < rule.parameters.length; i++) {
-          nextEnv[rule.parameters[i]] = compile(
+          nextEnv[rule.parameters[i].name] = compile(
             arguments[i],
             currentRule: currentRule,
             env: env,
@@ -472,6 +731,7 @@ final class _ExprCompiler {
           BuiltinChar.newline => newline(),
           BuiltinChar.eof => endOfInput(),
           BuiltinChar.epsilon => epsilon(),
+          BuiltinChar.position => position(),
         };
 
       case FailureExpr(:final message):
@@ -507,7 +767,7 @@ final class _ExprCompiler {
             depth: depth + 1,
           );
         }
-        return [
+        final compiled = [
           for (final child in children)
             compile(
               child,
@@ -515,7 +775,11 @@ final class _ExprCompiler {
               env: env,
               depth: depth + 1,
             ),
-        ].toChoiceParser();
+        ];
+        if (compiled.every((p) => p is Parser<String>)) {
+          return compiled.cast<Parser<String>>().toChoiceParser();
+        }
+        return compiled.toChoiceParser();
 
       case RepeatExpr(
         :final child,
@@ -663,12 +927,37 @@ final class _ExprCompiler {
           GrammarModifier.label => inner.labeled(label ?? currentRule),
         };
 
-      case ActionExpr(:final child):
-        return compile(
-          child,
-          currentRule: currentRule,
-          env: env,
-          depth: depth + 1,
+      case PickExpr(:final child, :final index):
+        return WorkbenchPickParser(
+          compile(child, currentRule: currentRule, env: env, depth: depth + 1),
+          index,
+        );
+
+      case PermuteExpr(:final child, :final indexes):
+        return WorkbenchPermuteParser(
+          compile(child, currentRule: currentRule, env: env, depth: depth + 1),
+          indexes,
+        );
+
+      case CommentExpr(:final child, :final comment):
+        return CommentMarkerParser(
+          compile(child, currentRule: currentRule, env: env, depth: depth + 1),
+          comment,
+        );
+
+      case ActionExpr(
+        :final child,
+        :final kind,
+        :final code,
+        :final arity,
+        :final message,
+      ):
+        return ActionMarkerParser(
+          compile(child, currentRule: currentRule, env: env, depth: depth + 1),
+          kind,
+          code,
+          arity: arity,
+          message: message,
         );
     }
   }
@@ -1190,6 +1479,13 @@ String describeParser(Parser parser) {
   if (parser is EndOfInputParser) return 'eof';
   if (parser is EpsilonParser) return 'ε';
   if (parser is NewlineParser) return 'newline';
+  if (parser is PositionParser) return 'position';
+  if (parser is WorkbenchPickParser) return '@pick(${parser.index})';
+  if (parser is WorkbenchPermuteParser) {
+    return '@permute(${parser.indexes.join(', ')})';
+  }
+  if (parser is ActionMarkerParser) return '@${parser.kind.name}';
+  if (parser is CommentMarkerParser) return '/* ${parser.comment} */';
   if (parser is FailureParser) return "failure('${parser.message}')";
   if (parser is SingleCharacterParser) {
     final msg = parser.message;

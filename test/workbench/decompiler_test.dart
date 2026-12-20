@@ -42,5 +42,31 @@ void main() {
       check(runPlayground(compiled, '42ab').succeeded).isTrue;
       check(runPlayground(compiled, '42zz').succeeded).isFalse;
     });
+
+    test(
+      'decompiles PickParser, PermuteParser, and PositionParser faithfully',
+      () {
+        final root = seq3(
+          position(),
+          [char('('), digit(), char(')')].toSequenceParser().pick(1),
+          [letter(), digit()].toSequenceParser().permute(const [1, 0]),
+        ).end();
+        final model = decompileParser(root, name: 'Portable');
+        final peg = printPeg(model);
+        check(peg).contains('position');
+        check(peg).contains('@pick(1)');
+        check(peg).contains('@permute(1, 0)');
+
+        final recompiled = compileGrammar(parsePeg(peg));
+        check(recompiled.isSafeToRun).isTrue;
+        final res = runPlayground(recompiled, '(5)a9');
+        check(res.succeeded).isTrue;
+        check(res.value).isA<List<Object?>>().deepEquals([
+          0,
+          '5',
+          ['9', 'a'],
+        ]);
+      },
+    );
   });
 }

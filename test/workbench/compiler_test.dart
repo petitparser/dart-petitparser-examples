@@ -31,15 +31,66 @@ void main() {
       check(partial.matchedPosition).equals(8);
     });
 
-    test('supports parameterized rules', () {
+    test('supports parameterized rules with typed parameters', () {
       final model = parsePeg('''
         start <- wrapped(digit+) eof
-        wrapped(p) <- '(' p ')'
+        wrapped(@type('List<String>') p) <- '(' p ')'
       ''');
       final compiled = compileGrammar(model);
       check(compiled.isSafeToRun).isTrue;
       check(runPlayground(compiled, '(42)').succeeded).isTrue;
       check(runPlayground(compiled, '42').succeeded).isFalse;
+    });
+
+    test('executes @pick, @permute, and position live in Playground', () {
+      final model = parsePeg('''
+        start <- ('(' digit+@flatten ')') @pick(1) eof
+        last <- (letter digit) @pick(-1)
+        swap <- (letter digit letter) @permute(2, 0, -2)
+        pos <- 'ab' position 'cd'
+        oob <- (letter digit) @pick(5)
+        withAction <- /* inline */ digit+@flatten @map('int.parse')
+      ''');
+      final compiled = compileGrammar(model);
+      check(compiled.isSafeToRun).isTrue;
+
+      final pickRes = runPlayground(compiled, '(42)');
+      check(pickRes.succeeded).isTrue;
+      check(pickRes.value).isA<List<Object?>>().deepEquals(['42', null]);
+
+      final lastRes = runPlayground(compiled, 'a7', ruleName: 'last');
+      check(lastRes.succeeded).isTrue;
+      check(lastRes.value).equals('7');
+
+      final swapRes = runPlayground(compiled, 'a7z', ruleName: 'swap');
+      check(swapRes.succeeded).isTrue;
+      check(swapRes.value).isA<List<Object?>>().deepEquals(['z', 'a', '7']);
+
+      final posRes = runPlayground(compiled, 'abcd', ruleName: 'pos');
+      check(posRes.succeeded).isTrue;
+      check(posRes.value).isA<List<Object?>>().deepEquals(['ab', 2, 'cd']);
+
+      final oobRes = runPlayground(compiled, 'a7', ruleName: 'oob');
+      check(oobRes.succeeded).isFalse;
+
+      final actionRes = runPlayground(compiled, '99', ruleName: 'withAction');
+      check(actionRes.succeeded).isTrue;
+      check(actionRes.value).equals('99');
+    });
+
+    test('attributes lint issues to their nearest enclosing rule', () {
+      final model = parsePeg('''
+        start <- b eof
+        b <- 'hi'@flatten
+      ''');
+      final compiled = compileGrammar(model);
+      final flattenIssues = compiled.lintIssues
+          .where((i) => i.title == 'Unnecessary flatten')
+          .toList();
+      check(flattenIssues).isNotEmpty;
+      check(compiled.owningRuleOf(flattenIssues.first.parser)).equals('b');
+      check(compiled.ruleLintCount('start')).equals(0);
+      check(compiled.ruleLintCount('b')).isGreaterThan(0);
     });
 
     test('reports diagnose entries on failure', () {

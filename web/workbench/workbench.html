@@ -9,7 +9,7 @@
 </head>
 <body>
   <div class="wb-app">
-    <!-- Minimal VS Code-style title bar with menus -->
+    <!-- Minimal IDE title bar with menus and pane toggles -->
     <header class="wb-titlebar">
       <div class="wb-titlebar-left">
         <a class="wb-brand" href="../index.html" title="Back to PetitParser Examples">
@@ -41,23 +41,73 @@
             </div>
           </div>
 
+          <div class="wb-menu-wrap">
+            <button id="menu-edit-btn" type="button" class="wb-menu-btn" aria-haspopup="menu" aria-expanded="false">Edit &#9662;</button>
+            <div id="menu-edit-panel" class="wb-menu-panel" role="menu" hidden>
+              <button id="edit-undo-btn" type="button" class="wb-menu-item" role="menuitem" disabled>
+                <span>Undo</span><kbd class="wb-menu-kbd">⌘Z</kbd>
+              </button>
+              <button id="edit-redo-btn" type="button" class="wb-menu-item" role="menuitem" disabled>
+                <span>Redo</span><kbd class="wb-menu-kbd">⇧⌘Z</kbd>
+              </button>
+              <div class="wb-menu-divider"></div>
+              <div class="wb-menu-section">Refactor</div>
+              <button id="edit-rename-btn" type="button" class="wb-menu-item" role="menuitem">
+                <span>Rename Production</span><kbd class="wb-menu-kbd">F2</kbd>
+              </button>
+              <button id="edit-inline-btn" type="button" class="wb-menu-item" role="menuitem">
+                <span>Inline Production</span>
+              </button>
+              <button id="edit-remove-unused-btn" type="button" class="wb-menu-item" role="menuitem">
+                <span>Remove Unused Productions</span>
+              </button>
+              <button id="edit-sort-btn" type="button" class="wb-menu-item" role="menuitem">
+                <span>Sort Productions</span>
+              </button>
+              <button id="edit-format-btn" type="button" class="wb-menu-item" role="menuitem">
+                <span>Format Grammar</span>
+              </button>
+            </div>
+          </div>
+
           <button id="menu-import-btn" type="button" class="wb-menu-btn">Import</button>
           <button id="menu-export-btn" type="button" class="wb-menu-btn">Export</button>
         </nav>
       </div>
+
       <div class="wb-titlebar-right">
+        <button id="toggle-left-btn" type="button" class="wb-menu-btn wb-pane-toggle" aria-controls="wb-sidebar" aria-pressed="true" title="Toggle Productions sidebar">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <rect x="1.5" y="2" width="13" height="12" rx="1.5"/>
+            <line x1="5.5" y1="2" x2="5.5" y2="14"/>
+          </svg>
+          <span class="wb-toggle-label">Rules</span>
+        </button>
+        <button id="toggle-right-btn" type="button" class="wb-menu-btn wb-pane-toggle" aria-controls="wb-inspector" aria-pressed="true" title="Toggle Tools inspector">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <rect x="1.5" y="2" width="13" height="12" rx="1.5"/>
+            <line x1="10.5" y1="2" x2="10.5" y2="14"/>
+          </svg>
+          <span class="wb-toggle-label">Tools</span>
+        </button>
+        <span class="wb-titlebar-sep" aria-hidden="true"></span>
         <button id="help-btn" type="button" class="wb-menu-btn">Help</button>
         <button id="about-btn" type="button" class="wb-menu-btn">About</button>
       </div>
     </header>
 
-    <!-- Full-screen 3-pane IDE workspace -->
-    <main class="wb-workspace">
+    <!-- Full-screen 3-pane resizable IDE workspace -->
+    <main id="wb-workspace" class="wb-workspace">
+      <div id="wb-drawer-backdrop" class="wb-drawer-backdrop" hidden></div>
+
       <!-- Left: Productions Sidebar -->
-      <aside class="wb-sidebar">
+      <aside id="wb-sidebar" class="wb-sidebar" aria-label="Productions">
         <div class="wb-pane-header">
-          <span>Productions</span>
-          <span id="rule-count" class="wb-pill">0</span>
+          <div class="wb-pane-title-group">
+            <span>Productions</span>
+            <span id="rule-count" class="wb-pill">0</span>
+          </div>
+          <button id="close-left-btn" type="button" class="wb-icon-btn" title="Hide Productions" aria-label="Hide Productions">&times;</button>
         </div>
         <div class="wb-filter-wrap">
           <input id="rule-filter" type="search" placeholder="Filter rules…" aria-label="Filter rules">
@@ -65,12 +115,28 @@
         <ul id="rule-list" class="wb-rule-list"></ul>
       </aside>
 
+      <div id="resizer-left" class="wb-resizer" role="separator" aria-orientation="vertical" aria-label="Resize Productions sidebar" tabindex="0"></div>
+
       <!-- Center: Grammar Editor -->
       <section class="wb-editor-pane">
         <div class="wb-pane-header">
           <div class="wb-name-group">
             <input id="grammar-name-input" type="text" class="wb-name-input" aria-label="Grammar name" placeholder="Untitled">
             <button id="save-status-btn" type="button" class="wb-save-pill" title="Enter a name to auto-save to Local Storage">Not saved</button>
+          </div>
+          <div class="wb-editor-actions">
+            <button id="undo-btn" type="button" class="wb-icon-btn" title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo" disabled>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3.5 6.5H10a3.5 3.5 0 1 1 0 7H7"/>
+                <path d="M6 4 3.5 6.5 6 9"/>
+              </svg>
+            </button>
+            <button id="redo-btn" type="button" class="wb-icon-btn" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo" disabled>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12.5 6.5H6a3.5 3.5 0 1 0 0 7h3"/>
+                <path d="M10 4 12.5 6.5 10 9"/>
+              </svg>
+            </button>
           </div>
         </div>
         <details id="diagnostics-banner" class="wb-diagnostics" hidden>
@@ -84,16 +150,21 @@
         <div id="grammar-error" class="wb-error" hidden></div>
       </section>
 
+      <div id="resizer-right" class="wb-resizer" role="separator" aria-orientation="vertical" aria-label="Resize Tools inspector" tabindex="0"></div>
+
       <!-- Right: Inspector & Tools (reuses shared style.css tab classes) -->
-      <section class="wb-inspector-pane">
-        <div class="tab-buttons wb-tab-bar" role="tablist" id="inspector-tabs">
-          <button type="button" class="tab-button active" data-tab="railroad" role="tab">Railroad</button>
-          <button type="button" class="tab-button" data-tab="deps" role="tab">Dependencies</button>
-          <button type="button" class="tab-button" data-tab="analysis" role="tab">First / Follow</button>
-          <button type="button" class="tab-button" data-tab="linter" role="tab">Linter <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
-          <button type="button" class="tab-button" data-tab="optimizer" role="tab">Optimizer <span id="opt-badge" class="wb-pill">0</span></button>
-          <button type="button" class="tab-button" data-tab="examples" role="tab">Examples</button>
-          <button type="button" class="tab-button" data-tab="playground" role="tab">Playground</button>
+      <section id="wb-inspector" class="wb-inspector-pane" aria-label="Inspector and Tools">
+        <div class="wb-inspector-header">
+          <div class="tab-buttons wb-tab-bar" role="tablist" id="inspector-tabs">
+            <button type="button" class="tab-button active" data-tab="railroad" role="tab">Railroad</button>
+            <button type="button" class="tab-button" data-tab="deps" role="tab">Dependencies</button>
+            <button type="button" class="tab-button" data-tab="analysis" role="tab">First / Follow</button>
+            <button type="button" class="tab-button" data-tab="linter" role="tab">Linter <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
+            <button type="button" class="tab-button" data-tab="optimizer" role="tab">Optimizer <span id="opt-badge" class="wb-pill">0</span></button>
+            <button type="button" class="tab-button" data-tab="examples" role="tab">Examples</button>
+            <button type="button" class="tab-button" data-tab="playground" role="tab">Playground</button>
+          </div>
+          <button id="close-right-btn" type="button" class="wb-icon-btn wb-inspector-close" title="Hide Tools" aria-label="Hide Tools">&times;</button>
         </div>
 
         <div class="tab-bodies wb-tab-bodies">
@@ -105,13 +176,15 @@
           <!-- Dependency Graph -->
           <div class="tab-body" data-panel="deps">
             <div class="wb-panel-controls">
-              <label class="wb-inline-label" for="dg-layout">Layout</label>
-              <select id="dg-layout" class="wb-select">
-                <option value="layered">Layered</option>
-                <option value="stress">Stress</option>
-                <option value="tree">Tree</option>
-                <option value="radial">Radial</option>
-              </select>
+              <span class="wb-field">
+                <label class="wb-inline-label" for="dg-layout">Layout</label>
+                <select id="dg-layout" class="wb-select">
+                  <option value="layered">Layered</option>
+                  <option value="stress">Stress</option>
+                  <option value="tree">Tree</option>
+                  <option value="radial">Radial</option>
+                </select>
+              </span>
               <span class="wb-legend">
                 <span class="wb-dot wb-dot-start"></span>start
                 <span class="wb-dot wb-dot-cycle"></span>cycle
@@ -139,30 +212,46 @@
             <div class="wb-panel-controls">
               <span id="opt-stats" class="wb-muted">No optimization data</span>
               <span class="wb-spacer"></span>
-              <label class="wb-check"><input id="opt-remove-labels" type="checkbox"> Inline labels</label>
-              <label class="wb-check"><input id="opt-changed-only" type="checkbox" checked> Changed only</label>
-              <button id="opt-apply-btn" type="button" class="button button-outline button-sm">Apply to Editor</button>
-              <button id="opt-export-btn" type="button" class="button button-sm">Export Dart 3</button>
+              <button id="opt-apply-btn" type="button" class="button button-sm">Apply All</button>
             </div>
             <div id="optimizer-output" class="wb-scroll-pad"></div>
           </div>
 
-          <!-- Random Example Generator (Reng10c Example Pane) -->
+          <!-- Random Example Generator -->
           <div class="tab-body" data-panel="examples">
             <div class="wb-panel-controls">
-              <label class="wb-inline-label" for="ex-rule-select">Rule</label>
-              <select id="ex-rule-select" class="wb-select"></select>
-              <label class="wb-inline-label" for="ex-seed">Seed</label>
-              <input id="ex-seed" type="number" class="wb-num-input" value="42">
-              <button id="ex-random-seed-btn" type="button" class="button button-outline button-sm" title="Pick a random seed">Random</button>
-              <label class="wb-inline-label" for="ex-depth">Depth</label>
-              <input id="ex-depth" type="number" class="wb-num-input wb-num-sm" value="6" min="1" max="20">
-              <label class="wb-inline-label" for="ex-repeat">Repeat</label>
-              <input id="ex-repeat" type="number" class="wb-num-input wb-num-sm" value="4" min="0" max="16">
-              <label class="wb-inline-label" for="ex-count">Count</label>
-              <input id="ex-count" type="number" class="wb-num-input wb-num-sm" value="6" min="1" max="30">
-              <span class="wb-spacer"></span>
-              <button id="ex-generate-btn" type="button" class="button button-sm">Generate</button>
+              <span class="wb-field" title="Production rule to generate example strings from">
+                <label class="wb-inline-label" for="ex-rule-select">Rule</label>
+                <select id="ex-rule-select" class="wb-select"></select>
+              </span>
+              <span class="wb-field" title="Random seed for reproducible example generation">
+                <label class="wb-inline-label" for="ex-seed">Seed</label>
+                <span class="wb-seed-field">
+                  <input id="ex-seed" type="text" inputmode="numeric" class="wb-num-input wb-seed-input" value="42" aria-label="Random seed">
+                  <button id="ex-random-seed-btn" type="button" class="wb-seed-dice" title="Roll a new random seed and regenerate examples" aria-label="Randomize seed">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                      <rect x="2" y="2" width="12" height="12" rx="2.5"/>
+                      <circle cx="5.5" cy="5.5" r="0.9" fill="currentColor" stroke="none"/>
+                      <circle cx="10.5" cy="5.5" r="0.9" fill="currentColor" stroke="none"/>
+                      <circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none"/>
+                      <circle cx="5.5" cy="10.5" r="0.9" fill="currentColor" stroke="none"/>
+                      <circle cx="10.5" cy="10.5" r="0.9" fill="currentColor" stroke="none"/>
+                    </svg>
+                  </button>
+                </span>
+              </span>
+              <span class="wb-field" title="Maximum recursion depth for self-referencing rules (higher values allow deeper nesting)">
+                <label class="wb-inline-label" for="ex-depth">Depth</label>
+                <input id="ex-depth" type="number" class="wb-num-input wb-num-sm" value="6" min="1" max="20">
+              </span>
+              <span class="wb-field" title="Maximum number of repetitions generated for *, +, and separated lists">
+                <label class="wb-inline-label" for="ex-repeat">Repeat</label>
+                <input id="ex-repeat" type="number" class="wb-num-input wb-num-sm" value="4" min="0" max="16">
+              </span>
+              <span class="wb-field" title="Number of distinct valid examples to generate">
+                <label class="wb-inline-label" for="ex-count">Count</label>
+                <input id="ex-count" type="number" class="wb-num-input wb-num-sm" value="5" min="1" max="30">
+              </span>
             </div>
             <div id="examples-output" class="wb-scroll-pad"></div>
           </div>
@@ -170,10 +259,12 @@
           <!-- Playground -->
           <div class="tab-body" data-panel="playground">
             <div class="wb-panel-controls">
-              <label class="wb-inline-label" for="pg-rule-select">Entry</label>
-              <select id="pg-rule-select" class="wb-select"></select>
-              <label class="wb-check"><input id="pg-rules-only" type="checkbox" checked> Rules only</label>
-              <label class="wb-check" title="Overlay per-character re-parse heatmap on the input"><input id="pg-heatmap-toggle" type="checkbox" checked> Heatmap</label>
+              <span class="wb-field">
+                <label class="wb-inline-label" for="pg-rule-select">Entry</label>
+                <select id="pg-rule-select" class="wb-select"></select>
+              </span>
+              <label class="checkbox-label wb-checkbox"><input id="pg-rules-only" type="checkbox" checked> Rules only</label>
+              <label class="checkbox-label wb-checkbox" title="Overlay per-character re-parse heatmap on the input"><input id="pg-heatmap-toggle" type="checkbox" checked> Heatmap</label>
               <span class="wb-spacer"></span>
               <span id="pg-stats" class="wb-muted"></span>
             </div>
@@ -204,7 +295,7 @@
       </section>
     </main>
 
-    <!-- Bottom VS Code-style status bar -->
+    <!-- Bottom IDE status bar -->
     <footer class="wb-statusbar">
       <span id="compile-stats">Ready</span>
       <div class="wb-statusbar-right">
@@ -215,35 +306,42 @@
   </div>
 
   <!-- Syntax Help Dialog -->
-  <dialog id="help-dialog" class="wb-dialog">
+  <dialog id="help-dialog" class="wb-dialog" closedby="any" aria-labelledby="help-dialog-title">
     <div class="wb-dialog-header">
-      <h2>PEG / EBNF Syntax Reference</h2>
-      <button type="button" class="wb-dialog-close" data-close="help-dialog" aria-label="Close">&times;</button>
+      <h2 id="help-dialog-title">PEG / EBNF Syntax &amp; Shortcuts</h2>
+      <button type="button" class="wb-icon-btn wb-dialog-close" data-close="help-dialog" aria-label="Close">&times;</button>
     </div>
-    <div class="wb-help-body">
+    <div class="wb-dialog-body">
       <table class="wb-help-table">
         <thead>
           <tr><th>Construct</th><th>Syntax</th><th>Example</th></tr>
         </thead>
         <tbody>
+          <tr><td>File annotations</td><td><code>@name(...)</code>, <code>@lang('dart')</code>, <code>@header(...)</code>, <code>@member(...)</code></td><td><code>@name('Calc') @lang('dart')</code></td></tr>
+          <tr><td>Rule &amp; param types</td><td><code>@type(...)</code>, <code>@generic(...)</code></td><td><code>@type('int') num &lt;- digit+</code></td></tr>
           <tr><td>Rule</td><td><code>name &lt;- expr</code> (also <code>=</code> or <code>::=</code>)</td><td><code>num &lt;- digit+</code></td></tr>
-          <tr><td>Parameterized rule</td><td><code>name(p1, p2) &lt;- expr</code></td><td><code>wrap(p) &lt;- '(' p ')'</code></td></tr>
+          <tr><td>Parameterized rule</td><td><code>name(@type('T') p1, p2) &lt;- expr</code></td><td><code>wrap(p) &lt;- '(' p ')'</code></td></tr>
           <tr><td>Ordered choice</td><td><code>a / b</code> (also <code>a | b</code>)</td><td><code>bool &lt;- 'true' / 'false'</code></td></tr>
           <tr><td>Sequence</td><td><code>a b c</code></td><td><code>pair &lt;- key ':' val</code></td></tr>
           <tr><td>Lookahead</td><td><code>&amp;expr</code> (and), <code>!expr</code> (not)</td><td><code>!eof any</code></td></tr>
           <tr><td>Quantifiers</td><td><code>*</code>, <code>+</code>, <code>?</code>, <code>{n}</code>, <code>{m,n}</code>, <code>{m,}</code></td><td><code>digit{2,4}</code></td></tr>
           <tr><td>Lazy / Greedy repeat</td><td><code>*@lazy(lim)</code>, <code>+@lazy(lim)</code>, <code>*@greedy(lim)</code></td><td><code>any*@lazy('*/')</code></td></tr>
           <tr><td>Separated list</td><td><code>elem % sep</code> (0+), <code>elem %+ sep</code> (1+), <code>%{m,n}</code></td><td><code>item %+ ','</code></td></tr>
-          <tr><td>String literal</td><td><code>'text'</code>, <code>"text"</code>, suffix <code>i</code></td><td><code>'select'i</code></td></tr>
+          <tr><td>String literals</td><td><code>'...'</code>, <code>"..."</code>, <code>'''...'''</code>, <code>"""..."""</code>, suffix <code>i</code></td><td><code>'select'i</code></td></tr>
           <tr><td>Character class</td><td><code>[...]</code>, negated <code>[^...]</code></td><td><code>[a-zA-Z0-9_-]</code></td></tr>
-          <tr><td>Built-ins</td><td colspan="2"><code>any</code>, <code>digit</code>, <code>letter</code>, <code>word</code>, <code>whitespace</code>, <code>uppercase</code>, <code>lowercase</code>, <code>newline</code>, <code>eof</code>, <code>epsilon</code>, <code>failure('msg')</code></td></tr>
+          <tr><td>Built-ins</td><td colspan="2"><code>any</code>, <code>digit</code>, <code>letter</code>, <code>word</code>, <code>whitespace</code>, <code>uppercase</code>, <code>lowercase</code>, <code>newline</code>, <code>eof</code>, <code>epsilon</code>, <code>position</code>, <code>failure('msg')</code></td></tr>
+          <tr><td><code>@pick</code> / <code>@permute</code></td><td><code>@pick(i)</code>, <code>@permute(i1, i2, ...)</code> (live &amp; portable)</td><td><code>('(' expr ')')@pick(1)</code></td></tr>
+          <tr><td><code>@map</code> / <code>@where</code></td><td><code>@map(code, arity: n)</code>, <code>@where(pred, message: '...')</code></td><td><code>digit+@flatten@map('int.parse')</code></td></tr>
+          <tr><td>Other actions</td><td><code>@cast(T)</code>, <code>@castList(T)</code>, <code>@constant(v)</code>, <code>@callCC(fn)</code></td><td><code>'true'@constant('true')</code></td></tr>
+          <tr><td>Multi-language</td><td>Positional binds to <code>@lang</code>; override via <code>dart:</code>, <code>java:</code>, <code>kotlin:</code></td><td><code>@type(dart: 'int', kotlin: 'Int')</code></td></tr>
           <tr><td><code>@trim</code></td><td><code>@trim</code>, <code>@trim(p)</code>, <code>@trim(l, r)</code>, <code>before:/after:</code></td><td><code>num@trim(ws)</code></td></tr>
           <tr><td><code>@flatten</code></td><td><code>@flatten</code>, <code>@flatten('msg')</code>, <code>message:</code></td><td><code>digit+@flatten('num')</code></td></tr>
           <tr><td><code>@token</code></td><td><code>@token</code></td><td><code>word+@token</code></td></tr>
           <tr><td><code>@end</code></td><td><code>@end</code>, <code>@end('msg')</code>, <code>message:</code></td><td><code>expr@end('EOF')</code></td></tr>
           <tr><td><code>@skip</code></td><td><code>@skip(b)</code>, <code>@skip(b, a)</code>, <code>before:/after:</code></td><td><code>val@skip('(', ')')</code></td></tr>
           <tr><td><code>@label</code></td><td><code>@label('name')</code>, <code>label:</code></td><td><code>digit+@label('int')</code></td></tr>
-          <tr><td>Comments</td><td><code>// line</code>, <code># line</code>, <code>/* block */</code></td><td><code>// ignored</code></td></tr>
+          <tr><td>Comments</td><td><code>// line</code>, <code># line</code>, <code>/* block */</code> (preserved on export)</td><td><code>// doc comment</code></td></tr>
+          <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>⌘/Ctrl+Click</code> a production to jump to definition · <code>Double-click</code> a rule or press <code>F2</code> to rename · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
         </tbody>
       </table>
     </div>
@@ -253,21 +351,21 @@
   </dialog>
 
   <!-- About Dialog -->
-  <dialog id="about-dialog" class="wb-dialog wb-dialog-sm">
+  <dialog id="about-dialog" class="wb-dialog wb-dialog-sm" closedby="any" aria-labelledby="about-dialog-title">
     <div class="wb-dialog-header">
       <div class="wb-about-title">
         <img src="../shared/petitparser.png" alt="PetitParser" class="wb-about-logo">
-        <h2>Grammar Workbench</h2>
+        <h2 id="about-dialog-title">Grammar Workbench</h2>
       </div>
-      <button type="button" class="wb-dialog-close" data-close="about-dialog" aria-label="Close">&times;</button>
+      <button type="button" class="wb-icon-btn wb-dialog-close" data-close="about-dialog" aria-label="Close">&times;</button>
     </div>
-    <div class="wb-about-body">
-      <p>An interactive browser workbench for authoring, importing, decompiling, optimizing, profiling, synthesizing examples, and visualizing <strong>PetitParser</strong> grammars.</p>
+    <div class="wb-dialog-body wb-about-body">
+      <p>An interactive browser workbench for authoring, importing, refactoring, optimizing, profiling, synthesizing examples, and exporting <strong>PetitParser</strong> grammars to Dart, Java, and Kotlin.</p>
       <h3>References</h3>
       <ul class="wb-about-links">
         <li><a href="https://scg.unibe.ch/archive/papers/Reng10cDynamicGrammars.pdf" target="_blank" rel="noopener">Practical Dynamic Grammars for Dynamic Languages</a> (DYLA 2010)</li>
         <li><a href="https://petitparser.github.io/" target="_blank" rel="noopener">PetitParser Website</a></li>
-        <li><a href="https://github.com/petitparser/dart-petitparser" target="_blank" rel="noopener">PetitParser on GitHub</a></li>
+        <li><a href="https://github.com/petitparser/dart-petitparser" target="_blank" rel="noopener">PetitParser for Dart</a> · <a href="https://github.com/petitparser/java-petitparser" target="_blank" rel="noopener">Java</a> · <a href="https://github.com/petitparser/kotlin-petitparser" target="_blank" rel="noopener">Kotlin</a></li>
         <li><a href="../index.html">PetitParser Interactive Examples</a></li>
         <li><a href="https://github.com/petitparser/dart-petitparser-examples/blob/main/lib/workbench.dart" target="_blank" rel="noopener">Workbench Source (<code>lib/workbench.dart</code>)</a></li>
       </ul>
@@ -278,28 +376,30 @@
   </dialog>
 
   <!-- Import Dialog -->
-  <dialog id="import-dialog" class="wb-dialog">
+  <dialog id="import-dialog" class="wb-dialog" closedby="any" aria-labelledby="import-dialog-title">
     <div class="wb-dialog-header">
-      <h2>Import Grammar</h2>
-      <button type="button" class="wb-dialog-close" data-close="import-dialog" aria-label="Close">&times;</button>
+      <h2 id="import-dialog-title">Import Grammar</h2>
+      <button type="button" class="wb-icon-btn wb-dialog-close" data-close="import-dialog" aria-label="Close">&times;</button>
     </div>
-    <p class="wb-muted">Paste or open PEG/EBNF, Dart <code>GrammarDefinition</code> (including multi-file mixins), RFC 5234 ABNF, ANTLR4 (<code>.g4</code>), or Workbench JSON IR.</p>
-    <div class="wb-dialog-controls">
-      <label class="wb-inline-label" for="import-format">Format</label>
-      <select id="import-format" class="wb-select">
-        <option value="auto">Auto-detect</option>
-        <option value="peg">PEG / EBNF</option>
-        <option value="dart">Dart GrammarDefinition</option>
-        <option value="abnf">ABNF (RFC 5234)</option>
-        <option value="antlr">ANTLR4 (.g4)</option>
-        <option value="json">JSON IR</option>
-      </select>
-      <input id="import-file" type="file" accept=".peg,.ebnf,.dart,.abnf,.g4,.json,.txt" multiple hidden>
-      <label for="import-file" class="button button-outline button-sm wb-file-btn">Choose File(s)…</label>
-      <span id="import-file-name" class="wb-muted">No file chosen</span>
+    <div class="wb-dialog-body">
+      <p class="wb-muted">Paste or open PEG/EBNF, Dart <code>GrammarDefinition</code> (including multi-file mixins), RFC 5234 ABNF, ANTLR4 (<code>.g4</code>), or Workbench JSON IR.</p>
+      <div class="wb-dialog-controls">
+        <label class="wb-inline-label" for="import-format">Format</label>
+        <select id="import-format" class="wb-select">
+          <option value="auto">Auto-detect</option>
+          <option value="peg">PEG / EBNF</option>
+          <option value="dart">Dart GrammarDefinition</option>
+          <option value="abnf">ABNF (RFC 5234)</option>
+          <option value="antlr">ANTLR4 (.g4)</option>
+          <option value="json">JSON IR</option>
+        </select>
+        <input id="import-file" type="file" accept=".peg,.ebnf,.dart,.abnf,.g4,.json,.txt" multiple hidden>
+        <label for="import-file" class="button button-outline button-sm wb-file-btn">Choose File(s)…</label>
+        <span id="import-file-name" class="wb-muted">No file chosen</span>
+      </div>
+      <textarea id="import-textarea" class="wb-modal-textarea" spellcheck="false" placeholder="Paste PEG/EBNF, Dart GrammarDefinition, ABNF, ANTLR4 (.g4), or JSON IR…"></textarea>
+      <div id="import-error" class="wb-error" hidden></div>
     </div>
-    <textarea id="import-textarea" class="wb-modal-textarea" spellcheck="false" placeholder="Paste PEG/EBNF, Dart GrammarDefinition, ABNF, ANTLR4 (.g4), or JSON IR…"></textarea>
-    <div id="import-error" class="wb-error" hidden></div>
     <div class="wb-dialog-footer">
       <button type="button" class="button button-outline button-sm" data-close="import-dialog">Cancel</button>
       <button id="import-apply-btn" type="button" class="button button-sm">Import Grammar</button>
@@ -307,25 +407,29 @@
   </dialog>
 
   <!-- Export Dialog -->
-  <dialog id="export-dialog" class="wb-dialog">
+  <dialog id="export-dialog" class="wb-dialog" closedby="any" aria-labelledby="export-dialog-title">
     <div class="wb-dialog-header">
-      <h2>Export Grammar</h2>
-      <button type="button" class="wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
+      <h2 id="export-dialog-title">Export Grammar</h2>
+      <button type="button" class="wb-icon-btn wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
     </div>
-    <div class="tab-buttons wb-tab-bar" id="export-tabs">
-      <button type="button" class="tab-button active" data-export="dart">Dart 3</button>
-      <button type="button" class="tab-button" data-export="dart-opt">Optimized Dart 3</button>
-      <button type="button" class="tab-button" data-export="peg">PEG / EBNF</button>
-      <button type="button" class="tab-button" data-export="json">JSON IR</button>
-      <button type="button" class="tab-button" data-export="svg">Railroad SVG</button>
-      <button type="button" class="tab-button" data-export="dot">Graphviz DOT</button>
-      <button type="button" class="tab-button" data-export="mermaid">Mermaid</button>
-      <button type="button" class="tab-button" data-export="share">Share URL</button>
+    <div class="wb-dialog-body">
+      <div class="tab-buttons wb-tab-bar" id="export-tabs">
+        <button type="button" class="tab-button active" data-export="dart">Dart 3</button>
+        <button type="button" class="tab-button" data-export="java">Java</button>
+        <button type="button" class="tab-button" data-export="kotlin">Kotlin</button>
+        <button type="button" class="tab-button" data-export="peg">PEG / EBNF</button>
+        <button type="button" class="tab-button" data-export="json">JSON IR</button>
+        <button type="button" class="tab-button" data-export="svg">Railroad SVG</button>
+        <button type="button" class="tab-button" data-export="dot">Graphviz DOT</button>
+        <button type="button" class="tab-button" data-export="mermaid">Mermaid</button>
+        <button type="button" class="tab-button" data-export="share">Share URL</button>
+      </div>
+      <div id="export-options-bar" class="wb-dialog-controls">
+        <label class="checkbox-label wb-checkbox"><input id="export-optimized" type="checkbox"> Use optimized grammar</label>
+        <label class="checkbox-label wb-checkbox"><input id="export-include-actions" type="checkbox" checked> Include actions &amp; types</label>
+      </div>
+      <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
     </div>
-    <div id="export-options-bar" class="wb-dialog-controls">
-      <label class="wb-check"><input id="export-preserve-actions" type="checkbox" checked> Preserve stripped action comments</label>
-    </div>
-    <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
     <div class="wb-dialog-footer">
       <button id="export-download-btn" type="button" class="button button-outline button-sm">Download File</button>
       <button id="export-copy-btn" type="button" class="button button-sm">Copy to Clipboard</button>

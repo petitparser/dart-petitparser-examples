@@ -400,8 +400,8 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
         ].toChoiceParser(),
       ).map((token) {
         final nodes = ((token.value as List)[1] as List).cast<DartNode>();
-        if (nodes.length == 1 && nodes.first is ExpressionNode) {
-          return nodes.first as ExpressionNode;
+        if (nodes.length == 1 && nodes.first is StringLiteralNode) {
+          return nodes.first as StringLiteralNode;
         }
         return InterpolatedStringNode(nodes);
       });

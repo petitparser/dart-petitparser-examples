@@ -13,6 +13,8 @@ import '../shared/shared.dart';
 
 const _storageKey = 'petitparser_workbench_grammars_v1';
 const _activeStorageKey = 'petitparser_workbench_active_v1';
+const _layoutStorageKey = 'petitparser_workbench_layout_v1';
+const _maxUndoEntries = 200;
 
 const _newStarterGrammar = '''// New grammar
 start <- expr eof
@@ -43,42 +45,47 @@ class JsonDefinition extends GrammarDefinition<Object?> {
     ref0(nullToken),
   ].toChoiceParser();
 
-  Parser<Object?> object() => ref0(objectElements)
+  Parser<Map<String, Object?>> object() => ref0(objectElements)
       .skip(before: char('{').trim(), after: char('}').trim());
-  Parser<Object?> objectElements() =>
-      ref0(objectElement).starSeparated(char(',').trim());
-  Parser<Object?> objectElement() => seq3(
+  Parser<Map<String, Object?>> objectElements() => ref0(objectElement)
+      .starSeparated(char(',').trim())
+      .map((list) => Map.fromEntries(list.elements));
+  Parser<MapEntry<String, Object?>> objectElement() => seq3(
     ref0(stringToken),
     char(':').trim(),
     ref0(value),
   ).map3((key, _, value) => MapEntry(key, value));
 
-  Parser<Object?> array() => ref0(arrayElements)
+  Parser<List<Object?>> array() => ref0(arrayElements)
       .skip(before: char('[').trim(), after: char(']').trim());
-  Parser<Object?> arrayElements() =>
-      ref0(value).starSeparated(char(',').trim());
+  Parser<List<Object?>> arrayElements() =>
+      ref0(value).starSeparated(char(',').trim()).map((list) => list.elements);
 
-  Parser<Object?> trueToken() => string('true').trim().map((_) => true);
-  Parser<Object?> falseToken() => string('false').trim().map((_) => false);
+  Parser<bool> trueToken() => string('true').trim().map((_) => true);
+  Parser<bool> falseToken() => string('false').trim().map((_) => false);
   Parser<Object?> nullToken() => string('null').trim().map((_) => null);
 
-  Parser<Object?> stringToken() => ref0(characterPrimitive)
+  Parser<String> stringToken() => ref0(characterPrimitive)
       .star()
       .skip(before: char('"'), after: char('"'))
-      .trim();
-  Parser<Object?> characterPrimitive() => [
+      .trim()
+      .map((chars) => chars.join());
+  Parser<String> characterPrimitive() => [
     ref0(characterNormal),
     ref0(characterEscape),
     ref0(characterUnicode),
   ].toChoiceParser();
-  Parser<Object?> characterNormal() => pattern('^"\\');
-  Parser<Object?> characterEscape() => seq2(char('\\'), anyOf('"\\/bfnrt'));
-  Parser<Object?> characterUnicode() =>
-      seq2(string('\\u'), pattern('0-9A-Fa-f').timesString(4));
+  Parser<String> characterNormal() => pattern('^"\\');
+  Parser<String> characterEscape() =>
+      seq2(char('\\'), anyOf('"\\/bfnrt')).flatten();
+  Parser<String> characterUnicode() =>
+      seq2(string('\\u'), pattern('0-9A-Fa-f').timesString(4)).flatten();
 
-  Parser<Object?> numberToken() =>
-      ref0(numberPrimitive).flatten(message: 'number expected').trim();
-  Parser<Object?> numberPrimitive() => [
+  Parser<num> numberToken() => ref0(numberPrimitive)
+      .flatten(message: 'number expected')
+      .trim()
+      .map(num.parse);
+  Parser<void> numberPrimitive() => [
     char('-').optional(),
     [char('0'), digit().plus()].toChoiceParser(),
     [char('.'), digit().plus()].toSequenceParser().optional(),
@@ -107,7 +114,7 @@ final mathParser = () {
             .starSeparated(char(',').trim())
             .skip(before: char('(').trim(), after: char(')').trim())
             .optional(),
-      ),
+      ).map2<num>((name, args) => 0),
     );
   builder.wrapper(char('(').trim(), char(')').trim(), (_, value, _) => value);
   builder.group().right(char('^').trim(), (a, _, b) => a);
@@ -221,18 +228,81 @@ final class _SavedEntry {
   };
 }
 
+final class _UndoSnapshot {
+  const new({
+    required this.grammar,
+    required this.selectedRule,
+    required this.selectionStart,
+    required this.selectionEnd,
+  });
+
+  final String grammar;
+  final String? selectedRule;
+  final int selectionStart;
+  final int selectionEnd;
+}
+
+extension _SafeMouseCoords on MouseEvent {
+  @JS('clientX')
+  external num get _rawClientX;
+
+  @JS('clientY')
+  external num get _rawClientY;
+
+  double get clientXDouble => _rawClientX.toDouble();
+  double get clientYDouble => _rawClientY.toDouble();
+}
+
 final class _WorkbenchApp {
+  final _workspace = document.getElementById('wb-workspace') as HTMLElement;
+  final _sidebar = document.getElementById('wb-sidebar') as HTMLElement;
+  final _inspector = document.getElementById('wb-inspector') as HTMLElement;
+  final _drawerBackdrop =
+      document.getElementById('wb-drawer-backdrop') as HTMLElement;
+  final _resizerLeft = document.getElementById('resizer-left') as HTMLElement;
+  final _resizerRight = document.getElementById('resizer-right') as HTMLElement;
+
+  final _toggleLeftBtn =
+      document.getElementById('toggle-left-btn') as HTMLButtonElement;
+  final _toggleRightBtn =
+      document.getElementById('toggle-right-btn') as HTMLButtonElement;
+  final _closeLeftBtn =
+      document.getElementById('close-left-btn') as HTMLButtonElement;
+  final _closeRightBtn =
+      document.getElementById('close-right-btn') as HTMLButtonElement;
+
   final _menuNewBtn =
       document.getElementById('menu-new-btn') as HTMLButtonElement;
   final _menuOpenBtn =
       document.getElementById('menu-open-btn') as HTMLButtonElement;
   final _menuOpenPanel =
       document.getElementById('menu-open-panel') as HTMLElement;
+  final _menuEditBtn =
+      document.getElementById('menu-edit-btn') as HTMLButtonElement;
+  final _menuEditPanel =
+      document.getElementById('menu-edit-panel') as HTMLElement;
+  final _editUndoBtn =
+      document.getElementById('edit-undo-btn') as HTMLButtonElement;
+  final _editRedoBtn =
+      document.getElementById('edit-redo-btn') as HTMLButtonElement;
+  final _editRenameBtn =
+      document.getElementById('edit-rename-btn') as HTMLButtonElement;
+  final _editInlineBtn =
+      document.getElementById('edit-inline-btn') as HTMLButtonElement;
+  final _editRemoveUnusedBtn =
+      document.getElementById('edit-remove-unused-btn') as HTMLButtonElement;
+  final _editSortBtn =
+      document.getElementById('edit-sort-btn') as HTMLButtonElement;
+  final _editFormatBtn =
+      document.getElementById('edit-format-btn') as HTMLButtonElement;
   final _menuImportBtn =
       document.getElementById('menu-import-btn') as HTMLButtonElement;
   final _menuExportBtn =
       document.getElementById('menu-export-btn') as HTMLButtonElement;
   final _savedList = document.getElementById('saved-list') as HTMLElement;
+
+  final _undoBtn = document.getElementById('undo-btn') as HTMLButtonElement;
+  final _redoBtn = document.getElementById('redo-btn') as HTMLButtonElement;
 
   final _helpBtn = document.getElementById('help-btn') as HTMLButtonElement;
   final _helpDialog =
@@ -283,14 +353,8 @@ final class _WorkbenchApp {
 
   // Optimizer pane elements
   final _optStats = document.getElementById('opt-stats') as HTMLElement;
-  final _optRemoveLabels =
-      document.getElementById('opt-remove-labels') as HTMLInputElement;
-  final _optChangedOnly =
-      document.getElementById('opt-changed-only') as HTMLInputElement;
   final _optApplyBtn =
       document.getElementById('opt-apply-btn') as HTMLButtonElement;
-  final _optExportBtn =
-      document.getElementById('opt-export-btn') as HTMLButtonElement;
   final _optimizerOutput =
       document.getElementById('optimizer-output') as HTMLElement;
 
@@ -303,8 +367,6 @@ final class _WorkbenchApp {
   final _exDepth = document.getElementById('ex-depth') as HTMLInputElement;
   final _exRepeat = document.getElementById('ex-repeat') as HTMLInputElement;
   final _exCount = document.getElementById('ex-count') as HTMLInputElement;
-  final _exGenerateBtn =
-      document.getElementById('ex-generate-btn') as HTMLButtonElement;
   final _examplesOutput =
       document.getElementById('examples-output') as HTMLElement;
 
@@ -346,8 +408,10 @@ final class _WorkbenchApp {
       document.getElementById('export-dialog') as HTMLDialogElement;
   final _exportOptionsBar =
       document.getElementById('export-options-bar') as HTMLElement;
-  final _exportPreserveActions =
-      document.getElementById('export-preserve-actions') as HTMLInputElement;
+  final _exportOptimized =
+      document.getElementById('export-optimized') as HTMLInputElement;
+  final _exportIncludeActions =
+      document.getElementById('export-include-actions') as HTMLInputElement;
   final _exportTextarea =
       document.getElementById('export-textarea') as HTMLTextAreaElement;
   final _exportCopyBtn =
@@ -366,23 +430,58 @@ final class _WorkbenchApp {
   String _exportKind = 'dart';
   bool _showProfileBadges = true;
   String _profileSortBy = 'time';
+
+  // Lazy per-panel dirty flags to keep large grammars responsive.
+  bool _dirtyRuleList = true;
+  bool _dirtyRailroad = true;
+  bool _dirtyDeps = true;
+  bool _dirtyAnalysis = true;
+  bool _dirtyLinter = true;
+  bool _dirtyOptimizer = true;
+  bool _dirtyExamples = true;
+  bool _dirtyPlayground = true;
+  bool _dirtyPlaygroundSelection = false;
+  bool _highlightQueued = false;
+  int _depsRenderToken = 0;
+
+  // Layout & mobile drawer state.
+  bool _leftVisible = true;
+  bool _rightVisible = true;
+  double _leftWidthPx = 230;
+  double _rightWidthPx = 540;
+  String? _mobileDrawer; // null, 'left', or 'right'
+
+  // Undo / Redo history.
+  final List<_UndoSnapshot> _undoStack = [];
+  final List<_UndoSnapshot> _redoStack = [];
+  Timer? _undoCoalesceTimer;
+
   Timer? _compileTimer;
+  Timer? _cursorTimer;
+  Timer? _lazyAnalysisTimer;
   Timer? _pgTimer;
   Timer? _toastTimer;
 
   Future<void> start() async {
+    _restoreLayoutPreferences();
+    _applyLayout();
     _wireMenus();
     _wireTabs();
+    _wirePaneControls();
+    _wireDialogLightDismiss();
     _wireEvents();
     _renderSavedList();
     if (!await _tryLoadFromHash() && !_tryRestoreLastSaved()) {
       _loadPreset('expr');
     }
+    _resetHistory();
   }
 
   void _closeMenus() {
     _menuOpenPanel.hidden = true.toJS;
     _menuOpenBtn.setAttribute('aria-expanded', 'false');
+    _menuEditPanel.hidden = true.toJS;
+    _menuEditBtn.setAttribute('aria-expanded', 'false');
   }
 
   void _toggleMenu(HTMLButtonElement btn, HTMLElement panel) {
@@ -397,10 +496,12 @@ final class _WorkbenchApp {
   void _wireMenus() {
     _menuNewBtn.onClick.listen((_) {
       _closeMenus();
+      _pushHistoryBeforeEdit();
       _setGrammarIdentity(null);
       _grammarEditor.value = _newStarterGrammar;
       _pgInput.value = '42';
       _compileFromEditor(name: _currentGrammarName);
+      _pushHistorySnapshot();
       _grammarNameInput.focus();
     });
 
@@ -410,13 +511,50 @@ final class _WorkbenchApp {
       _toggleMenu(_menuOpenBtn, _menuOpenPanel);
     });
 
+    _menuEditBtn.onClick.listen((event) {
+      event.stopPropagation();
+      _updateUndoRedoButtons();
+      _toggleMenu(_menuEditBtn, _menuEditPanel);
+    });
+
+    _editUndoBtn.onClick.listen((_) {
+      _closeMenus();
+      _undo();
+    });
+    _editRedoBtn.onClick.listen((_) {
+      _closeMenus();
+      _redo();
+    });
+    _editRenameBtn.onClick.listen((_) {
+      _closeMenus();
+      _startRenameSelectedRule();
+    });
+    _editInlineBtn.onClick.listen((_) {
+      _closeMenus();
+      _refactorInlineSelectedRule();
+    });
+    _editRemoveUnusedBtn.onClick.listen((_) {
+      _closeMenus();
+      _refactorRemoveUnused();
+    });
+    _editSortBtn.onClick.listen((_) {
+      _closeMenus();
+      _refactorSortRules();
+    });
+    _editFormatBtn.onClick.listen((_) {
+      _closeMenus();
+      _refactorFormatGrammar();
+    });
+
     final presetButtons = document.querySelectorAll('[data-preset]');
     for (var i = 0; i < presetButtons.length; i++) {
       final btn = presetButtons.item(i) as HTMLElement;
       final key = btn.getAttribute('data-preset') ?? '';
       btn.onClick.listen((_) {
         _closeMenus();
+        _pushHistoryBeforeEdit();
         _loadPreset(key);
+        _pushHistorySnapshot();
       });
     }
 
@@ -447,11 +585,446 @@ final class _WorkbenchApp {
     document.addEventListener(
       'keydown',
       ((Event event) {
-        if ((event as KeyboardEvent).key == 'Escape') {
+        final keyEvent = event as KeyboardEvent;
+        if (keyEvent.key == 'Escape') {
           _closeMenus();
+          if (_mobileDrawer != null) {
+            _closeMobileDrawer();
+          }
         }
       }).toJS,
     );
+  }
+
+  bool _isMobileViewport() => window.matchMedia('(max-width: 900px)').matches;
+
+  bool _isLeftPaneVisible() =>
+      _isMobileViewport() ? _mobileDrawer == 'left' : _leftVisible;
+
+  bool _isRightPaneVisible() =>
+      _isMobileViewport() ? _mobileDrawer == 'right' : _rightVisible;
+
+  void _restoreLayoutPreferences() {
+    try {
+      final raw = window.localStorage.getItem(_layoutStorageKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final leftVis = decoded['leftVisible'];
+      final rightVis = decoded['rightVisible'];
+      final leftW = decoded['leftWidth'];
+      final rightW = decoded['rightWidth'];
+      if (leftVis is bool) _leftVisible = leftVis;
+      if (rightVis is bool) _rightVisible = rightVis;
+      if (leftW is num) _leftWidthPx = leftW.toDouble().clamp(160, 480);
+      if (rightW is num) _rightWidthPx = rightW.toDouble().clamp(280, 900);
+    } catch (_) {
+      // Ignore corrupt layout state.
+    }
+  }
+
+  void _saveLayoutPreferences() {
+    try {
+      window.localStorage.setItem(
+        _layoutStorageKey,
+        jsonEncode({
+          'leftVisible': _leftVisible,
+          'rightVisible': _rightVisible,
+          'leftWidth': _leftWidthPx.round(),
+          'rightWidth': _rightWidthPx.round(),
+        }),
+      );
+    } catch (_) {
+      // Ignore storage quota errors.
+    }
+  }
+
+  void _applyLayout() {
+    final mobile = _isMobileViewport();
+    final maxRight = math.max(320.0, window.innerWidth - 320.0);
+    final clampedLeft = _leftWidthPx.clamp(160.0, 480.0);
+    final clampedRight = _rightWidthPx.clamp(280.0, maxRight);
+    _workspace.style.setProperty('--wb-left-width', '${clampedLeft}px');
+    _workspace.style.setProperty('--wb-right-width', '${clampedRight}px');
+
+    if (mobile) {
+      _workspace.classList.remove('wb-left-hidden');
+      _workspace.classList.remove('wb-right-hidden');
+      final leftOpen = _mobileDrawer == 'left';
+      final rightOpen = _mobileDrawer == 'right';
+      _sidebar.classList.toggle('wb-drawer-open', leftOpen);
+      _inspector.classList.toggle('wb-drawer-open', rightOpen);
+      _drawerBackdrop.hidden = (!leftOpen && !rightOpen).toJS;
+      _toggleLeftBtn.setAttribute('aria-pressed', leftOpen ? 'true' : 'false');
+      _toggleRightBtn.setAttribute(
+        'aria-pressed',
+        rightOpen ? 'true' : 'false',
+      );
+    } else {
+      _mobileDrawer = null;
+      _sidebar.classList.remove('wb-drawer-open');
+      _inspector.classList.remove('wb-drawer-open');
+      _drawerBackdrop.hidden = true.toJS;
+      _workspace.classList.toggle('wb-left-hidden', !_leftVisible);
+      _workspace.classList.toggle('wb-right-hidden', !_rightVisible);
+      _toggleLeftBtn.setAttribute(
+        'aria-pressed',
+        _leftVisible ? 'true' : 'false',
+      );
+      _toggleRightBtn.setAttribute(
+        'aria-pressed',
+        _rightVisible ? 'true' : 'false',
+      );
+    }
+  }
+
+  void _closeMobileDrawer() {
+    if (_mobileDrawer == null) return;
+    _mobileDrawer = null;
+    _applyLayout();
+  }
+
+  void _toggleLeftPane() {
+    if (_isMobileViewport()) {
+      _mobileDrawer = _mobileDrawer == 'left' ? null : 'left';
+    } else {
+      _leftVisible = !_leftVisible;
+      _saveLayoutPreferences();
+    }
+    _applyLayout();
+    if (_isLeftPaneVisible()) {
+      _flushLeftPane();
+    }
+  }
+
+  void _toggleRightPane() {
+    if (_isMobileViewport()) {
+      _mobileDrawer = _mobileDrawer == 'right' ? null : 'right';
+    } else {
+      _rightVisible = !_rightVisible;
+      _saveLayoutPreferences();
+    }
+    _applyLayout();
+    if (_isRightPaneVisible()) {
+      _flushActiveInspectorTab();
+    }
+  }
+
+  void _wirePaneControls() {
+    _toggleLeftBtn.onClick.listen((_) => _toggleLeftPane());
+    _toggleRightBtn.onClick.listen((_) => _toggleRightPane());
+    _closeLeftBtn.onClick.listen((_) {
+      if (_isMobileViewport()) {
+        _closeMobileDrawer();
+      } else {
+        _leftVisible = false;
+        _saveLayoutPreferences();
+        _applyLayout();
+      }
+    });
+    _closeRightBtn.onClick.listen((_) {
+      if (_isMobileViewport()) {
+        _closeMobileDrawer();
+      } else {
+        _rightVisible = false;
+        _saveLayoutPreferences();
+        _applyLayout();
+      }
+    });
+    _drawerBackdrop.onClick.listen((_) => _closeMobileDrawer());
+
+    window.addEventListener(
+      'resize',
+      ((Event _) {
+        _applyLayout();
+        if (_isLeftPaneVisible()) _flushLeftPane();
+        if (_isRightPaneVisible()) _flushActiveInspectorTab();
+      }).toJS,
+    );
+
+    _wireResizer(_resizerLeft, isLeft: true);
+    _wireResizer(_resizerRight, isLeft: false);
+  }
+
+  void _wireResizer(HTMLElement handle, {required bool isLeft}) {
+    var dragging = false;
+    var pointerId = -1;
+    var startX = 0.0;
+    var startWidth = 0.0;
+
+    handle.addEventListener(
+      'pointerdown',
+      ((Event raw) {
+        final event = raw as PointerEvent;
+        if (event.button != 0) return;
+        event.preventDefault();
+        dragging = true;
+        pointerId = event.pointerId;
+        startX = event.clientXDouble;
+        startWidth = isLeft
+            ? _sidebar.getBoundingClientRect().width
+            : _inspector.getBoundingClientRect().width;
+        handle.classList.add('wb-resizing');
+        try {
+          handle.setPointerCapture(pointerId);
+        } catch (_) {}
+      }).toJS,
+    );
+
+    handle.addEventListener(
+      'pointermove',
+      ((Event raw) {
+        if (!dragging) return;
+        final event = raw as PointerEvent;
+        final dx = event.clientXDouble - startX;
+        if (isLeft) {
+          _leftWidthPx = (startWidth + dx).clamp(160.0, 480.0);
+        } else {
+          final maxRight = math.max(320.0, window.innerWidth - 320.0);
+          _rightWidthPx = (startWidth - dx).clamp(280.0, maxRight);
+        }
+        _applyLayout();
+      }).toJS,
+    );
+
+    void finishDrag(Event _) {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove('wb-resizing');
+      try {
+        if (pointerId >= 0) handle.releasePointerCapture(pointerId);
+      } catch (_) {}
+      pointerId = -1;
+      _saveLayoutPreferences();
+    }
+
+    handle.addEventListener('pointerup', finishDrag.toJS);
+    handle.addEventListener('pointercancel', finishDrag.toJS);
+
+    handle.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final event = raw as KeyboardEvent;
+        final step = event.shiftKey ? 40.0 : 16.0;
+        if (event.key == 'ArrowLeft') {
+          event.preventDefault();
+          if (isLeft) {
+            _leftWidthPx = (_leftWidthPx - step).clamp(160.0, 480.0);
+          } else {
+            final maxRight = math.max(320.0, window.innerWidth - 320.0);
+            _rightWidthPx = (_rightWidthPx + step).clamp(280.0, maxRight);
+          }
+          _applyLayout();
+          _saveLayoutPreferences();
+        } else if (event.key == 'ArrowRight') {
+          event.preventDefault();
+          if (isLeft) {
+            _leftWidthPx = (_leftWidthPx + step).clamp(160.0, 480.0);
+          } else {
+            final maxRight = math.max(320.0, window.innerWidth - 320.0);
+            _rightWidthPx = (_rightWidthPx - step).clamp(280.0, maxRight);
+          }
+          _applyLayout();
+          _saveLayoutPreferences();
+        }
+      }).toJS,
+    );
+  }
+
+  void _wireDialogLightDismiss() {
+    final dialogs = document.querySelectorAll('dialog[closedby="any"]');
+    for (var i = 0; i < dialogs.length; i++) {
+      final dlg = dialogs.item(i) as HTMLDialogElement;
+      var pressedOutside = false;
+      bool isOutside(PointerEvent e) {
+        final r = dlg.getBoundingClientRect();
+        final x = e.clientXDouble;
+        final y = e.clientYDouble;
+        return x < r.left || x > r.right || y < r.top || y > r.bottom;
+      }
+
+      dlg.addEventListener(
+        'pointerdown',
+        ((Event raw) {
+          pressedOutside = isOutside(raw as PointerEvent);
+        }).toJS,
+      );
+      dlg.addEventListener(
+        'pointerup',
+        ((Event raw) {
+          if (pressedOutside && isOutside(raw as PointerEvent)) {
+            dlg.close();
+          }
+          pressedOutside = false;
+        }).toJS,
+      );
+    }
+  }
+
+  _UndoSnapshot _captureSnapshot() => _UndoSnapshot(
+    grammar: _grammarEditor.value,
+    selectedRule: _selectedRule,
+    selectionStart: _grammarEditor.selectionStart,
+    selectionEnd: _grammarEditor.selectionEnd,
+  );
+
+  void _resetHistory() {
+    _undoCoalesceTimer?.cancel();
+    _undoStack
+      ..clear()
+      ..add(_captureSnapshot());
+    _redoStack.clear();
+    _updateUndoRedoButtons();
+  }
+
+  void _pushHistoryBeforeEdit() {
+    _undoCoalesceTimer?.cancel();
+    final current = _captureSnapshot();
+    if (_undoStack.isEmpty || _undoStack.last.grammar != current.grammar) {
+      _undoStack.add(current);
+      if (_undoStack.length > _maxUndoEntries) {
+        _undoStack.removeAt(0);
+      }
+    }
+  }
+
+  void _pushHistorySnapshot() {
+    _undoCoalesceTimer?.cancel();
+    final snap = _captureSnapshot();
+    if (_undoStack.isNotEmpty && _undoStack.last.grammar == snap.grammar) {
+      _undoStack[_undoStack.length - 1] = snap;
+      _updateUndoRedoButtons();
+      return;
+    }
+    _undoStack.add(snap);
+    if (_undoStack.length > _maxUndoEntries) {
+      _undoStack.removeAt(0);
+    }
+    _redoStack.clear();
+    _updateUndoRedoButtons();
+  }
+
+  void _scheduleTypingHistoryCommit() {
+    _undoCoalesceTimer?.cancel();
+    _undoCoalesceTimer = Timer(
+      const Duration(milliseconds: 400),
+      _pushHistorySnapshot,
+    );
+  }
+
+  void _updateUndoRedoButtons() {
+    final hasPendingTyping =
+        _undoStack.isNotEmpty &&
+        _undoStack.last.grammar != _grammarEditor.value;
+    final canUndo = _undoStack.length > 1 || hasPendingTyping;
+    final canRedo = _redoStack.isNotEmpty;
+    _undoBtn.disabled = !canUndo;
+    _redoBtn.disabled = !canRedo;
+    _editUndoBtn.disabled = !canUndo;
+    _editRedoBtn.disabled = !canRedo;
+  }
+
+  void _applyHistorySnapshot(_UndoSnapshot snap) {
+    _compileTimer?.cancel();
+    _grammarEditor.value = snap.grammar;
+    final len = snap.grammar.length;
+    final s = snap.selectionStart.clamp(0, len);
+    final e = snap.selectionEnd.clamp(s, len);
+    _grammarEditor.setSelectionRange(s, e);
+    if (snap.selectedRule != null) {
+      _selectedRule = snap.selectedRule;
+    }
+    _updateHighlightImmediate();
+    _compileFromEditor();
+    _autoSave();
+    _updateUndoRedoButtons();
+  }
+
+  void _undo() {
+    _undoCoalesceTimer?.cancel();
+    final current = _captureSnapshot();
+    if (_undoStack.isNotEmpty && _undoStack.last.grammar != current.grammar) {
+      _undoStack.add(current);
+    }
+    if (_undoStack.length <= 1) {
+      _updateUndoRedoButtons();
+      return;
+    }
+    final popped = _undoStack.removeLast();
+    _redoStack.add(popped);
+    _applyHistorySnapshot(_undoStack.last);
+    _showToast('Undid change');
+  }
+
+  void _redo() {
+    _undoCoalesceTimer?.cancel();
+    if (_redoStack.isEmpty) {
+      _updateUndoRedoButtons();
+      return;
+    }
+    final next = _redoStack.removeLast();
+    _undoStack.add(next);
+    _applyHistorySnapshot(next);
+    _showToast('Redid change');
+  }
+
+  String _activeInspectorTabName() {
+    final active = document.querySelector(
+      '#inspector-tabs > .tab-button.active',
+    );
+    return active?.getAttribute('data-tab') ?? 'railroad';
+  }
+
+  void _flushLeftPane() {
+    if (!_isLeftPaneVisible() || !_dirtyRuleList) return;
+    _dirtyRuleList = false;
+    _renderRuleList();
+  }
+
+  void _flushActiveInspectorTab() {
+    if (!_isRightPaneVisible()) return;
+    final tab = _activeInspectorTabName();
+    switch (tab) {
+      case 'railroad':
+        if (_dirtyRailroad) {
+          _dirtyRailroad = false;
+          _renderRailroad(scrollToSelected: true);
+        }
+      case 'deps':
+        if (_dirtyDeps) {
+          _dirtyDeps = false;
+          _scheduleDependencyGraphRender();
+        }
+      case 'analysis':
+        if (_dirtyAnalysis) {
+          _dirtyAnalysis = false;
+          _renderAnalysis();
+        }
+      case 'linter':
+        if (_dirtyLinter) {
+          _dirtyLinter = false;
+          _renderLinter();
+        }
+      case 'optimizer':
+        if (_dirtyOptimizer) {
+          _dirtyOptimizer = false;
+          _renderOptimizer();
+        }
+      case 'examples':
+        if (_dirtyExamples) {
+          _dirtyExamples = false;
+          _renderExamples();
+        }
+      case 'playground':
+        if (_dirtyPlayground) {
+          _dirtyPlayground = false;
+          _dirtyPlaygroundSelection = false;
+          _runPlayground();
+        } else if (_dirtyPlaygroundSelection) {
+          _dirtyPlaygroundSelection = false;
+          _syncPlaygroundRuleHighlight();
+        }
+    }
   }
 
   void _activateInspectorTab(String name) {
@@ -467,11 +1040,7 @@ final class _WorkbenchApp {
       final p = panels.item(j) as HTMLElement;
       p.classList.toggle('active', p.getAttribute('data-panel') == name);
     }
-    if (name == 'optimizer') {
-      _renderOptimizer();
-    } else if (name == 'examples') {
-      _renderExamples();
-    }
+    _flushActiveInspectorTab();
   }
 
   void _activatePlaygroundTab(String name) {
@@ -492,8 +1061,11 @@ final class _WorkbenchApp {
     }
   }
 
-  void _openExportTab(String kind) {
+  void _openExportTab(String kind, {bool? optimized}) {
     _exportKind = kind;
+    if (optimized != null) {
+      _exportOptimized.checked = optimized;
+    }
     final exportTabs = document.querySelectorAll('#export-tabs > .tab-button');
     for (var j = 0; j < exportTabs.length; j++) {
       final other = exportTabs.item(j) as HTMLElement;
@@ -537,6 +1109,61 @@ final class _WorkbenchApp {
     _helpBtn.onClick.listen((_) => _helpDialog.showModal());
     _aboutBtn.onClick.listen((_) => _aboutDialog.showModal());
 
+    _undoBtn.onClick.listen((_) => _undo());
+    _redoBtn.onClick.listen((_) => _redo());
+
+    document.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final event = raw as KeyboardEvent;
+        if (event.metaKey || event.ctrlKey) {
+          _grammarEditor.classList.add('wb-nav-modifier');
+        }
+        final active = document.activeElement;
+        final hasOpenDialog = document.querySelector('dialog[open]') != null;
+        final inOtherInput =
+            hasOpenDialog ||
+            (active != null &&
+                active != _grammarEditor &&
+                (active.isA<HTMLInputElement>() ||
+                    active.isA<HTMLTextAreaElement>()));
+        final mod = event.metaKey || event.ctrlKey;
+        if (mod && !event.altKey && !inOtherInput) {
+          final key = event.key.toLowerCase();
+          if (key == 'z' && !event.shiftKey) {
+            event.preventDefault();
+            _undo();
+            return;
+          }
+          if ((key == 'z' && event.shiftKey) ||
+              (key == 'y' && !event.shiftKey)) {
+            event.preventDefault();
+            _redo();
+            return;
+          }
+        }
+        if (event.key == 'F2' && !inOtherInput) {
+          event.preventDefault();
+          _startRenameSelectedRule();
+        }
+      }).toJS,
+    );
+
+    document.addEventListener(
+      'keyup',
+      ((Event raw) {
+        final event = raw as KeyboardEvent;
+        if (!event.metaKey && !event.ctrlKey) {
+          _grammarEditor.classList.remove('wb-nav-modifier');
+        }
+      }).toJS,
+    );
+
+    window.addEventListener(
+      'blur',
+      ((Event _) => _grammarEditor.classList.remove('wb-nav-modifier')).toJS,
+    );
+
     _saveStatusBtn.onClick.listen((_) {
       _grammarNameInput.focus();
       _grammarNameInput.select();
@@ -561,27 +1188,54 @@ final class _WorkbenchApp {
     });
 
     _grammarEditor.onInput.listen((_) {
-      _updateHighlight();
+      _redoStack.clear();
+      _scheduleHighlight();
+      _scheduleTypingHistoryCommit();
+      _updateUndoRedoButtons();
       _compileTimer?.cancel();
-      _compileTimer = Timer(const Duration(milliseconds: 200), () {
+      final delayMs = _grammarEditor.value.length > 4000 ? 350 : 200;
+      _compileTimer = Timer(Duration(milliseconds: delayMs), () {
         _compileFromEditor();
         _autoSave();
       });
     });
 
-    void syncRuleFromCursor(Event _) {
+    void syncRuleFromCursor() {
       final rule = _ruleAtEditorCursor();
       if (rule != null && rule != _selectedRule) {
         _selectRule(rule, revealInEditor: false);
       }
     }
 
-    _grammarEditor.onClick.listen(syncRuleFromCursor);
-    _grammarEditor.onKeyUp.listen(syncRuleFromCursor);
+    _grammarEditor.onClick.listen((event) {
+      if (event.metaKey || event.ctrlKey) {
+        final target = _productionRefAtEditorCursor();
+        if (target != null && _model?.ruleByName(target) != null) {
+          event.preventDefault();
+          _selectRule(target, revealInEditor: true, focusEditorRule: true);
+          return;
+        }
+      }
+      syncRuleFromCursor();
+    });
 
-    _ruleFilter.onInput.listen((_) => _renderRuleList());
+    _grammarEditor.onKeyUp.listen((_) {
+      _cursorTimer?.cancel();
+      _cursorTimer = Timer(
+        const Duration(milliseconds: 50),
+        syncRuleFromCursor,
+      );
+    });
 
-    _dgLayout.onChange.listen((_) => _renderDependencyGraph());
+    _ruleFilter.onInput.listen((_) {
+      _dirtyRuleList = false;
+      _renderRuleList();
+    });
+
+    _dgLayout.onChange.listen((_) {
+      _dirtyDeps = false;
+      _scheduleDependencyGraphRender();
+    });
     _dgCopyDotBtn.onClick.listen((_) {
       final dg = _depGraph;
       if (dg == null) return;
@@ -592,34 +1246,67 @@ final class _WorkbenchApp {
     _enableDragPan(_depsOutput);
 
     // Optimizer controls
-    _optRemoveLabels.onChange.listen((_) {
-      _optimization = null;
-      _renderOptimizer();
-    });
-    _optChangedOnly.onChange.listen((_) => _renderOptimizer());
     _optApplyBtn.onClick.listen((_) {
       final opt = _ensureOptimization();
       if (opt == null) return;
+      _pushHistoryBeforeEdit();
       _applyModel(opt.optimizedModel);
-      _showToast('Applied optimized grammar to editor');
+      _pushHistorySnapshot();
+      _autoSave();
+      _showToast('Applied all optimizations to editor');
     });
-    _optExportBtn.onClick.listen((_) => _openExportTab('dart-opt'));
 
     // Examples controls
-    _exRuleSelect.onChange.listen((_) => _renderExamples());
-    _exSeed.onChange.listen((_) => _renderExamples());
-    _exDepth.onChange.listen((_) => _renderExamples());
-    _exRepeat.onChange.listen((_) => _renderExamples());
-    _exCount.onChange.listen((_) => _renderExamples());
-    _exGenerateBtn.onClick.listen((_) => _renderExamples());
-    _exRandomSeedBtn.onClick.listen((_) {
-      _exSeed.value = '${math.Random().nextInt(1000000)}';
+    void randomizeSeedAndGenerate() {
+      final current = int.tryParse(_exSeed.value.trim()) ?? 42;
+      final rng = math.Random();
+      var next = rng.nextInt(1000000);
+      if (next == current) next = (next + 1) % 1000000;
+      _exSeed.value = '$next';
+      _dirtyExamples = false;
+      _renderExamples();
+    }
+
+    _exRuleSelect.onChange.listen((_) {
+      _dirtyExamples = false;
       _renderExamples();
     });
+    _exSeed.onChange.listen((_) {
+      _dirtyExamples = false;
+      _renderExamples();
+    });
+    _exSeed.addEventListener(
+      'keydown',
+      ((Event raw) {
+        if ((raw as KeyboardEvent).key == 'Enter') {
+          _dirtyExamples = false;
+          _renderExamples();
+        }
+      }).toJS,
+    );
+    _exDepth.onChange.listen((_) {
+      _dirtyExamples = false;
+      _renderExamples();
+    });
+    _exRepeat.onChange.listen((_) {
+      _dirtyExamples = false;
+      _renderExamples();
+    });
+    _exCount.onChange.listen((_) {
+      _dirtyExamples = false;
+      _renderExamples();
+    });
+    _exRandomSeedBtn.onClick.listen((_) => randomizeSeedAndGenerate());
 
     // Playground controls & scroll sync
-    _pgRuleSelect.onChange.listen((_) => _runPlayground());
-    _pgRulesOnly.onChange.listen((_) => _runPlayground());
+    _pgRuleSelect.onChange.listen((_) {
+      _dirtyPlayground = false;
+      _runPlayground();
+    });
+    _pgRulesOnly.onChange.listen((_) {
+      _dirtyPlayground = false;
+      _runPlayground();
+    });
     _pgHeatmapToggle.onChange.listen((_) => _updatePlaygroundHeatmap());
     _pgInput.onScroll.listen((_) {
       _pgInputHighlight.scrollTop = _pgInput.scrollTop;
@@ -629,6 +1316,7 @@ final class _WorkbenchApp {
       _updatePlaygroundHeatmap();
       _pgTimer?.cancel();
       _pgTimer = Timer(const Duration(milliseconds: 160), () {
+        _dirtyPlayground = false;
         _runPlayground();
         _autoSave();
       });
@@ -677,13 +1365,16 @@ final class _WorkbenchApp {
 
     _importApplyBtn.onClick.listen((_) => _applyImport());
 
-    _exportPreserveActions.onChange.listen((_) => _refreshExportModal());
+    _exportOptimized.onChange.listen((_) => _refreshExportModal());
+    _exportIncludeActions.onChange.listen((_) => _refreshExportModal());
     _exportCopyBtn.onClick.listen((_) {
       _copyText(_exportTextarea.value, 'Export copied');
     });
     _exportDownloadBtn.onClick.listen((_) {
       final (ext, mime) = switch (_exportKind) {
-        'dart' || 'dart-opt' => ('dart', 'text/plain'),
+        'dart' => ('dart', 'text/plain'),
+        'java' => ('java', 'text/x-java-source'),
+        'kotlin' => ('kt', 'text/x-kotlin'),
         'peg' => ('peg', 'text/plain'),
         'json' => ('json', 'application/json'),
         'svg' => ('svg', 'image/svg+xml'),
@@ -691,7 +1382,12 @@ final class _WorkbenchApp {
         'mermaid' => ('mmd', 'text/plain'),
         _ => ('txt', 'text/plain'),
       };
-      _downloadText('$_currentGrammarName.$ext', _exportTextarea.value, mime);
+      final baseName = switch (_exportKind) {
+        'java' => _model?.resolveClassName('java') ?? _currentGrammarName,
+        'kotlin' => _model?.resolveClassName('kotlin') ?? _currentGrammarName,
+        _ => _currentGrammarName,
+      };
+      _downloadText('$baseName.$ext', _exportTextarea.value, mime);
     });
   }
 
@@ -749,12 +1445,55 @@ final class _WorkbenchApp {
     _grammarNameInput.size = len.clamp(6, 32);
   }
 
-  void _updateHighlight() {
+  void _scheduleHighlight() {
+    if (_highlightQueued) return;
+    _highlightQueued = true;
+    window.requestAnimationFrame(
+      ((num _) {
+        _highlightQueued = false;
+        _updateHighlightImmediate();
+      }).toJS,
+    );
+  }
+
+  void _updateHighlightImmediate() {
     _grammarHighlight.innerHTML =
         '${highlightPegHtml(_grammarEditor.value, selectedRule: _selectedRule)}\n'
             .toJS;
     _grammarHighlight.scrollTop = _grammarEditor.scrollTop;
     _grammarHighlight.scrollLeft = _grammarEditor.scrollLeft;
+  }
+
+  void _syncHighlightSelectedRule(String? oldRule, String? newRule) {
+    if (oldRule == newRule) return;
+    if (oldRule != null) {
+      final oldNodes = _grammarHighlight.querySelectorAll(
+        '.hl-rule-selected, .hl-ref-selected',
+      );
+      for (var i = 0; i < oldNodes.length; i++) {
+        final el = oldNodes.item(i) as HTMLElement;
+        if (el.classList.contains('hl-rule-selected')) {
+          el.classList.remove('hl-rule-selected');
+        }
+        if (el.classList.contains('hl-ref-selected')) {
+          el.classList.remove('hl-ref-selected');
+          el.classList.add('hl-ref');
+        }
+      }
+    }
+    if (newRule != null) {
+      final allRuleSpans = _grammarHighlight.querySelectorAll('[data-hl-rule]');
+      for (var i = 0; i < allRuleSpans.length; i++) {
+        final el = allRuleSpans.item(i) as HTMLElement;
+        if (el.getAttribute('data-hl-rule') != newRule) continue;
+        if (el.classList.contains('hl-rule')) {
+          el.classList.add('hl-rule-selected');
+        } else {
+          el.classList.add('hl-ref');
+          el.classList.add('hl-ref-selected');
+        }
+      }
+    }
   }
 
   void _updatePlaygroundHeatmap() {
@@ -770,44 +1509,374 @@ final class _WorkbenchApp {
     _pgInputHighlight.scrollLeft = _pgInput.scrollLeft;
   }
 
-  void _revealRuleInEditor(String name) {
-    final pattern = RegExp(
-      '^\\s*${RegExp.escape(name)}(?:\\s*\\([^)]*\\))?\\s*(?:<-|::=|=)',
-    );
-    final lines = _grammarEditor.value.split('\n');
-    for (var i = 0; i < lines.length; i++) {
-      if (pattern.hasMatch(lines[i])) {
+  void _revealRuleInEditor(String name, {bool focusRule = false}) {
+    final text = _grammarEditor.value;
+    for (final def in _scanRuleDefinitions(text)) {
+      if (def.name == name) {
         const lineHeight = 20.0;
-        final target = (i * lineHeight - _grammarEditor.clientHeight / 3).clamp(
-          0.0,
-          double.infinity,
-        );
+        final target = (def.line * lineHeight - _grammarEditor.clientHeight / 3)
+            .clamp(0.0, double.infinity);
         _grammarEditor.scrollTop = target;
         _grammarHighlight.scrollTop = target;
+        if (focusRule) {
+          _grammarEditor.focus();
+          _grammarEditor.setSelectionRange(
+            def.offset,
+            def.offset + name.length,
+          );
+        }
         break;
       }
     }
+  }
+
+  /// Returns the identifier token at the editor caret if it is a production
+  /// reference (outside comments, strings, character classes, and `@modifiers`).
+  String? _productionRefAtEditorCursor() {
+    final source = _grammarEditor.value;
+    final caret = _grammarEditor.selectionStart.clamp(0, source.length);
+    final len = source.length;
+    var i = 0;
+    bool isIdentStart(int c) =>
+        (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || c == 0x5F;
+    bool isIdentPart(int c) =>
+        isIdentStart(c) || (c >= 0x30 && c <= 0x39) || c == 0x2D;
+
+    while (i < len) {
+      final ch = source.codeUnitAt(i);
+      if (ch == 0x23 ||
+          (ch == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2F)) {
+        final start = i;
+        while (i < len &&
+            source.codeUnitAt(i) != 0x0A &&
+            source.codeUnitAt(i) != 0x0D) {
+          i++;
+        }
+        if (caret >= start && caret <= i) return null;
+        continue;
+      }
+      if (ch == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2A) {
+        final start = i;
+        i += 2;
+        while (i + 1 < len &&
+            !(source.codeUnitAt(i) == 0x2A &&
+                source.codeUnitAt(i + 1) == 0x2F)) {
+          i++;
+        }
+        i = i + 1 < len ? i + 2 : len;
+        if (caret >= start && caret <= i) return null;
+        continue;
+      }
+      if ((ch == 0x27 || ch == 0x22) &&
+          i + 2 < len &&
+          source.codeUnitAt(i + 1) == ch &&
+          source.codeUnitAt(i + 2) == ch) {
+        final start = i;
+        final quote = ch;
+        i += 3;
+        while (i < len) {
+          final c = source.codeUnitAt(i);
+          if (c == 0x5C && i + 1 < len) {
+            i += 2;
+          } else if (c == quote &&
+              i + 2 < len &&
+              source.codeUnitAt(i + 1) == quote &&
+              source.codeUnitAt(i + 2) == quote) {
+            i += 3;
+            if (i < len && source.codeUnitAt(i) == 0x69) i++;
+            break;
+          } else {
+            i++;
+          }
+        }
+        if (caret >= start && caret <= i) return null;
+        continue;
+      }
+      if (ch == 0x27 || ch == 0x22) {
+        final start = i;
+        final quote = ch;
+        i++;
+        while (i < len) {
+          final c = source.codeUnitAt(i++);
+          if (c == 0x5C && i < len) {
+            i++;
+          } else if (c == quote) {
+            if (i < len && source.codeUnitAt(i) == 0x69) i++;
+            break;
+          }
+        }
+        if (caret >= start && caret <= i) return null;
+        continue;
+      }
+      if (ch == 0x5B) {
+        final start = i;
+        i++;
+        while (i < len) {
+          final c = source.codeUnitAt(i++);
+          if (c == 0x5C && i < len) {
+            i++;
+          } else if (c == 0x5D) {
+            break;
+          }
+        }
+        if (caret >= start && caret <= i) return null;
+        continue;
+      }
+      if (ch == 0x40) {
+        final start = i;
+        i++;
+        while (i < len &&
+            (isIdentStart(source.codeUnitAt(i)) ||
+                (source.codeUnitAt(i) >= 0x30 &&
+                    source.codeUnitAt(i) <= 0x39))) {
+          i++;
+        }
+        if (caret >= start && caret <= i) return null;
+        continue;
+      }
+      if (isIdentStart(ch)) {
+        final start = i;
+        i++;
+        while (i < len && isIdentPart(source.codeUnitAt(i))) {
+          i++;
+        }
+        if (caret >= start && caret <= i) {
+          var j = i;
+          while (j < len &&
+              (source.codeUnitAt(j) == 0x20 || source.codeUnitAt(j) == 0x09)) {
+            j++;
+          }
+          final isNamedArg =
+              j < len &&
+              source.codeUnitAt(j) == 0x3A &&
+              !(j + 1 < len && source.codeUnitAt(j + 1) == 0x3A);
+          return isNamedArg ? null : source.substring(start, i);
+        }
+        continue;
+      }
+      if (i > caret) break;
+      i++;
+    }
+    return null;
   }
 
   String? _ruleAtEditorCursor() {
     final text = _grammarEditor.value;
     final caret = _grammarEditor.selectionStart.clamp(0, text.length);
     final lineEnd = text.indexOf('\n', caret);
-    final upToLineEnd = lineEnd == -1 ? text : text.substring(0, lineEnd);
-    final lines = upToLineEnd.split('\n');
-    final pattern = RegExp(
-      r'^\s*([a-zA-Z_][a-zA-Z0-9_-]*)(?:\s*\([^)]*\))?\s*(?:<-|::=|=)',
-    );
-    for (var i = lines.length - 1; i >= 0; i--) {
-      final match = pattern.firstMatch(lines[i]);
-      if (match != null) {
-        final name = match.group(1);
-        if (name != null && _model?.ruleByName(name) != null) {
-          return name;
-        }
+    final limit = lineEnd == -1 ? text.length : lineEnd;
+    String? current;
+    for (final def in _scanRuleDefinitions(text)) {
+      if (def.offset > limit) break;
+      if (_model?.ruleByName(def.name) != null) {
+        current = def.name;
       }
     }
-    return null;
+    return current;
+  }
+
+  /// Scans [source] for real PEG rule definitions, skipping comments,
+  /// single/double/triple-quoted strings, character classes, and `@annotations`.
+  List<({String name, int offset, int line})> _scanRuleDefinitions(
+    String source,
+  ) {
+    final results = <({String name, int offset, int line})>[];
+    final len = source.length;
+    var i = 0;
+    var line = 0;
+
+    bool isIdentStart(int c) =>
+        (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || c == 0x5F;
+    bool isIdentPart(int c) =>
+        isIdentStart(c) || (c >= 0x30 && c <= 0x39) || c == 0x2D;
+
+    int skipString(int start) {
+      final quote = source.codeUnitAt(start);
+      final isTriple =
+          start + 2 < len &&
+          source.codeUnitAt(start + 1) == quote &&
+          source.codeUnitAt(start + 2) == quote;
+      var p = start + (isTriple ? 3 : 1);
+      while (p < len) {
+        final c = source.codeUnitAt(p);
+        if (c == 0x0A) line++;
+        if (c == 0x5C && p + 1 < len) {
+          if (source.codeUnitAt(p + 1) == 0x0A) line++;
+          p += 2;
+        } else if (isTriple) {
+          if (c == quote &&
+              p + 2 < len &&
+              source.codeUnitAt(p + 1) == quote &&
+              source.codeUnitAt(p + 2) == quote) {
+            return p + 3;
+          }
+          p++;
+        } else {
+          p++;
+          if (c == quote) return p;
+        }
+      }
+      return len;
+    }
+
+    int skipStringNoLine(int start) {
+      final quote = source.codeUnitAt(start);
+      final isTriple =
+          start + 2 < len &&
+          source.codeUnitAt(start + 1) == quote &&
+          source.codeUnitAt(start + 2) == quote;
+      var p = start + (isTriple ? 3 : 1);
+      while (p < len) {
+        final c = source.codeUnitAt(p);
+        if (c == 0x5C && p + 1 < len) {
+          p += 2;
+        } else if (isTriple) {
+          if (c == quote &&
+              p + 2 < len &&
+              source.codeUnitAt(p + 1) == quote &&
+              source.codeUnitAt(p + 2) == quote) {
+            return p + 3;
+          }
+          p++;
+        } else {
+          p++;
+          if (c == quote) return p;
+        }
+      }
+      return len;
+    }
+
+    bool isFollowedByAssign(int idx) {
+      var p = idx;
+      while (p < len &&
+          (source.codeUnitAt(p) == 0x20 || source.codeUnitAt(p) == 0x09)) {
+        p++;
+      }
+      if (p < len && source.codeUnitAt(p) == 0x28 /* ( */ ) {
+        var depth = 1;
+        p++;
+        while (p < len && depth > 0) {
+          final c = source.codeUnitAt(p);
+          if (c == 0x23 ||
+              (c == 0x2F && p + 1 < len && source.codeUnitAt(p + 1) == 0x2F)) {
+            while (p < len &&
+                source.codeUnitAt(p) != 0x0A &&
+                source.codeUnitAt(p) != 0x0D) {
+              p++;
+            }
+          } else if (c == 0x2F &&
+              p + 1 < len &&
+              source.codeUnitAt(p + 1) == 0x2A) {
+            p += 2;
+            while (p + 1 < len &&
+                !(source.codeUnitAt(p) == 0x2A &&
+                    source.codeUnitAt(p + 1) == 0x2F)) {
+              p++;
+            }
+            p = p + 1 < len ? p + 2 : len;
+          } else if (c == 0x27 || c == 0x22) {
+            p = skipStringNoLine(p);
+          } else if (c == 0x28) {
+            depth++;
+            p++;
+          } else if (c == 0x29) {
+            depth--;
+            p++;
+          } else {
+            p++;
+          }
+        }
+        if (depth != 0) return false;
+        while (p < len &&
+            (source.codeUnitAt(p) == 0x20 || source.codeUnitAt(p) == 0x09)) {
+          p++;
+        }
+      }
+      if (p + 1 < len &&
+          source.codeUnitAt(p) == 0x3C &&
+          source.codeUnitAt(p + 1) == 0x2D) {
+        return true;
+      }
+      if (p + 2 < len &&
+          source.codeUnitAt(p) == 0x3A &&
+          source.codeUnitAt(p + 1) == 0x3A &&
+          source.codeUnitAt(p + 2) == 0x3D) {
+        return true;
+      }
+      return p < len && source.codeUnitAt(p) == 0x3D;
+    }
+
+    while (i < len) {
+      final ch = source.codeUnitAt(i);
+      if (ch == 0x0A) {
+        line++;
+        i++;
+        continue;
+      }
+      if (ch == 0x23 ||
+          (ch == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2F)) {
+        while (i < len &&
+            source.codeUnitAt(i) != 0x0A &&
+            source.codeUnitAt(i) != 0x0D) {
+          i++;
+        }
+        continue;
+      }
+      if (ch == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2A) {
+        i += 2;
+        while (i + 1 < len &&
+            !(source.codeUnitAt(i) == 0x2A &&
+                source.codeUnitAt(i + 1) == 0x2F)) {
+          if (source.codeUnitAt(i) == 0x0A) line++;
+          i++;
+        }
+        i = i + 1 < len ? i + 2 : len;
+        continue;
+      }
+      if (ch == 0x27 || ch == 0x22) {
+        i = skipString(i);
+        continue;
+      }
+      if (ch == 0x5B) {
+        i++;
+        while (i < len) {
+          final c = source.codeUnitAt(i++);
+          if (c == 0x0A) line++;
+          if (c == 0x5C && i < len) {
+            if (source.codeUnitAt(i) == 0x0A) line++;
+            i++;
+          } else if (c == 0x5D) {
+            break;
+          }
+        }
+        continue;
+      }
+      if (ch == 0x40) {
+        i++;
+        while (i < len && isIdentPart(source.codeUnitAt(i))) {
+          i++;
+        }
+        continue;
+      }
+      if (isIdentStart(ch)) {
+        final start = i;
+        final defLine = line;
+        i++;
+        while (i < len && isIdentPart(source.codeUnitAt(i))) {
+          i++;
+        }
+        if (isFollowedByAssign(i)) {
+          results.add((
+            name: source.substring(start, i),
+            offset: start,
+            line: defLine,
+          ));
+        }
+        continue;
+      }
+      i++;
+    }
+    return results;
   }
 
   void _highlightInputRange(int start, int stop) {
@@ -921,11 +1990,13 @@ final class _WorkbenchApp {
           final entry = _readSavedEntries()[name];
           if (entry == null) return;
           _closeMenus();
+          _pushHistoryBeforeEdit();
           window.localStorage.setItem(_activeStorageKey, name);
           _setGrammarIdentity(name);
           _grammarEditor.value = entry.grammar;
           _pgInput.value = entry.input;
           _compileFromEditor(name: name);
+          _pushHistorySnapshot();
           _showToast('Opened "$name"');
         });
       }
@@ -1070,9 +2141,11 @@ final class _WorkbenchApp {
       }
       _importError.hidden = true.toJS;
       _importDialog.close();
+      _pushHistoryBeforeEdit();
       _setGrammarIdentity(null);
       _currentGrammarName = model.name;
       _applyModel(model);
+      _pushHistorySnapshot();
       _showToast(
         'Imported ${model.rules.length} rules from ${format.toUpperCase()}',
       );
@@ -1088,15 +2161,18 @@ final class _WorkbenchApp {
 
   void _applyModel(GrammarModel model) {
     _grammarEditor.value = printPeg(model);
-    _updateHighlight();
+    _updateHighlightImmediate();
     _compileModel(model);
   }
 
   void _compileFromEditor({String? name}) {
-    _updateHighlight();
+    _updateHighlightImmediate();
     final source = _grammarEditor.value;
     try {
       final model = parsePeg(source, name: name ?? _currentGrammarName);
+      if (model.definitionName != null && _savedName == null) {
+        _currentGrammarName = model.name;
+      }
       _grammarError.hidden = true.toJS;
       _compileModel(model);
     } on ParserException catch (error) {
@@ -1116,9 +2192,14 @@ final class _WorkbenchApp {
     _compiled = compiled;
     _depGraph = depGraph;
     _optimization = null;
+    _lastPlayground = null;
 
+    final prevSelected = _selectedRule;
     if (_selectedRule == null || model.ruleByName(_selectedRule!) == null) {
       _selectedRule = compiled.startRule;
+    }
+    if (_selectedRule != prevSelected) {
+      _syncHighlightSelectedRule(prevSelected, _selectedRule);
     }
     _selectedRuleStatus.textContent = _selectedRule == null
         ? ''
@@ -1137,6 +2218,7 @@ final class _WorkbenchApp {
     _compileStats.textContent =
         '${model.rules.length} rules · $errors error(s), $warnings warning(s), '
         '$infos info · ${sw.elapsedMicroseconds} µs';
+    _ruleCount.textContent = '${model.rules.length}';
 
     _lintBadge.textContent = '${compiled.lintIssues.length}';
     _lintBadge.className =
@@ -1154,19 +2236,21 @@ final class _WorkbenchApp {
       model,
       _selectedRule ?? compiled.startRule,
     );
-    _renderRailroad();
-    _renderDependencyGraph();
-    _renderAnalysis();
-    _renderLinter();
-    _runPlayground();
-    _renderRuleList();
-    _updateOptimizerBadge();
 
-    if (_isInspectorTabActive('optimizer')) {
-      _renderOptimizer();
-    } else if (_isInspectorTabActive('examples')) {
-      _renderExamples();
-    }
+    // Mark all views dirty and update only what is currently visible.
+    _dirtyRuleList = true;
+    _dirtyRailroad = true;
+    _dirtyDeps = true;
+    _dirtyAnalysis = true;
+    _dirtyLinter = true;
+    _dirtyOptimizer = true;
+    _dirtyExamples = true;
+    _dirtyPlayground = true;
+    _dirtyPlaygroundSelection = false;
+
+    _updateOptimizerBadge();
+    _flushLeftPane();
+    _flushActiveInspectorTab();
   }
 
   bool _isInspectorTabActive(String tabName) {
@@ -1179,10 +2263,7 @@ final class _WorkbenchApp {
   OptimizationResult? _ensureOptimization() {
     final compiled = _compiled;
     if (compiled == null) return null;
-    return _optimization ??= optimizeGrammar(
-      compiled,
-      removeLabels: _optRemoveLabels.checked,
-    );
+    return _optimization ??= optimizeGrammar(compiled);
   }
 
   void _updateOptimizerBadge() {
@@ -1245,19 +2326,17 @@ final class _WorkbenchApp {
     final html = StringBuffer();
     for (final rule in filtered) {
       final isSelected = rule.name == _selectedRule;
-      final analysis = compiled.analyzeRule(rule.name);
       final isStart = rule.name == compiled.startRule;
-      final isNullable = analysis?.isNullable ?? false;
-      final isCycle =
-          depGraph.cycleRules.contains(rule.name) ||
-          (analysis?.cycleSet.isNotEmpty ?? false);
-      final lintCount = analysis?.lintIssues.length ?? 0;
+      final isNullable = compiled.isRuleNullable(rule.name);
+      final isCycle = depGraph.cycleRules.contains(rule.name);
+      final lintCount = compiled.ruleLintCount(rule.name);
       final hits = hitCounts[rule.name];
       html.writeln(
         '<li class="wb-rule-item${isSelected ? ' active' : ''}" '
-        'data-rule="${escapeHtml(rule.name)}">'
-        '<span>${escapeHtml(rule.name)}'
-        '${rule.parameters.isNotEmpty ? '(${rule.parameters.join(',')})' : ''}</span>'
+        'data-rule="${escapeHtml(rule.name)}" '
+        'title="Click to select · Double-click to rename">'
+        '<span class="wb-rule-label">${escapeHtml(rule.name)}'
+        '${rule.parameters.isNotEmpty ? '(${rule.parameterNames.join(',')})' : ''}</span>'
         '<span class="wb-rule-badges">'
         '${hits != null ? '<span class="wb-pill wb-pill-hits" title="Profile activations">$hits×</span>' : ''}'
         '${isStart ? '<span class="wb-pill wb-pill-start" title="Start rule">S</span>' : ''}'
@@ -1274,30 +2353,288 @@ final class _WorkbenchApp {
       final item = items.item(i) as HTMLElement;
       final name = item.getAttribute('data-rule');
       if (name != null) {
-        item.onClick.listen((_) => _selectRule(name));
+        item.onClick.listen((event) {
+          if (item.querySelector('input.wb-rename-input') != null) return;
+          _selectRule(name);
+          if (_isMobileViewport() && event.detail == 1) {
+            _closeMobileDrawer();
+          }
+        });
+        item.onDoubleClick.listen((event) {
+          event.stopPropagation();
+          _startInlineRename(item, name);
+        });
       }
     }
   }
 
-  void _selectRule(String name, {bool revealInEditor = true}) {
-    if (_model?.ruleByName(name) == null) return;
-    _selectedRule = name;
-    _selectedRuleStatus.textContent = 'Rule: $name';
-    _updateHighlight();
-    _renderRuleList();
-    _ruleList.querySelector('.wb-rule-item.active')?.scrollIntoView();
-    _renderRailroad(scrollToSelected: true);
-    _renderDependencyGraph();
-    _renderAnalysis();
-    _syncPlaygroundRuleHighlight();
-    if (_model?.ruleByName(name)?.parameters.isEmpty == true) {
-      _exRuleSelect.value = name;
-      if (_isInspectorTabActive('examples')) {
-        _renderExamples();
+  void _startRenameSelectedRule() {
+    final name = _selectedRule;
+    final model = _model;
+    if (name == null || model == null || model.ruleByName(name) == null) {
+      _showToast('Select a production to rename');
+      return;
+    }
+    if (!_isLeftPaneVisible()) {
+      _toggleLeftPane();
+    }
+    _flushLeftPane();
+    final items = _ruleList.querySelectorAll('.wb-rule-item');
+    for (var i = 0; i < items.length; i++) {
+      final item = items.item(i) as HTMLElement;
+      if (item.getAttribute('data-rule') == name) {
+        item.scrollIntoView();
+        _startInlineRename(item, name);
+        return;
       }
     }
+    // Rule filtered out of sidebar: clear filter and re-open inline rename.
+    _ruleFilter.value = '';
+    _renderRuleList();
+    final allItems = _ruleList.querySelectorAll('.wb-rule-item');
+    for (var i = 0; i < allItems.length; i++) {
+      final item = allItems.item(i) as HTMLElement;
+      if (item.getAttribute('data-rule') == name) {
+        item.scrollIntoView();
+        _startInlineRename(item, name);
+        return;
+      }
+    }
+  }
+
+  void _startInlineRename(HTMLElement item, String oldName) {
+    if (item.querySelector('input.wb-rename-input') != null) return;
+    final label = item.querySelector('.wb-rule-label') as HTMLElement?;
+    if (label == null) return;
+
+    final input = document.createElement('input') as HTMLInputElement;
+    input.type = 'text';
+    input.className = 'wb-rename-input';
+    input.value = oldName;
+    input.setAttribute('aria-label', 'Rename production $oldName');
+    label.replaceWith(input);
+    input.focus();
+    input.select();
+
+    var finished = false;
+    void cancel() {
+      if (finished) return;
+      finished = true;
+      input.replaceWith(label);
+    }
+
+    void commit() {
+      if (finished) return;
+      finished = true;
+      final newName = input.value.trim();
+      if (newName == oldName || newName.isEmpty) {
+        input.replaceWith(label);
+        return;
+      }
+      final error = _commitRuleRename(oldName, newName);
+      if (error != null) {
+        input.replaceWith(label);
+        _showToast(error);
+      }
+    }
+
+    input.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final e = raw as KeyboardEvent;
+        e.stopPropagation();
+        if (e.key == 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key == 'Escape') {
+          e.preventDefault();
+          cancel();
+        }
+      }).toJS,
+    );
+    input.addEventListener('blur', ((Event _) => commit()).toJS);
+    input.addEventListener('click', ((Event e) => e.stopPropagation()).toJS);
+  }
+
+  String? _commitRuleRename(String oldName, String newName) {
+    final model = _model;
+    if (model == null) return 'No grammar loaded.';
+    final validation = validateProductionName(newName);
+    if (validation != null) return validation;
+    if (oldName != newName && model.ruleByName(newName) != null) {
+      return 'Production "$newName" already exists.';
+    }
+    _pushHistoryBeforeEdit();
+    final updated = renameProductionInPeg(
+      _grammarEditor.value,
+      oldName,
+      newName,
+    );
+    _selectedRule = newName;
+    _grammarEditor.value = updated;
+    _updateHighlightImmediate();
+    _compileFromEditor();
+    _pushHistorySnapshot();
+    _autoSave();
+    _showToast('Renamed "$oldName" → "$newName"');
+    return null;
+  }
+
+  void _refactorInlineSelectedRule() {
+    final model = _model;
+    final name = _selectedRule;
+    if (model == null || name == null) {
+      _showToast('Select a production to inline');
+      return;
+    }
+    try {
+      final updated = inlineProduction(model, name);
+      _pushHistoryBeforeEdit();
+      _applyModel(updated);
+      _pushHistorySnapshot();
+      _autoSave();
+      _showToast('Inlined "$name"');
+    } on ArgumentError catch (e) {
+      _showToast(e.message?.toString() ?? 'Cannot inline "$name"');
+    }
+  }
+
+  void _refactorRemoveUnused() {
+    final model = _model;
+    if (model == null) return;
+    final updated = removeUnusedProductions(model);
+    final removed = model.rules.length - updated.rules.length;
+    if (removed == 0) {
+      _showToast('No unused productions found');
+      return;
+    }
+    _pushHistoryBeforeEdit();
+    _applyModel(updated);
+    _pushHistorySnapshot();
+    _autoSave();
+    _showToast('Removed $removed unused production(s)');
+  }
+
+  void _refactorSortRules() {
+    final model = _model;
+    if (model == null) return;
+    final updated = sortProductions(model);
+    _pushHistoryBeforeEdit();
+    _applyModel(updated);
+    _pushHistorySnapshot();
+    _autoSave();
+    _showToast('Sorted productions alphabetically');
+  }
+
+  void _refactorFormatGrammar() {
+    final model = _model;
+    if (model == null) return;
+    _pushHistoryBeforeEdit();
+    _applyModel(model);
+    _pushHistorySnapshot();
+    _autoSave();
+    _showToast('Formatted grammar');
+  }
+
+  void _selectRule(
+    String name, {
+    bool revealInEditor = true,
+    bool focusEditorRule = false,
+  }) {
+    if (_model?.ruleByName(name) == null) return;
+    final previous = _selectedRule;
+    _selectedRule = name;
+    _selectedRuleStatus.textContent = 'Rule: $name';
+
+    if (previous != name) {
+      // O(1) DOM class updates — never rebuild SVG, graph layout, or rule list.
+      _syncHighlightSelectedRule(previous, name);
+      _syncRuleListSelection(name);
+      _syncRailroadSelection(name, scrollToSelected: true);
+      _syncDependencyGraphSelection(name);
+
+      _dirtyAnalysis = true;
+      _dirtyPlaygroundSelection = true;
+      if (_model?.ruleByName(name)?.parameters.isEmpty == true &&
+          _exRuleSelect.value != name) {
+        _exRuleSelect.value = name;
+        _dirtyExamples = true;
+      }
+
+      _lazyAnalysisTimer?.cancel();
+      if (_isRightPaneVisible()) {
+        final tab = _activeInspectorTabName();
+        if (tab == 'analysis' || tab == 'examples' || tab == 'playground') {
+          _lazyAnalysisTimer = Timer(
+            const Duration(milliseconds: 60),
+            _flushActiveInspectorTab,
+          );
+        }
+      }
+    } else {
+      _syncRailroadSelection(name, scrollToSelected: true);
+    }
+
     if (revealInEditor) {
-      _revealRuleInEditor(name);
+      _revealRuleInEditor(name, focusRule: focusEditorRule);
+    }
+  }
+
+  void _syncRuleListSelection(String name) {
+    if (_dirtyRuleList) return;
+    final prevActive = _ruleList.querySelector('.wb-rule-item.active');
+    prevActive?.classList.remove('active');
+    final items = _ruleList.querySelectorAll('.wb-rule-item');
+    for (var i = 0; i < items.length; i++) {
+      final item = items.item(i) as HTMLElement;
+      if (item.getAttribute('data-rule') == name) {
+        item.classList.add('active');
+        if (_isLeftPaneVisible()) {
+          item.scrollIntoView();
+        }
+        break;
+      }
+    }
+  }
+
+  void _syncRailroadSelection(String name, {bool scrollToSelected = false}) {
+    if (_dirtyRailroad) return;
+    final prev = _railroadOutput.querySelector('.rr-rule-selected');
+    prev?.classList.remove('rr-rule-selected');
+    final sections = _railroadOutput.querySelectorAll('[data-rule-section]');
+    Element? targetSection;
+    for (var i = 0; i < sections.length; i++) {
+      final section = sections.item(i) as Element;
+      if (section.getAttribute('data-rule-section') == name) {
+        section.classList.add('rr-rule-selected');
+        targetSection = section;
+        break;
+      }
+    }
+    if (scrollToSelected &&
+        targetSection != null &&
+        _isRightPaneVisible() &&
+        _activeInspectorTabName() == 'railroad') {
+      final canvasRect = _railroadOutput.getBoundingClientRect();
+      final sectionRect = targetSection.getBoundingClientRect();
+      if (sectionRect.top < canvasRect.top ||
+          sectionRect.bottom > canvasRect.bottom) {
+        targetSection.scrollIntoView();
+      }
+    }
+  }
+
+  void _syncDependencyGraphSelection(String name) {
+    if (_dirtyDeps) return;
+    final prev = _depsOutput.querySelector('.dg-node-selected');
+    prev?.classList.remove('dg-node-selected');
+    final nodes = _depsOutput.querySelectorAll('.dg-node[data-rule]');
+    for (var i = 0; i < nodes.length; i++) {
+      final node = nodes.item(i) as Element;
+      if (node.getAttribute('data-rule') == name) {
+        node.classList.add('dg-node-selected');
+        break;
+      }
     }
   }
 
@@ -1333,8 +2670,8 @@ final class _WorkbenchApp {
     var isDown = false;
     var didDrag = false;
     var suppressClick = false;
-    var startX = 0;
-    var startY = 0;
+    var startX = 0.0;
+    var startY = 0.0;
     var startLeft = 0.0;
     var startTop = 0.0;
 
@@ -1342,8 +2679,8 @@ final class _WorkbenchApp {
       if (event.button != 0) return;
       isDown = true;
       didDrag = false;
-      startX = event.clientX;
-      startY = event.clientY;
+      startX = event.clientXDouble;
+      startY = event.clientYDouble;
       startLeft = canvas.scrollLeft;
       startTop = canvas.scrollTop;
     });
@@ -1353,8 +2690,8 @@ final class _WorkbenchApp {
       ((Event raw) {
         if (!isDown) return;
         final event = raw as MouseEvent;
-        final dx = event.clientX - startX;
-        final dy = event.clientY - startY;
+        final dx = event.clientXDouble - startX;
+        final dy = event.clientYDouble - startY;
         if (!didDrag && (dx.abs() > 4 || dy.abs() > 4)) {
           didDrag = true;
           canvas.classList.add('wb-dragging');
@@ -1416,6 +2753,23 @@ final class _WorkbenchApp {
           break;
         }
       }
+    }
+  }
+
+  void _scheduleDependencyGraphRender() {
+    final dg = _depGraph;
+    if (dg == null) return;
+    final token = ++_depsRenderToken;
+    if (dg.graph.vertices.length > 35) {
+      _depsOutput.innerHTML =
+          '<p class="wb-muted">Computing layout for ${dg.graph.vertices.length} rules…</p>'
+              .toJS;
+      Timer(const Duration(milliseconds: 24), () {
+        if (token != _depsRenderToken) return;
+        _renderDependencyGraph();
+      });
+    } else {
+      _renderDependencyGraph();
     }
   }
 
@@ -1502,7 +2856,7 @@ final class _WorkbenchApp {
         LinterType.warning => 'wb-lint-warning',
         LinterType.info => 'wb-lint-info',
       };
-      final owner = _findOwningRule(compiled, issue.parser);
+      final owner = compiled.owningRuleOf(issue.parser);
       out.writeln(
         '<div class="wb-lint-item $cls"${owner != null ? ' data-owner="${escapeHtml(owner)}"' : ''}>'
         '<div class="wb-lint-title">[${escapeHtml(issue.type.name.toUpperCase())}] '
@@ -1528,11 +2882,13 @@ final class _WorkbenchApp {
     final opt = _ensureOptimization();
     if (opt == null) {
       _optStats.textContent = 'No compiled grammar';
+      _optApplyBtn.disabled = true;
       _optimizerOutput.innerHTML =
           '<p class="wb-muted">Compile a grammar to run optimize().</p>'.toJS;
       return;
     }
 
+    final diffs = opt.ruleDiffs.where((d) => d.changed).toList();
     final delta = opt.beforeNodeCount - opt.afterNodeCount;
     final pct = opt.beforeNodeCount > 0
         ? (delta * 100 / opt.beforeNodeCount).round()
@@ -1540,13 +2896,9 @@ final class _WorkbenchApp {
     _optStats.textContent =
         'Nodes: ${opt.beforeNodeCount} → ${opt.afterNodeCount} '
         '(${delta >= 0 ? '-$delta' : '+${-delta}'}, $pct%) · '
-        '${opt.simplifiedRuleCount} rule(s) simplified · '
-        'Fully inlined: ${opt.fullyInlinedNodeCount} nodes';
-    _optBadge.textContent = '${opt.simplifiedRuleCount}';
-
-    final diffs = _optChangedOnly.checked
-        ? opt.ruleDiffs.where((d) => d.changed).toList()
-        : opt.ruleDiffs;
+        '${diffs.length} rule(s) to simplify';
+    _optBadge.textContent = '${diffs.length}';
+    _optApplyBtn.disabled = diffs.isEmpty;
 
     if (diffs.isEmpty) {
       _optimizerOutput.innerHTML =
@@ -1562,22 +2914,30 @@ final class _WorkbenchApp {
           ? 'deduplicated'
           : diff.afterRule == null
           ? 'inlined / removed'
-          : diff.changed
-          ? 'simplified'
-          : 'unchanged';
+          : 'simplified';
       final beforeRr = diff.beforeRule == null
           ? '<span class="wb-muted">—</span>'
           : renderRuleRailroadSvg(diff.beforeRule!);
       final afterRr = diff.afterRule == null
           ? '<span class="wb-muted">—</span>'
           : renderRuleRailroadSvg(diff.afterRule!);
+      final reasonsHtml = diff.reasons.isEmpty
+          ? ''
+          : '<ul class="wb-opt-reasons">'
+                '${diff.reasons.map((r) => '<li>${escapeHtml(r)}</li>').join()}'
+                '</ul>';
       out.writeln(
-        '<div class="wb-opt-card${diff.changed ? ' wb-opt-card-changed' : ''}">'
+        '<div class="wb-opt-card wb-opt-card-changed">'
         '<div class="wb-opt-card-header">'
         '<button type="button" class="wb-rule-link" data-rule="${escapeHtml(diff.ruleName)}">'
         '${escapeHtml(diff.ruleName)}</button>'
-        '<span class="wb-pill ${diff.changed ? 'wb-pill-ok' : ''}">$status</span>'
+        '<span class="wb-opt-card-actions">'
+        '<span class="wb-pill wb-pill-ok">$status</span>'
+        '<button type="button" class="button button-outline button-sm" '
+        'data-opt-apply="${escapeHtml(diff.ruleName)}">Apply</button>'
+        '</span>'
         '</div>'
+        '$reasonsHtml'
         '<div class="wb-opt-grid">'
         '<div class="wb-opt-col wb-opt-before">'
         '<h4>Before</h4>'
@@ -1603,6 +2963,25 @@ final class _WorkbenchApp {
         link.onClick.listen((_) => _selectRule(rule));
       }
     }
+
+    final applyButtons = _optimizerOutput.querySelectorAll('[data-opt-apply]');
+    for (var i = 0; i < applyButtons.length; i++) {
+      final btn = applyButtons.item(i) as HTMLElement;
+      final ruleName = btn.getAttribute('data-opt-apply');
+      if (ruleName != null) {
+        btn.onClick.listen((_) {
+          final currentModel = _model;
+          if (currentModel == null) return;
+          final updated = applyRuleOptimization(currentModel, opt, ruleName);
+          if (updated == currentModel) return;
+          _pushHistoryBeforeEdit();
+          _applyModel(updated);
+          _pushHistorySnapshot();
+          _autoSave();
+          _showToast('Applied optimization to "$ruleName"');
+        });
+      }
+    }
   }
 
   void _renderExamples() {
@@ -1619,7 +2998,7 @@ final class _WorkbenchApp {
     final seed = int.tryParse(_exSeed.value) ?? 42;
     final maxDepth = (int.tryParse(_exDepth.value) ?? 6).clamp(1, 20);
     final maxRepeat = (int.tryParse(_exRepeat.value) ?? 4).clamp(0, 16);
-    final count = (int.tryParse(_exCount.value) ?? 6).clamp(1, 30);
+    final count = (int.tryParse(_exCount.value) ?? 5).clamp(1, 30);
 
     final examples = generateExamples(
       compiled,
@@ -1679,24 +3058,12 @@ final class _WorkbenchApp {
         btn.onClick.listen((_) {
           _pgRuleSelect.value = ruleName;
           _pgInput.value = examples[idx].text;
+          _dirtyPlayground = true;
           _activateInspectorTab('playground');
-          _runPlayground();
           _showToast('Sent example to Playground ($ruleName)');
         });
       }
     }
-  }
-
-  String? _findOwningRule(CompiledGrammar compiled, Parser target) {
-    if (target is LabeledParser && compiled.rules.containsKey(target.label)) {
-      return target.label;
-    }
-    for (final entry in compiled.rules.entries) {
-      if (compiled.analyzer.allChildren(entry.value).contains(target)) {
-        return entry.key;
-      }
-    }
-    return null;
   }
 
   void _populateRuleSelect(
@@ -1749,7 +3116,8 @@ final class _WorkbenchApp {
     _lastPlayground = result;
     _updatePlaygroundHeatmap();
     if (_showProfileBadges) {
-      _renderRuleList();
+      _dirtyRuleList = true;
+      _flushLeftPane();
     }
 
     _pgStats.textContent =
@@ -2027,10 +3395,10 @@ final class _WorkbenchApp {
         '<option value="time"${_profileSortBy == 'time' ? ' selected' : ''}>Elapsed (µs)</option>'
         '<option value="calls"${_profileSortBy == 'calls' ? ' selected' : ''}>Activations</option>'
         '</select>'
-        '<label class="wb-check"><input id="prof-badges" type="checkbox"${_showProfileBadges ? ' checked' : ''}> '
+        '<label class="checkbox-label wb-checkbox"><input id="prof-badges" type="checkbox"${_showProfileBadges ? ' checked' : ''}> '
         'Show hit badges in Productions</label>'
         '</div>'
-        '<table class="wb-diag-table">'
+        '<table class="wb-diag-table table-interactive">'
         '<thead><tr>'
         '<th>Rule / Parser</th>'
         '<th class="wb-num">Calls</th>'
@@ -2053,7 +3421,7 @@ final class _WorkbenchApp {
           ? '<button type="button" class="wb-rule-link" data-rule="${escapeHtml(entry.label)}">${escapeHtml(entry.label)}</button>'
           : escapeHtml(entry.label);
       out.writeln(
-        '<tr${entry.isRule ? ' class="wb-clickable" data-rule="${escapeHtml(entry.label)}"' : ''}>'
+        '<tr${entry.isRule ? ' data-rule="${escapeHtml(entry.label)}"' : ''}>'
         '<td>$nameHtml</td>'
         '<td class="wb-num">${entry.count}</td>'
         '<td class="wb-num wb-trace-ok">${entry.successCount}</td>'
@@ -2079,7 +3447,8 @@ final class _WorkbenchApp {
         _pgProfile.querySelector('#prof-badges') as HTMLInputElement?;
     badgeToggle?.onChange.listen((_) {
       _showProfileBadges = badgeToggle.checked;
-      _renderRuleList();
+      _dirtyRuleList = true;
+      _flushLeftPane();
     });
 
     final ruleTargets = _pgProfile.querySelectorAll('[data-rule]');
@@ -2155,7 +3524,7 @@ final class _WorkbenchApp {
       );
     } else {
       out.writeln(
-        '<table class="wb-diag-table">'
+        '<table class="wb-diag-table table-interactive">'
         '<thead><tr>'
         '<th>Rule / Parser</th>'
         '<th class="wb-num">Calls</th>'
@@ -2169,7 +3538,7 @@ final class _WorkbenchApp {
             ? '<button type="button" class="wb-rule-link" data-rule="${escapeHtml(entry.label)}">${escapeHtml(entry.label)}</button>'
             : escapeHtml(entry.label);
         out.writeln(
-          '<tr class="wb-clickable" data-pos="${entry.worstPosition}"'
+          '<tr data-pos="${entry.worstPosition}"'
           '${entry.isRule ? ' data-rule="${escapeHtml(entry.label)}"' : ''}>'
           '<td>$nameHtml</td>'
           '<td class="wb-num">${entry.count}</td>'
@@ -2285,7 +3654,7 @@ final class _WorkbenchApp {
           if (tab == 'linter') {
             for (final issue in compiled.lintIssues) {
               if (issue.type == LinterType.error) {
-                final owner = _findOwningRule(compiled, issue.parser);
+                final owner = compiled.owningRuleOf(issue.parser);
                 if (owner != null) {
                   _selectRule(owner);
                 }
@@ -2368,12 +3737,14 @@ final class _WorkbenchApp {
     final dg = _depGraph;
     if (model == null || dg == null) return;
     _exportDownloadBtn.hidden = (_exportKind == 'share').toJS;
-    final showActionOption =
+    final isCodeExport =
         _exportKind == 'dart' ||
-        _exportKind == 'dart-opt' ||
+        _exportKind == 'java' ||
+        _exportKind == 'kotlin' ||
         _exportKind == 'peg';
-    _exportOptionsBar.hidden = (!showActionOption).toJS;
-    final preserveActions = _exportPreserveActions.checked;
+    _exportOptionsBar.hidden = (!isCodeExport).toJS;
+    final useOptimized = isCodeExport && _exportOptimized.checked;
+    final includeActions = _exportIncludeActions.checked;
 
     if (_exportKind == 'share') {
       _exportTextarea.value = _buildUncompressedShareUrl();
@@ -2381,17 +3752,18 @@ final class _WorkbenchApp {
       return;
     }
 
+    final targetModel = useOptimized
+        ? (_ensureOptimization()?.optimizedModel ?? model)
+        : model;
+
     _exportTextarea.value = switch (_exportKind) {
-      'dart' => exportDartGrammar(
-        model,
-        preserveActionComments: preserveActions,
+      'dart' => exportDartGrammar(targetModel, includeActions: includeActions),
+      'java' => exportJavaGrammar(targetModel, includeActions: includeActions),
+      'kotlin' => exportKotlinGrammar(
+        targetModel,
+        includeActions: includeActions,
       ),
-      'dart-opt' =>
-        _ensureOptimization()?.exportDart(
-              preserveActionComments: preserveActions,
-            ) ??
-            exportDartGrammar(model, preserveActionComments: preserveActions),
-      'peg' => printPeg(model, includeActionComments: preserveActions),
+      'peg' => printPeg(targetModel, includeActions: includeActions),
       'json' => encodeGrammarJson(model),
       'svg' => _currentRailroadSvg(),
       'dot' => exportDependencyDot(dg),

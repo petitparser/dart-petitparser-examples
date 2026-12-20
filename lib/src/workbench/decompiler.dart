@@ -1,6 +1,7 @@
 import 'package:petitparser/petitparser.dart';
 import 'package:petitparser/reflection.dart';
 
+import 'compiler.dart';
 import 'model.dart';
 
 final List<(CharacterPredicate, BuiltinChar)> _canonicalPredicates = [
@@ -23,17 +24,7 @@ GrammarModel decompileParser(
   List<String>? preferredRuleOrder,
 }) {
   final nodes = allParser(root).toList();
-  final inDegree = Map<Parser, int>.identity();
-  for (final node in nodes) {
-    inDegree.putIfAbsent(node, () => 0);
-  }
-  for (final node in nodes) {
-    for (final child in node.children) {
-      inDegree[child] = (inDegree[child] ?? 0) + 1;
-    }
-  }
 
-  final cyclic = _findCyclicNodes(root);
   final promoted = Map<Parser, String>.identity();
   final usedNames = <String>{};
 
@@ -58,13 +49,56 @@ GrammarModel decompileParser(
     }
   }
 
-  // Promote cyclic or heavily shared non-trivial nodes.
+  // Keep action / comment / pick / permute wrappers and their direct children
+  // (looking through nested CommentMarkerParser wrappers) inline unless needed
+  // to break an unlabeled cycle, so Dart's static types for `.map`, `.map2..9`,
+  // `.pick`, and `.permute` stay intact without synthesizing untyped helpers.
+  final keepInline = Set<Parser>.identity();
+  for (final node in nodes) {
+    if (node is ActionMarkerParser ||
+        node is CommentMarkerParser ||
+        node is WorkbenchPickParser ||
+        node is WorkbenchPermuteParser ||
+        node is PickParser ||
+        node is PermuteParser) {
+      keepInline.add(node);
+      for (final child in node.children) {
+        var current = child;
+        keepInline.add(current);
+        while (current is CommentMarkerParser) {
+          current = current.delegate;
+          keepInline.add(current);
+        }
+      }
+    }
+  }
+
+  // Count references from non-rule-body positions so a node shared only as the
+  // direct root body of multiple labeled rules is not promoted into an
+  // unreachable helper rule.
+  final nonRootInDegree = Map<Parser, int>.identity();
+  for (final node in nodes) {
+    if (node is LabeledParser && promoted.containsKey(node)) continue;
+    for (final child in node.children) {
+      nonRootInDegree[child] = (nonRootInDegree[child] ?? 0) + 1;
+    }
+  }
+
+  // Promote one cycle-breaker per remaining unlabeled cycle, then any heavily
+  // shared non-inline composite nodes.
   var synthIndex = 1;
+  while (true) {
+    final breaker = _findCycleBreaker(nodes, promoted, keepInline);
+    if (breaker == null) break;
+    promoted[breaker] = allocateName('rule_${synthIndex++}');
+  }
   for (final node in nodes) {
     if (promoted.containsKey(node)) continue;
     final isSharedComposite =
-        (inDegree[node] ?? 0) >= 2 && node.children.isNotEmpty;
-    if (cyclic.contains(node) || isSharedComposite) {
+        (nonRootInDegree[node] ?? 0) >= 2 &&
+        node.children.isNotEmpty &&
+        !keepInline.contains(node);
+    if (isSharedComposite) {
       promoted[node] = allocateName('rule_${synthIndex++}');
     }
   }
@@ -101,36 +135,50 @@ GrammarModel decompileParser(
   return GrammarModel(name: name, rules: rules, startRule: promoted[root]);
 }
 
-Set<Parser> _findCyclicNodes(Parser root) {
-  final cyclic = Set<Parser>.identity();
+/// Finds a single unpromoted node to break any cycle remaining in
+/// `nodes \ promoted`, preferring nodes not in [keepInline].
+Parser? _findCycleBreaker(
+  List<Parser> nodes,
+  Map<Parser, String> promoted,
+  Set<Parser> keepInline,
+) {
   final visiting = Set<Parser>.identity();
   final visited = Set<Parser>.identity();
   final stack = <Parser>[];
+  Parser? breaker;
 
   void dfs(Parser node) {
-    if (visited.contains(node)) return;
+    if (breaker != null || visited.contains(node)) return;
+    if (promoted.containsKey(node)) return;
     if (!visiting.add(node)) {
       final start = stack.indexOf(node);
       if (start >= 0) {
         for (var i = start; i < stack.length; i++) {
-          cyclic.add(stack[i]);
+          if (!keepInline.contains(stack[i])) {
+            breaker = stack[i];
+            return;
+          }
         }
-      } else {
-        cyclic.add(node);
       }
+      breaker = node;
       return;
     }
     stack.add(node);
     for (final child in node.children) {
       dfs(child);
+      if (breaker != null) return;
     }
     stack.removeLast();
     visiting.remove(node);
     visited.add(node);
   }
 
-  dfs(root);
-  return cyclic;
+  for (final node in nodes) {
+    if (breaker != null) break;
+    if (promoted.containsKey(node)) continue;
+    dfs(node);
+  }
+  return breaker;
 }
 
 final class _ParserDecompiler {
@@ -194,7 +242,29 @@ final class _ParserDecompiler {
     }
 
     if (node is PositionParser) {
-      return const ActionExpr(BuiltinCharExpr(BuiltinChar.epsilon), 'position');
+      return const BuiltinCharExpr(BuiltinChar.position);
+    }
+
+    if (node is ActionMarkerParser) {
+      return ActionExpr(
+        convertNode(node.delegate),
+        node.kind,
+        node.code,
+        arity: node.arity,
+        message: node.message,
+      );
+    }
+
+    if (node is CommentMarkerParser) {
+      return CommentExpr(convertNode(node.delegate), node.comment);
+    }
+
+    if (node is WorkbenchPickParser) {
+      return PickExpr(convertNode(node.delegate), node.index);
+    }
+
+    if (node is WorkbenchPermuteParser) {
+      return PermuteExpr(convertNode(node.delegate), node.indexes);
     }
 
     if (node is OptionalParser) {
@@ -309,36 +379,21 @@ final class _ParserDecompiler {
       return items.length == 1 ? items.first : SequenceExpr(items);
     }
 
-    if (node is MapParser) {
-      return ActionExpr(convertNode(node.delegate), 'map');
-    }
-
-    if (node is WhereParser) {
-      return ActionExpr(convertNode(node.delegate), 'where');
-    }
-
-    if (node is CastParser) {
-      return ActionExpr(convertNode(node.delegate), 'cast');
-    }
-
-    if (node is CastListParser) {
-      return ActionExpr(convertNode(node.delegate), 'castList');
-    }
-
-    if (node is ConstantParser) {
-      return ActionExpr(convertNode(node.delegate), 'constant');
-    }
-
     if (node is PermuteParser) {
-      return ActionExpr(convertNode(node.delegate), 'permute');
+      return PermuteExpr(convertNode(node.delegate), node.indexes);
     }
 
     if (node is PickParser) {
-      return ActionExpr(convertNode(node.delegate), 'pick');
+      return PickExpr(convertNode(node.delegate), node.index);
     }
 
-    if (node is ContinuationParser) {
-      return ActionExpr(convertNode(node.delegate), 'callCC');
+    if (node is MapParser ||
+        node is WhereParser ||
+        node is CastParser ||
+        node is CastListParser ||
+        node is ConstantParser ||
+        node is ContinuationParser) {
+      return convertNode((node as DelegateParser).delegate);
     }
 
     if (node is DelegateParser) {

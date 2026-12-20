@@ -183,5 +183,66 @@ void main() {
         }
       },
     );
+
+    test('returns full requested count (e.g. 5) for JSON and finite 5-way choice', () {
+      final jsonSrc = [
+        'lib/src/json/encoding.dart',
+        'lib/src/json/definition.dart',
+      ].map((p) => File(p).readAsStringSync()).join('\n\n');
+      final jsonCompiled = compileGrammar(importDartGrammar(jsonSrc));
+      final jsonExamples = generateExamples(
+        jsonCompiled,
+        count: 5,
+        seed: 42,
+        maxDepth: 6,
+        maxRepeat: 4,
+      );
+      check(jsonExamples).length.equals(5);
+      for (final ex in jsonExamples) {
+        check(ex.verified).isTrue;
+      }
+
+      final finite = compileGrammar(
+        parsePeg("start <- ('a' / 'b' / 'c' / 'd' / 'e') eof"),
+      );
+      final finiteExamples = generateExamples(finite, count: 5, seed: 42);
+      check(finiteExamples).length.equals(5);
+      check(finiteExamples.map((e) => e.text).toSet()).length.equals(5);
+
+      // Non-recursive helper hierarchies must not be starved at tight maxDepth.
+      final sexp = compileGrammar(
+        parsePeg(r'''
+            start <- expr eof
+            expr <- (list / atom)@trim
+            list <- '(' expr* ')'
+            atom <- number / string_lit / symbol
+            number <- ('-'? digit+)@flatten
+            string_lit <- ('"' ('\\' any / [^"\\])* '"')@flatten
+            symbol <- [a-zA-Z_+\-*/<>=!?]+@flatten
+          '''),
+      );
+      for (final depth in [2, 3]) {
+        final sexpExamples = generateExamples(
+          sexp,
+          count: 5,
+          seed: 42,
+          maxDepth: depth,
+        );
+        check(sexpExamples).length.equals(5);
+        for (final ex in sexpExamples) {
+          check(ex.verified).isTrue;
+        }
+        final jsonTight = generateExamples(
+          jsonCompiled,
+          count: 5,
+          seed: 42,
+          maxDepth: depth,
+        );
+        check(jsonTight).length.equals(5);
+        for (final ex in jsonTight) {
+          check(ex.verified).isTrue;
+        }
+      }
+    });
   });
 }
