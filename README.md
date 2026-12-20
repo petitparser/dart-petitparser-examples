@@ -313,6 +313,23 @@ void main() {
 
 Try the interactive [URI Parser](https://petitparser.github.io/examples/uri/uri.html) to decompose RFC-3986 URIs in the browser.
 
+### Workbench
+
+A revival of the original PetitParser Browser (*Practical Dynamic Grammars for Dynamic Languages*, Renggli et al., 2010): parses PEG/EBNF and Dart `GrammarDefinition` classes (via `lib/dart.dart`), decompiles live `Parser` graphs, renders SVG railroad diagrams and `more/graph.dart` dependency graphs, reports FIRST/FOLLOW/cycles and linter issues, and executes grammars in a step-bounded playground with `trace()` and `diagnose()`.
+
+```dart
+import 'package:petitparser_examples/workbench.dart';
+
+void main() {
+  final model = parsePeg('start <- digit+ eof');
+  final compiled = compileGrammar(model);
+  final result = runPlayground(compiled, '1234');
+  print(result.succeeded); // true
+}
+```
+
+Try the interactive [Grammar Workbench](https://petitparser.github.io/examples/workbench/workbench.html) in the browser.
+
 ### XML
 
 The `web/xml` directory demonstrates parsing XML documents into event streams, constructing DOM trees, pretty printing, and evaluating XPath 3.1 expressions using the [xml](https://pub.dev/packages/xml) package.
@@ -330,7 +347,7 @@ dart pub global activate webdev
 webdev serve --release
 ```
 
-Open `http://localhost:8080/` to browse the interactive playgrounds for BibTeX search & browsing, Dart grammar visualization, GEDCOM editing & family tree visualization, JSON, Lisp, Markdown live rendering & syntax highlighting, Math evaluation, Math plotting, Pascal AST visualization, Prolog, Python AST visualization, Regular Expressions, Smalltalk, Tabular data, URI parsing, and XML.
+Open `http://localhost:8080/` to browse the interactive playgrounds for BibTeX search & browsing, Dart grammar visualization, GEDCOM editing & family tree visualization, Grammar Workbench, JSON, Lisp, Markdown live rendering & syntax highlighting, Math evaluation, Math plotting, Pascal AST visualization, Prolog, Python AST visualization, Regular Expressions, Smalltalk, Tabular data, URI parsing, and XML.
 
 ## Benchmarks
 

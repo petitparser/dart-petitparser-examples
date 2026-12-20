@@ -12,6 +12,7 @@ import 'package:petitparser_examples/regexp.dart';
 import 'package:petitparser_examples/smalltalk.dart' hide ReturnNode;
 import 'package:petitparser_examples/tabular.dart';
 import 'package:petitparser_examples/uri.dart';
+import 'package:petitparser_examples/workbench.dart';
 import 'package:test/scaffolding.dart';
 
 import 'utils/checks.dart';
@@ -205,6 +206,13 @@ example
         'https://user:pass@example.com:8080/path/to/page?lang=en#heading',
         value: uriCondition,
       );
+    });
+
+    test('Workbench', () {
+      final model = parsePeg('start <- digit+ eof');
+      final compiled = compileGrammar(model);
+      final result = runPlayground(compiled, '1234');
+      check(result.succeeded).isTrue;
     });
   });
 }

@@ -1,0 +1,897 @@
+import 'package:meta/meta.dart';
+import 'package:petitparser/debug.dart';
+import 'package:petitparser/petitparser.dart';
+import 'package:petitparser/reflection.dart';
+
+import 'model.dart';
+
+/// Compiled, statically analyzed representation of a [GrammarModel].
+final class CompiledGrammar {
+  /// Creates a [CompiledGrammar].
+  const new({
+    required this.model,
+    required this.startRule,
+    required this.parser,
+    required this.rules,
+    required this.analyzer,
+    required this.lintIssues,
+    required this.diagnostics,
+  });
+
+  /// Source grammar model.
+  final GrammarModel model;
+
+  /// Name of the effective start rule.
+  final String startRule;
+
+  /// Root compiled parser.
+  final Parser<Object?> parser;
+
+  /// Map of declared non-parameterized rule names to their labeled parsers.
+  final Map<String, LabeledParser<Object?>> rules;
+
+  /// Static grammar analyzer built over [parser].
+  final Analyzer analyzer;
+
+  /// All lint issues reported by `linter(parser)`.
+  final List<LinterIssue> lintIssues;
+
+  /// Combined import and compilation diagnostics.
+  final List<ImportDiagnostic> diagnostics;
+
+  /// Whether executing [parser] is free of fatal lint errors.
+  bool get isSafeToRun =>
+      !lintIssues.any((issue) => issue.type == LinterType.error);
+
+  /// Returns static analysis details for [ruleName], or `null` if unavailable.
+  RuleAnalysis? analyzeRule(String ruleName) {
+    final target = rules[ruleName];
+    if (target == null) return null;
+    final nullable = analyzer.isNullable(target);
+    final first = _formatTerminalSet(analyzer.firstSet(target));
+    final follow = _formatTerminalSet(analyzer.followSet(target));
+    final cycle = analyzer
+        .cycleSet(target)
+        .map((p) => p is LabeledParser ? p.label : describeParser(p))
+        .toList();
+    final scopedIssues = <LinterIssue>[];
+    final reachable = analyzer.allChildren(target);
+    for (final issue in lintIssues) {
+      if (issue.parser == target || reachable.contains(issue.parser)) {
+        scopedIssues.add(issue);
+      }
+    }
+    return RuleAnalysis(
+      ruleName: ruleName,
+      isNullable: nullable,
+      firstSet: first,
+      followSet: follow,
+      cycleSet: cycle,
+      lintIssues: scopedIssues,
+    );
+  }
+}
+
+/// Static FIRST/FOLLOW/cycle analysis summary for a single production rule.
+@immutable
+final class RuleAnalysis {
+  /// Creates a [RuleAnalysis].
+  const new({
+    required this.ruleName,
+    required this.isNullable,
+    required this.firstSet,
+    required this.followSet,
+    required this.cycleSet,
+    required this.lintIssues,
+  });
+
+  /// Production name.
+  final String ruleName;
+
+  /// Whether the rule can succeed without consuming input.
+  final bool isNullable;
+
+  /// Formatted terminal labels in the FIRST set (excluding `ε`).
+  final List<String> firstSet;
+
+  /// Formatted terminal labels in the FOLLOW set (excluding `ε`).
+  final List<String> followSet;
+
+  /// Labels/descriptions of parsers in the left-recursion cycle set.
+  final List<String> cycleSet;
+
+  /// Lint issues attributable to this rule or its reachable children.
+  final List<LinterIssue> lintIssues;
+}
+
+/// A single entry recorded by `trace()` during playground execution.
+@immutable
+final class TraceEntry {
+  /// Creates a [TraceEntry].
+  const new({
+    required this.label,
+    required this.isRule,
+    required this.level,
+    required this.start,
+    required this.stop,
+    required this.succeeded,
+    this.message,
+    this.valuePreview,
+  });
+
+  /// Rule label or parser description.
+  final String label;
+
+  /// Whether this entry corresponds to a labeled production rule.
+  final bool isRule;
+
+  /// Nesting depth in the trace tree.
+  final int level;
+
+  /// Start character offset in the input buffer.
+  final int start;
+
+  /// End character offset in the input buffer (equals [start] on failure).
+  final int stop;
+
+  /// Whether this activation succeeded.
+  final bool succeeded;
+
+  /// Failure message if [succeeded] is `false`.
+  final String? message;
+
+  /// Truncated preview of the matched value if [succeeded] is `true`.
+  final String? valuePreview;
+}
+
+/// A farthest-failure diagnostic entry recorded by `diagnose()`.
+@immutable
+final class DiagnoseEntry {
+  /// Creates a [DiagnoseEntry].
+  const new({
+    required this.position,
+    required this.line,
+    required this.column,
+    required this.message,
+    required this.stack,
+  });
+
+  /// Zero-based character offset of the failure.
+  final int position;
+
+  /// 1-based line number.
+  final int line;
+
+  /// 1-based column number.
+  final int column;
+
+  /// Failure message.
+  final String message;
+
+  /// Active rule/parser call stack from outermost down to failing parser.
+  final List<String> stack;
+}
+
+/// Result of running a [CompiledGrammar] against sample input.
+@immutable
+final class PlaygroundResult {
+  /// Creates a [PlaygroundResult].
+  const new({
+    required this.succeeded,
+    this.blockedByLintErrors = false,
+    this.stepLimitExceeded = false,
+    required this.elapsedMicroseconds,
+    required this.steps,
+    this.value,
+    this.matchedPosition,
+    this.failureMessage,
+    this.failurePosition,
+    this.failureLocation,
+    this.traceEntries = const [],
+    this.traceTruncated = false,
+    this.diagnoseEntries = const [],
+  });
+
+  /// Whether parsing succeeded.
+  final bool succeeded;
+
+  /// Whether execution was aborted before running due to fatal lint errors.
+  final bool blockedByLintErrors;
+
+  /// Whether execution exceeded the activation step budget.
+  final bool stepLimitExceeded;
+
+  /// Elapsed execution time in microseconds.
+  final int elapsedMicroseconds;
+
+  /// Total parser activations recorded by the step guard.
+  final int steps;
+
+  /// Matched value when [succeeded] is `true`.
+  final Object? value;
+
+  /// End character offset consumed when [succeeded] is `true`.
+  final int? matchedPosition;
+
+  /// Failure message when [succeeded] is `false`.
+  final String? failureMessage;
+
+  /// Failure offset when [succeeded] is `false`.
+  final int? failurePosition;
+
+  /// 1-based `(line, column)` failure location when [succeeded] is `false`.
+  final ({int line, int column})? failureLocation;
+
+  /// Collected trace events (completed exit events in tree order).
+  final List<TraceEntry> traceEntries;
+
+  /// Whether [traceEntries] was capped at `maxTraceEntries`.
+  final bool traceTruncated;
+
+  /// Farthest-failure call stacks recorded on failure.
+  final List<DiagnoseEntry> diagnoseEntries;
+}
+
+const _maxMacroDepth = 32;
+
+/// Compiles [model] into a live, labeled, linted [CompiledGrammar].
+CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
+  final diagnostics = <ImportDiagnostic>[...model.diagnostics];
+  final effectiveStart = startRule ?? model.effectiveStartRule;
+  if (effectiveStart == null || model.rules.isEmpty) {
+    final emptyParser = failure<Object?>(message: 'empty grammar');
+    final analyzer = Analyzer(emptyParser);
+    return CompiledGrammar(
+      model: model,
+      startRule: effectiveStart ?? '',
+      parser: emptyParser,
+      rules: const {},
+      analyzer: analyzer,
+      lintIssues: linter(emptyParser),
+      diagnostics: [
+        ...diagnostics,
+        const ImportDiagnostic(
+          DiagnosticSeverity.error,
+          'Grammar defines no rules.',
+        ),
+      ],
+    );
+  }
+
+  final ruleMap = <String, GrammarRule>{};
+  for (final rule in model.rules) {
+    if (ruleMap.containsKey(rule.name)) {
+      diagnostics.add(
+        ImportDiagnostic(
+          DiagnosticSeverity.warning,
+          'Duplicate rule definition "${rule.name}"; using the first.',
+          ruleName: rule.name,
+        ),
+      );
+      continue;
+    }
+    ruleMap[rule.name] = rule;
+  }
+
+  final placeholders = <String, SettableParser<Object?>>{
+    for (final entry in ruleMap.entries)
+      if (entry.value.parameters.isEmpty) entry.key: undefined<Object?>(),
+  };
+
+  final compiler = _ExprCompiler(
+    ruleMap: ruleMap,
+    placeholders: placeholders,
+    diagnostics: diagnostics,
+  );
+
+  for (final entry in placeholders.entries) {
+    final rule = ruleMap[entry.key];
+    if (rule == null) continue;
+    final body = compiler.compile(
+      rule.expression,
+      currentRule: rule.name,
+      env: const {},
+      depth: 0,
+    );
+    entry.value.set(body.labeled(rule.name));
+  }
+
+  final rootPlaceholder = placeholders[effectiveStart];
+  final rawRoot =
+      rootPlaceholder ??
+      failure<Object?>(message: 'Undefined start rule "$effectiveStart"');
+  final resolved = resolve<Object?>(rawRoot);
+
+  final labeledRules = <String, LabeledParser<Object?>>{};
+  for (final parser in allParser(resolved)) {
+    if (parser is LabeledParser && ruleMap.containsKey(parser.label)) {
+      labeledRules.putIfAbsent(parser.label, () => parser);
+    }
+  }
+
+  final analyzer = Analyzer(resolved);
+  final issues = linter(resolved);
+  return CompiledGrammar(
+    model: model,
+    startRule: effectiveStart,
+    parser: resolved,
+    rules: labeledRules,
+    analyzer: analyzer,
+    lintIssues: issues,
+    diagnostics: diagnostics,
+  );
+}
+
+final class _ExprCompiler {
+  new({
+    required this.ruleMap,
+    required this.placeholders,
+    required this.diagnostics,
+  });
+
+  final Map<String, GrammarRule> ruleMap;
+  final Map<String, SettableParser<Object?>> placeholders;
+  final List<ImportDiagnostic> diagnostics;
+  final Set<String> _reportedUndefined = {};
+
+  Parser<Object?> compile(
+    GrammarExpr expr, {
+    required String currentRule,
+    required Map<String, Parser<Object?>> env,
+    required int depth,
+  }) {
+    if (depth > _maxMacroDepth) {
+      diagnostics.add(
+        ImportDiagnostic(
+          DiagnosticSeverity.error,
+          'Maximum parameterized rule expansion depth exceeded.',
+          ruleName: currentRule,
+        ),
+      );
+      return failure<Object?>(message: 'macro expansion limit exceeded');
+    }
+
+    switch (expr) {
+      case RefExpr(:final name, :final arguments):
+        if (arguments.isEmpty) {
+          final bound = env[name];
+          if (bound != null) return bound;
+          final target = placeholders[name];
+          if (target != null) return target;
+        }
+        final rule = ruleMap[name];
+        if (rule == null) {
+          if (_reportedUndefined.add('$currentRule:$name')) {
+            diagnostics.add(
+              ImportDiagnostic(
+                DiagnosticSeverity.error,
+                'Undefined rule "$name".',
+                ruleName: currentRule,
+              ),
+            );
+          }
+          return failure<Object?>(message: 'Undefined rule "$name"');
+        }
+        if (rule.parameters.isEmpty) {
+          return placeholders[name] ??
+              failure<Object?>(message: 'Undefined rule "$name"');
+        }
+        if (arguments.length != rule.parameters.length) {
+          diagnostics.add(
+            ImportDiagnostic(
+              DiagnosticSeverity.error,
+              'Rule "$name" expects ${rule.parameters.length} argument(s), '
+              'got ${arguments.length}.',
+              ruleName: currentRule,
+            ),
+          );
+          return failure<Object?>(message: 'Argument count mismatch for $name');
+        }
+        final nextEnv = <String, Parser<Object?>>{...env};
+        for (var i = 0; i < rule.parameters.length; i++) {
+          nextEnv[rule.parameters[i]] = compile(
+            arguments[i],
+            currentRule: currentRule,
+            env: env,
+            depth: depth + 1,
+          );
+        }
+        return compile(
+          rule.expression,
+          currentRule: rule.name,
+          env: nextEnv,
+          depth: depth + 1,
+        );
+
+      case StringLiteralExpr(:final value, :final ignoreCase):
+        if (value.isEmpty) return epsilonWith<String>('');
+        if (value.length == 1 && !ignoreCase) return char(value);
+        return string(value, ignoreCase: ignoreCase);
+
+      case CharClassExpr(:final pattern):
+        try {
+          return patternParser(pattern);
+        } on FormatException catch (error) {
+          diagnostics.add(
+            ImportDiagnostic(
+              DiagnosticSeverity.error,
+              'Invalid character class [$pattern]: ${error.message}',
+              ruleName: currentRule,
+            ),
+          );
+          return failure<Object?>(
+            message: 'invalid character class [$pattern]',
+          );
+        }
+
+      case BuiltinCharExpr(:final kind):
+        return switch (kind) {
+          BuiltinChar.any => any(),
+          BuiltinChar.digit => digit(),
+          BuiltinChar.letter => letter(),
+          BuiltinChar.word => word(),
+          BuiltinChar.whitespace => whitespace(),
+          BuiltinChar.uppercase => uppercase(),
+          BuiltinChar.lowercase => lowercase(),
+          BuiltinChar.newline => newline(),
+          BuiltinChar.eof => endOfInput(),
+          BuiltinChar.epsilon => epsilon(),
+        };
+
+      case FailureExpr(:final message):
+        return failure<Object?>(message: message);
+
+      case SequenceExpr(:final children):
+        if (children.isEmpty) return epsilon();
+        if (children.length == 1) {
+          return compile(
+            children.first,
+            currentRule: currentRule,
+            env: env,
+            depth: depth + 1,
+          );
+        }
+        return [
+          for (final child in children)
+            compile(
+              child,
+              currentRule: currentRule,
+              env: env,
+              depth: depth + 1,
+            ),
+        ].toSequenceParser();
+
+      case ChoiceExpr(:final children):
+        if (children.isEmpty) return failure<Object?>(message: 'empty choice');
+        if (children.length == 1) {
+          return compile(
+            children.first,
+            currentRule: currentRule,
+            env: env,
+            depth: depth + 1,
+          );
+        }
+        return [
+          for (final child in children)
+            compile(
+              child,
+              currentRule: currentRule,
+              env: env,
+              depth: depth + 1,
+            ),
+        ].toChoiceParser();
+
+      case RepeatExpr(
+        :final child,
+        :final min,
+        :final max,
+        :final mode,
+        :final limit,
+      ):
+        final inner = compile(
+          child,
+          currentRule: currentRule,
+          env: env,
+          depth: depth + 1,
+        );
+        final effectiveMax = max ?? unbounded;
+        if (mode == RepeatMode.possessive) {
+          return inner.repeat(min, effectiveMax);
+        }
+        final limitParser = limit == null
+            ? endOfInput()
+            : compile(
+                limit,
+                currentRule: currentRule,
+                env: env,
+                depth: depth + 1,
+              );
+        return mode == RepeatMode.greedy
+            ? inner.repeatGreedy(limitParser, min, effectiveMax)
+            : inner.repeatLazy(limitParser, min, effectiveMax);
+
+      case SeparatedExpr(
+        :final element,
+        :final separator,
+        :final min,
+        :final max,
+      ):
+        final elemParser = compile(
+          element,
+          currentRule: currentRule,
+          env: env,
+          depth: depth + 1,
+        );
+        final sepParser = compile(
+          separator,
+          currentRule: currentRule,
+          env: env,
+          depth: depth + 1,
+        );
+        return elemParser.repeatSeparated(sepParser, min, max ?? unbounded);
+
+      case OptionalExpr(:final child):
+        return compile(
+          child,
+          currentRule: currentRule,
+          env: env,
+          depth: depth + 1,
+        ).optional();
+
+      case LookaheadExpr(:final child, :final positive):
+        final inner = compile(
+          child,
+          currentRule: currentRule,
+          env: env,
+          depth: depth + 1,
+        );
+        return positive ? inner.and() : inner.not();
+
+      case ModifierExpr(
+        :final child,
+        :final kind,
+        :final before,
+        :final after,
+        :final label,
+        :final message,
+      ):
+        final inner = compile(
+          child,
+          currentRule: currentRule,
+          env: env,
+          depth: depth + 1,
+        );
+        return switch (kind) {
+          GrammarModifier.trim => inner.trim(
+            before == null
+                ? null
+                : compile(
+                    before,
+                    currentRule: currentRule,
+                    env: env,
+                    depth: depth + 1,
+                  ),
+            after == null
+                ? null
+                : compile(
+                    after,
+                    currentRule: currentRule,
+                    env: env,
+                    depth: depth + 1,
+                  ),
+          ),
+          GrammarModifier.flatten => inner.flatten(message: message),
+          GrammarModifier.token => inner.token(),
+          GrammarModifier.end =>
+            message == null ? inner.end() : inner.end(message: message),
+          GrammarModifier.skip => inner.skip(
+            before: before == null
+                ? null
+                : compile(
+                    before,
+                    currentRule: currentRule,
+                    env: env,
+                    depth: depth + 1,
+                  ),
+            after: after == null
+                ? null
+                : compile(
+                    after,
+                    currentRule: currentRule,
+                    env: env,
+                    depth: depth + 1,
+                  ),
+          ),
+          GrammarModifier.label => inner.labeled(label ?? currentRule),
+        };
+
+      case ActionExpr(:final child):
+        return compile(
+          child,
+          currentRule: currentRule,
+          env: env,
+          depth: depth + 1,
+        );
+    }
+  }
+}
+
+Parser<String> patternParser(String classBody) {
+  if (classBody.isEmpty) {
+    throw const FormatException('Empty character class');
+  }
+  var index = 0;
+  final isNegated = classBody.startsWith('^');
+  if (isNegated) index = 1;
+
+  int readUnit() {
+    final ch = classBody.codeUnitAt(index++);
+    if (ch == 0x5C && index < classBody.length) {
+      final esc = classBody.codeUnitAt(index++);
+      return switch (esc) {
+        0x6E => 0x0A, // \n
+        0x72 => 0x0D, // \r
+        0x74 => 0x09, // \t
+        0x66 => 0x0C, // \f
+        0x62 => 0x08, // \b
+        0x76 => 0x0B, // \v
+        0x30 => 0x00, // \0
+        0x78 when index + 2 <= classBody.length => int.parse(
+          classBody.substring(index, index += 2),
+          radix: 16,
+        ),
+        0x75 when index + 4 <= classBody.length => int.parse(
+          classBody.substring(index, index += 4),
+          radix: 16,
+        ),
+        _ => esc,
+      };
+    }
+    return ch;
+  }
+
+  final singles = StringBuffer();
+  final ranges = <(int, int)>[];
+  while (index < classBody.length) {
+    final start = readUnit();
+    if (index + 1 < classBody.length && classBody.codeUnitAt(index) == 0x2D) {
+      index++; // skip '-'
+      final stop = readUnit();
+      if (start > stop) {
+        throw FormatException(
+          'Invalid range "${String.fromCharCode(start)}-'
+          '${String.fromCharCode(stop)}" (start > end)',
+        );
+      }
+      ranges.add((start, stop));
+    } else {
+      singles.writeCharCode(start);
+    }
+  }
+
+  // Re-encode safely for PetitParser's pattern(): literal '-' goes at the end,
+  // literal '^' never goes at index 0 (unless negating), no backslash escapes.
+  final normalized = StringBuffer();
+  if (isNegated) normalized.write('^');
+  var hasDash = false;
+  var hasCaret = false;
+  for (final code in singles.toString().codeUnits) {
+    if (code == 0x2D) {
+      hasDash = true;
+    } else if (code == 0x5E && normalized.isEmpty) {
+      hasCaret = true;
+    } else {
+      normalized.writeCharCode(code);
+    }
+  }
+  for (final (start, stop) in ranges) {
+    normalized
+      ..writeCharCode(start)
+      ..write('-')
+      ..writeCharCode(stop);
+  }
+  if (hasCaret) normalized.write('^');
+  if (hasDash) normalized.write('-');
+  return pattern(normalized.toString());
+}
+
+final class _StepBudgetExceeded implements Exception {
+  const new();
+}
+
+/// Runs [compiled] (or a single named rule [ruleName]) against [input] with
+/// static lint gating, a dynamic activation step budget, and optional
+/// `trace()` and `diagnose()` collection.
+PlaygroundResult runPlayground(
+  CompiledGrammar compiled,
+  String input, {
+  String? ruleName,
+  int maxSteps = 100000,
+  bool collectTrace = true,
+  bool labeledOnlyTrace = true,
+  int maxTraceEntries = 3000,
+}) {
+  final target = ruleName == null
+      ? compiled.parser
+      : (compiled.rules[ruleName] ?? compiled.parser);
+  final targetIssues = ruleName == null
+      ? compiled.lintIssues
+      : (compiled.analyzeRule(ruleName)?.lintIssues ?? compiled.lintIssues);
+  final blocking = targetIssues.where((i) => i.type == LinterType.error);
+  if (blocking.isNotEmpty) {
+    final first = blocking.first;
+    return PlaygroundResult(
+      succeeded: false,
+      blockedByLintErrors: true,
+      elapsedMicroseconds: 0,
+      steps: 0,
+      failureMessage:
+          'Blocked by lint error (${first.title}): '
+          '${first.description}',
+      failurePosition: 0,
+      failureLocation: (line: 1, column: 1),
+    );
+  }
+
+  final ruleNames = compiled.rules.keys.toSet();
+  var steps = 0;
+
+  // Step-budget guard wraps every node.
+  var instrumented = transformParser(
+    target,
+    <P>(parser) => parser.callCC((continuation, context) {
+      if (++steps > maxSteps) {
+        throw const _StepBudgetExceeded();
+      }
+      return continuation(context);
+    }),
+  );
+
+  final traceEntries = <TraceEntry>[];
+  var traceTruncated = false;
+  if (collectTrace) {
+    instrumented = trace(
+      instrumented,
+      predicate: labeledOnlyTrace
+          ? (p) => p is LabeledParser && ruleNames.contains(p.label)
+          : null,
+      output: (event) {
+        final result = event.result;
+        if (result == null) return;
+        if (traceEntries.length >= maxTraceEntries) {
+          traceTruncated = true;
+          return;
+        }
+        final parser = event.parser;
+        final isRule =
+            parser is LabeledParser && ruleNames.contains(parser.label);
+        final label = parser is LabeledParser
+            ? parser.label
+            : describeParser(parser);
+        traceEntries.add(
+          TraceEntry(
+            label: label,
+            isRule: isRule,
+            level: event.level,
+            start: event.context.position,
+            stop: result.position,
+            succeeded: result is Success,
+            message: result is Failure ? result.message : null,
+            valuePreview: result is Success
+                ? _previewValue(result.value)
+                : null,
+          ),
+        );
+      },
+    );
+  }
+
+  final diagnoseEntries = <DiagnoseEntry>[];
+  instrumented = diagnose(
+    instrumented,
+    predicate: (p) => p is LabeledParser && ruleNames.contains(p.label),
+    output: (frame) {
+      final loc = frame.location;
+      diagnoseEntries.add(
+        DiagnoseEntry(
+          position: frame.position,
+          line: loc.line,
+          column: loc.column,
+          message: frame.failure.message,
+          stack: [
+            for (final p in frame.stack)
+              if (p is LabeledParser) p.label else describeParser(p),
+          ],
+        ),
+      );
+    },
+  );
+
+  final stopwatch = Stopwatch()..start();
+  try {
+    final result = instrumented.parse(input);
+    stopwatch.stop();
+    if (result is Success<Object?>) {
+      return PlaygroundResult(
+        succeeded: true,
+        elapsedMicroseconds: stopwatch.elapsedMicroseconds,
+        steps: steps,
+        value: result.value,
+        matchedPosition: result.position,
+        traceEntries: traceEntries,
+        traceTruncated: traceTruncated,
+      );
+    }
+    final loc = result.location;
+    return PlaygroundResult(
+      succeeded: false,
+      elapsedMicroseconds: stopwatch.elapsedMicroseconds,
+      steps: steps,
+      failureMessage: result.message,
+      failurePosition: result.position,
+      failureLocation: loc,
+      traceEntries: traceEntries,
+      traceTruncated: traceTruncated,
+      diagnoseEntries: diagnoseEntries,
+    );
+  } on _StepBudgetExceeded {
+    stopwatch.stop();
+    return PlaygroundResult(
+      succeeded: false,
+      stepLimitExceeded: true,
+      elapsedMicroseconds: stopwatch.elapsedMicroseconds,
+      steps: steps,
+      failureMessage:
+          'Execution aborted after exceeding $maxSteps parser steps '
+          '(possible exponential backtracking or runaway recursion).',
+      failurePosition: 0,
+      failureLocation: (line: 1, column: 1),
+      traceEntries: traceEntries,
+      traceTruncated: traceTruncated,
+    );
+  }
+}
+
+/// Formats a parser into a concise, readable terminal or node description.
+String describeParser(Parser parser) {
+  if (parser is LabeledParser) return parser.label;
+  if (parser is StringParser) {
+    final lit = parser.literal
+        .replaceAll('\n', r'\n')
+        .replaceAll('\r', r'\r')
+        .replaceAll('\t', r'\t');
+    return parser is StringIgnoreCaseParser ? "'$lit'i" : "'$lit'";
+  }
+  if (parser is EndOfInputParser) return 'eof';
+  if (parser is EpsilonParser) return 'ε';
+  if (parser is NewlineParser) return 'newline';
+  if (parser is FailureParser) return "failure('${parser.message}')";
+  if (parser is SingleCharacterParser) {
+    final msg = parser.message;
+    if (msg.endsWith(' expected')) {
+      return msg.substring(0, msg.length - ' expected'.length);
+    }
+    return msg;
+  }
+  if (parser == Analyzer.sentinel) return 'ε';
+  return parser.toString();
+}
+
+List<String> _formatTerminalSet(Iterable<Parser> parsers) {
+  final result = <String>[];
+  final seen = <String>{};
+  for (final parser in parsers) {
+    if (parser == Analyzer.sentinel) continue;
+    final label = describeParser(parser);
+    if (seen.add(label)) {
+      result.add(label);
+    }
+  }
+  return result;
+}
+
+String _previewValue(Object? value) {
+  final text = value.toString().replaceAll('\n', r'\n').replaceAll('\r', r'\r');
+  if (text.length <= 60) return text;
+  return '${text.substring(0, 57)}...';
+}

@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grammar Workbench — PetitParser</title>
+  <link rel="stylesheet" href="../shared/style.css">
+  <link rel="stylesheet" href="workbench.css">
+</head>
+<body>
+  <div class="wb-app">
+    <!-- Minimal VS Code-style title bar with menus -->
+    <header class="wb-titlebar">
+      <div class="wb-titlebar-left">
+        <a class="wb-brand" href="../index.html" title="Back to PetitParser Examples">
+          <span class="wb-logo-wrap">
+            <img src="../shared/petitparser.png" alt="PetitParser" class="wb-logo">
+          </span>
+          <span class="wb-title">Grammar Workbench</span>
+        </a>
+
+        <nav class="wb-menubar" aria-label="Grammar menu">
+          <button id="menu-new-btn" type="button" class="wb-menu-btn">New</button>
+
+          <div class="wb-menu-wrap">
+            <button id="menu-open-btn" type="button" class="wb-menu-btn" aria-haspopup="menu" aria-expanded="false">Open &#9662;</button>
+            <div id="menu-open-panel" class="wb-menu-panel" role="menu" hidden>
+              <div class="wb-menu-section">Local Storage</div>
+              <div id="saved-list"></div>
+              <div class="wb-menu-divider"></div>
+              <div class="wb-menu-section">Examples</div>
+              <button type="button" class="wb-menu-item" role="menuitem" data-preset="expr">Arithmetic Expressions (PEG)</button>
+              <button type="button" class="wb-menu-item" role="menuitem" data-preset="json">JSON (Dart GrammarDefinition)</button>
+              <button type="button" class="wb-menu-item" role="menuitem" data-preset="uri">URI / RFC 3986 (PEG)</button>
+              <button type="button" class="wb-menu-item" role="menuitem" data-preset="csv">CSV / Tabular (PEG)</button>
+              <button type="button" class="wb-menu-item" role="menuitem" data-preset="sexp">S-Expressions (PEG)</button>
+              <button type="button" class="wb-menu-item" role="menuitem" data-preset="leftrec">Left-Recursion Demo (Buggy)</button>
+            </div>
+          </div>
+
+          <button id="menu-import-btn" type="button" class="wb-menu-btn">Import</button>
+          <button id="menu-export-btn" type="button" class="wb-menu-btn">Export</button>
+        </nav>
+      </div>
+      <div class="wb-titlebar-right">
+        <button id="help-btn" type="button" class="wb-menu-btn">Help</button>
+        <button id="about-btn" type="button" class="wb-menu-btn">About</button>
+      </div>
+    </header>
+
+    <!-- Full-screen 3-pane IDE workspace -->
+    <main class="wb-workspace">
+      <!-- Left: Productions Sidebar -->
+      <aside class="wb-sidebar">
+        <div class="wb-pane-header">
+          <span>Productions</span>
+          <span id="rule-count" class="wb-pill">0</span>
+        </div>
+        <div class="wb-filter-wrap">
+          <input id="rule-filter" type="search" placeholder="Filter rules…" aria-label="Filter rules">
+        </div>
+        <ul id="rule-list" class="wb-rule-list"></ul>
+      </aside>
+
+      <!-- Center: Grammar Editor -->
+      <section class="wb-editor-pane">
+        <div class="wb-pane-header">
+          <div class="wb-name-group">
+            <input id="grammar-name-input" type="text" class="wb-name-input" aria-label="Grammar name" placeholder="Untitled">
+            <button id="save-status-btn" type="button" class="wb-save-pill" title="Enter a name to auto-save to Local Storage">Not saved</button>
+          </div>
+        </div>
+        <details id="diagnostics-banner" class="wb-diagnostics" hidden>
+          <summary id="diagnostics-summary">Import diagnostics</summary>
+          <ul id="diagnostics-list"></ul>
+        </details>
+        <div class="editor-container wb-editor-container">
+          <div id="grammar-highlight" class="editor-highlight" aria-hidden="true"></div>
+          <textarea id="grammar-editor" class="editor-input" spellcheck="false" aria-label="Grammar editor"></textarea>
+        </div>
+        <div id="grammar-error" class="wb-error" hidden></div>
+      </section>
+
+      <!-- Right: Inspector & Tools (reuses shared style.css tab classes) -->
+      <section class="wb-inspector-pane">
+        <div class="tab-buttons wb-tab-bar" role="tablist" id="inspector-tabs">
+          <button type="button" class="tab-button active" data-tab="railroad" role="tab">Railroad</button>
+          <button type="button" class="tab-button" data-tab="deps" role="tab">Dependencies</button>
+          <button type="button" class="tab-button" data-tab="analysis" role="tab">First / Follow</button>
+          <button type="button" class="tab-button" data-tab="linter" role="tab">Linter <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
+          <button type="button" class="tab-button" data-tab="playground" role="tab">Playground</button>
+        </div>
+
+        <div class="tab-bodies wb-tab-bodies">
+          <!-- Railroad Diagram -->
+          <div class="tab-body active" data-panel="railroad">
+            <div id="railroad-output" class="wb-svg-canvas"></div>
+          </div>
+
+          <!-- Dependency Graph -->
+          <div class="tab-body" data-panel="deps">
+            <div class="wb-panel-controls">
+              <label class="wb-inline-label" for="dg-layout">Layout</label>
+              <select id="dg-layout" class="wb-select">
+                <option value="layered">Layered</option>
+                <option value="stress">Stress</option>
+                <option value="tree">Tree</option>
+              </select>
+              <span class="wb-legend">
+                <span class="wb-dot wb-dot-start"></span>start
+                <span class="wb-dot wb-dot-cycle"></span>cycle
+                <span class="wb-dot wb-dot-unreachable"></span>unreachable
+                <span class="wb-dot wb-dot-undefined"></span>undefined
+              </span>
+              <span class="wb-spacer"></span>
+              <button id="dg-copy-dot-btn" type="button" class="button button-outline button-sm">Copy DOT</button>
+            </div>
+            <div id="deps-output" class="wb-svg-canvas"></div>
+          </div>
+
+          <!-- First / Follow / Cycles -->
+          <div class="tab-body" data-panel="analysis">
+            <div id="analysis-output" class="wb-scroll-pad"></div>
+          </div>
+
+          <!-- Linter -->
+          <div class="tab-body" data-panel="linter">
+            <div id="linter-output" class="wb-scroll-pad"></div>
+          </div>
+
+          <!-- Playground -->
+          <div class="tab-body" data-panel="playground">
+            <div class="wb-panel-controls">
+              <label class="wb-inline-label" for="pg-rule-select">Entry</label>
+              <select id="pg-rule-select" class="wb-select"></select>
+              <label class="wb-check"><input id="pg-rules-only" type="checkbox" checked> Rules only</label>
+              <span class="wb-spacer"></span>
+              <span id="pg-stats" class="wb-muted"></span>
+            </div>
+            <textarea id="pg-input" class="wb-pg-input" spellcheck="false" placeholder="Enter sample input to parse…" aria-label="Sample input"></textarea>
+            <div class="wb-pg-tabs">
+              <div class="tab-buttons wb-tab-bar" role="tablist" id="playground-tabs">
+                <button type="button" class="tab-button active" data-subtab="result" role="tab">Result</button>
+                <button type="button" class="tab-button" data-subtab="trace" role="tab">Trace</button>
+                <button type="button" class="tab-button" data-subtab="diagnose" role="tab">Diagnose</button>
+              </div>
+              <div class="tab-bodies wb-tab-bodies">
+                <div id="pg-result" class="tab-body active wb-pg-output" data-subpanel="result"></div>
+                <div id="pg-trace" class="tab-body wb-pg-output" data-subpanel="trace"></div>
+                <div id="pg-diagnose" class="tab-body wb-pg-output" data-subpanel="diagnose"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom VS Code-style status bar -->
+    <footer class="wb-statusbar">
+      <span id="compile-stats">Ready</span>
+      <div class="wb-statusbar-right">
+        <span id="status-toast" class="wb-toast" hidden></span>
+        <span id="selected-rule-status"></span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Syntax Help Dialog -->
+  <dialog id="help-dialog" class="wb-dialog">
+    <div class="wb-dialog-header">
+      <h2>PEG / EBNF Syntax Reference</h2>
+      <button type="button" class="wb-dialog-close" data-close="help-dialog" aria-label="Close">&times;</button>
+    </div>
+    <div class="wb-help-body">
+      <table class="wb-help-table">
+        <thead>
+          <tr><th>Construct</th><th>Syntax</th><th>Example</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Rule</td><td><code>name &lt;- expr</code> (also <code>=</code> or <code>::=</code>)</td><td><code>num &lt;- digit+</code></td></tr>
+          <tr><td>Parameterized rule</td><td><code>name(p1, p2) &lt;- expr</code></td><td><code>wrap(p) &lt;- '(' p ')'</code></td></tr>
+          <tr><td>Ordered choice</td><td><code>a / b</code> (also <code>a | b</code>)</td><td><code>bool &lt;- 'true' / 'false'</code></td></tr>
+          <tr><td>Sequence</td><td><code>a b c</code></td><td><code>pair &lt;- key ':' val</code></td></tr>
+          <tr><td>Lookahead</td><td><code>&amp;expr</code> (and), <code>!expr</code> (not)</td><td><code>!eof any</code></td></tr>
+          <tr><td>Quantifiers</td><td><code>*</code>, <code>+</code>, <code>?</code>, <code>{n}</code>, <code>{m,n}</code>, <code>{m,}</code></td><td><code>digit{2,4}</code></td></tr>
+          <tr><td>Separated list</td><td><code>elem % sep</code></td><td><code>item % ','</code></td></tr>
+          <tr><td>String literal</td><td><code>'text'</code>, <code>"text"</code>, suffix <code>i</code></td><td><code>'select'i</code></td></tr>
+          <tr><td>Character class</td><td><code>[...]</code>, negated <code>[^...]</code></td><td><code>[a-zA-Z0-9_-]</code></td></tr>
+          <tr><td>Built-ins</td><td colspan="2"><code>any</code>, <code>digit</code>, <code>letter</code>, <code>word</code>, <code>whitespace</code>, <code>uppercase</code>, <code>lowercase</code>, <code>newline</code>, <code>eof</code>, <code>epsilon</code>, <code>failure('msg')</code></td></tr>
+          <tr><td><code>@trim</code></td><td><code>@trim</code>, <code>@trim(p)</code>, <code>@trim(l, r)</code>, <code>before:/after:</code></td><td><code>num@trim(ws)</code></td></tr>
+          <tr><td><code>@flatten</code></td><td><code>@flatten</code>, <code>@flatten('msg')</code>, <code>message:</code></td><td><code>digit+@flatten('num')</code></td></tr>
+          <tr><td><code>@token</code></td><td><code>@token</code></td><td><code>word+@token</code></td></tr>
+          <tr><td><code>@end</code></td><td><code>@end</code>, <code>@end('msg')</code>, <code>message:</code></td><td><code>expr@end('EOF')</code></td></tr>
+          <tr><td><code>@skip</code></td><td><code>@skip(b)</code>, <code>@skip(b, a)</code>, <code>before:/after:</code></td><td><code>val@skip('(', ')')</code></td></tr>
+          <tr><td><code>@label</code></td><td><code>@label('name')</code>, <code>label:</code></td><td><code>digit+@label('int')</code></td></tr>
+          <tr><td>Comments</td><td><code>// line</code>, <code># line</code>, <code>/* block */</code></td><td><code>// ignored</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="wb-dialog-footer">
+      <button type="button" class="button button-sm" data-close="help-dialog">Close</button>
+    </div>
+  </dialog>
+
+  <!-- About Dialog -->
+  <dialog id="about-dialog" class="wb-dialog wb-dialog-sm">
+    <div class="wb-dialog-header">
+      <div class="wb-about-title">
+        <img src="../shared/petitparser.png" alt="PetitParser" class="wb-about-logo">
+        <h2>Grammar Workbench</h2>
+      </div>
+      <button type="button" class="wb-dialog-close" data-close="about-dialog" aria-label="Close">&times;</button>
+    </div>
+    <div class="wb-about-body">
+      <p>An interactive browser workbench for authoring, importing, decompiling, analyzing, and visualizing <strong>PetitParser</strong> grammars.</p>
+      <h3>References</h3>
+      <ul class="wb-about-links">
+        <li><a href="https://scg.unibe.ch/archive/papers/Reng10cDynamicGrammars.pdf" target="_blank" rel="noopener">Practical Dynamic Grammars for Dynamic Languages</a> (DYLA 2010)</li>
+        <li><a href="https://petitparser.github.io/" target="_blank" rel="noopener">PetitParser Website</a></li>
+        <li><a href="https://github.com/petitparser/dart-petitparser" target="_blank" rel="noopener">PetitParser on GitHub</a></li>
+        <li><a href="../index.html">PetitParser Interactive Examples</a></li>
+        <li><a href="https://github.com/petitparser/dart-petitparser-examples/blob/main/lib/workbench.dart" target="_blank" rel="noopener">Workbench Source (<code>lib/workbench.dart</code>)</a></li>
+      </ul>
+    </div>
+    <div class="wb-dialog-footer">
+      <button type="button" class="button button-sm" data-close="about-dialog">Close</button>
+    </div>
+  </dialog>
+
+  <!-- Import Dialog -->
+  <dialog id="import-dialog" class="wb-dialog">
+    <div class="wb-dialog-header">
+      <h2>Import Grammar</h2>
+      <button type="button" class="wb-dialog-close" data-close="import-dialog" aria-label="Close">&times;</button>
+    </div>
+    <p class="wb-muted">Paste or open a <code>.peg</code>/<code>.ebnf</code> grammar or a Dart <code>GrammarDefinition</code> class (parsed via <code>lib/dart.dart</code>).</p>
+    <div class="wb-dialog-controls">
+      <label class="wb-inline-label" for="import-format">Format</label>
+      <select id="import-format" class="wb-select">
+        <option value="auto">Auto-detect</option>
+        <option value="peg">PEG / EBNF</option>
+        <option value="dart">Dart GrammarDefinition</option>
+      </select>
+      <input id="import-file" type="file" accept=".peg,.ebnf,.dart,.txt" hidden>
+      <label for="import-file" class="button button-outline button-sm wb-file-btn">Choose File…</label>
+      <span id="import-file-name" class="wb-muted">No file chosen</span>
+    </div>
+    <textarea id="import-textarea" class="wb-modal-textarea" spellcheck="false" placeholder="Paste PEG/EBNF or Dart GrammarDefinition code…"></textarea>
+    <div id="import-error" class="wb-error" hidden></div>
+    <div class="wb-dialog-footer">
+      <button type="button" class="button button-outline button-sm" data-close="import-dialog">Cancel</button>
+      <button id="import-apply-btn" type="button" class="button button-sm">Import Grammar</button>
+    </div>
+  </dialog>
+
+  <!-- Export Dialog -->
+  <dialog id="export-dialog" class="wb-dialog">
+    <div class="wb-dialog-header">
+      <h2>Export Grammar</h2>
+      <button type="button" class="wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
+    </div>
+    <div class="tab-buttons wb-tab-bar" id="export-tabs">
+      <button type="button" class="tab-button active" data-export="dart">Dart 3</button>
+      <button type="button" class="tab-button" data-export="peg">PEG / EBNF</button>
+      <button type="button" class="tab-button" data-export="svg">Railroad SVG</button>
+      <button type="button" class="tab-button" data-export="dot">Graphviz DOT</button>
+      <button type="button" class="tab-button" data-export="mermaid">Mermaid</button>
+      <button type="button" class="tab-button" data-export="share">Share URL</button>
+    </div>
+    <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
+    <div class="wb-dialog-footer">
+      <button id="export-download-btn" type="button" class="button button-outline button-sm">Download File</button>
+      <button id="export-copy-btn" type="button" class="button button-sm">Copy to Clipboard</button>
+    </div>
+  </dialog>
+
+  <script src="workbench.dart.js"></script>
+</body>
+</html>
