@@ -479,5 +479,30 @@ expr = '(' expr ')' / 'x'
       check(exprEntry.elapsedMicroseconds)
           .isLessOrEqual(startEntry.elapsedMicroseconds + 10000);
     });
+
+    test('supports customParser (e.g. optimized) and custom maxSteps', () {
+      final model = parsePeg('''
+start = expr eof
+expr = (digit+ / 'x')
+''');
+      final compiled = compileGrammar(model);
+      final optimized = optimize(compiled.parser);
+      final res = runPlayground(
+        compiled,
+        '12345',
+        customParser: optimized,
+        maxSteps: 5000,
+      );
+      check(res.succeeded).isTrue;
+      check(res.stepLimitExceeded).isFalse;
+      final limited = runPlayground(
+        compiled,
+        '12345',
+        customParser: optimized,
+        maxSteps: 1,
+      );
+      check(limited.succeeded).isFalse;
+      check(limited.stepLimitExceeded).isTrue;
+    });
   });
 }

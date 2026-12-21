@@ -411,5 +411,23 @@ _unusedMacro(x) = x
       check(code.contains('_unusedMacro')).isFalse;
       check(parseDart(code).declarations).isNotEmpty;
     });
+
+    test(
+      'preserves block and line doc comments and escapes foreign actions',
+      () {
+        const peg = '''
+grammar ForeignDart(java)
+/* leading block comment */
+start = 'a'.where({ true }, message: 'bad */ msg').constant { 1 }.callCC { x }
+''';
+        final code = exportDartGrammar(parsePeg(peg));
+        check(code).contains('/* java .where');
+        check(code).contains('bad * / msg');
+        check(code).contains('/* java .constant');
+        check(code).contains('/* java .callCC');
+        check(code).contains('/// leading block comment');
+        check(parseDart(code).declarations).isNotEmpty;
+      },
+    );
   });
 }

@@ -1,4 +1,5 @@
 import 'compiler.dart';
+import 'exporter_utils.dart';
 import 'model.dart';
 
 /// Exports a [GrammarModel] as idiomatic Java PetitParser
@@ -235,7 +236,7 @@ final _javaImportLine = RegExp(
 );
 final _javaNonIdentChars = RegExp(r'[^A-Za-z0-9_]');
 final _javaWhitespaceSplit = RegExp(r'\s+');
-final _javaUnderscoresOnly = RegExp(r'^_+$');
+
 final _javaUnicodeBackslashes = RegExp(r'(\\+)(?=u)');
 
 void _splitJavaHeader(
@@ -354,39 +355,11 @@ const _javaReservedWords = <String>{
   'production',
 };
 
-Map<String, String> _buildJavaMethodNameMap(List<GrammarRule> rules) {
-  final map = <String, String>{};
-  final used = <String>{};
-  for (final rule in rules) {
-    var candidate = _sanitizeJavaIdentifier(rule.name);
-    if (!used.add(candidate)) {
-      var idx = 2;
-      while (!used.add('${candidate}_$idx')) {
-        idx++;
-      }
-      candidate = '${candidate}_$idx';
-    }
-    map[rule.name] = candidate;
-  }
-  return map;
-}
+Map<String, String> _buildJavaMethodNameMap(List<GrammarRule> rules) =>
+    buildUniqueNameMap(rules, (rule) => rule.name, _sanitizeJavaIdentifier);
 
-Map<String, String> _buildJavaParamMap(List<String> params) {
-  final map = <String, String>{};
-  final used = <String>{};
-  for (final p in params) {
-    var candidate = _sanitizeJavaIdentifier(p);
-    if (!used.add(candidate)) {
-      var idx = 2;
-      while (!used.add('${candidate}_$idx')) {
-        idx++;
-      }
-      candidate = '${candidate}_$idx';
-    }
-    map[p] = candidate;
-  }
-  return map;
-}
+Map<String, String> _buildJavaParamMap(List<String> params) =>
+    buildUniqueNameMap(params, (p) => p, _sanitizeJavaIdentifier);
 
 String _sanitizeJavaIdentifier(String raw) {
   var cleaned = raw.replaceAll('-', '_').replaceAll(_javaNonIdentChars, '_');
@@ -465,18 +438,12 @@ bool _canUseJavaClassLiteral(String type, Set<String> typeParams) {
   return _javaClassLiteralType.hasMatch(trimmed);
 }
 
-String _sanitizeJavaClassName(String raw) {
-  final cleaned = raw.replaceAll(_javaNonIdentChars, '');
-  if (cleaned.isEmpty) return 'CustomGrammarDefinition';
-  if (_javaUnderscoresOnly.hasMatch(cleaned)) return 'G$cleaned';
-  final first = cleaned[0];
-  final startsWithDigit =
-      first.codeUnitAt(0) >= 0x30 && first.codeUnitAt(0) <= 0x39;
-  final base = startsWithDigit
-      ? 'G$cleaned'
-      : first.toUpperCase() + cleaned.substring(1);
-  return base == 'GrammarDefinition' ? 'CustomGrammarDefinition' : base;
-}
+String _sanitizeJavaClassName(String raw) => sanitizeExporterClassName(
+  raw,
+  nonIdentChars: _javaNonIdentChars,
+  fallback: 'CustomGrammarDefinition',
+  reserved: const {'GrammarDefinition'},
+);
 
 String _escapeJavaUnicodeInComment(String line) => line.replaceAllMapped(
   _javaUnicodeBackslashes,

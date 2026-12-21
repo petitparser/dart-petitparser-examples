@@ -173,6 +173,7 @@ String renderDependencyGraphSvg(
   DependencyGraphModel depGraph, {
   DependencyLayoutKind layout = DependencyLayoutKind.layered,
   String? selectedRule,
+  String idPrefix = 'dg',
 }) {
   final graph = depGraph.graph;
   if (graph.vertices.isEmpty) {
@@ -257,6 +258,9 @@ String renderDependencyGraphSvg(
   final width = maxX + pad * 2;
   final height = maxY + pad * 2;
 
+  final safePrefix = escapeHtmlAttr(idPrefix);
+  final arrowId = '$safePrefix-arrow';
+  final arrowCycleId = '$safePrefix-arrow-cycle';
   final out = StringBuffer()
     ..writeln(
       '<svg class="dg-svg" xmlns="http://www.w3.org/2000/svg" '
@@ -266,11 +270,11 @@ String renderDependencyGraphSvg(
     ..writeln('<style>$_dgStyles</style>')
     ..writeln(
       '<defs>'
-      '<marker id="dg-arrow" viewBox="0 0 10 10" refX="9" refY="5" '
+      '<marker id="$arrowId" viewBox="0 0 10 10" refX="9" refY="5" '
       'markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
       '<path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>'
       '</marker>'
-      '<marker id="dg-arrow-cycle" viewBox="0 0 10 10" refX="9" refY="5" '
+      '<marker id="$arrowCycleId" viewBox="0 0 10 10" refX="9" refY="5" '
       'markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
       '<path d="M 0 1 L 10 5 L 0 9 z" fill="#d9534f"/>'
       '</marker>'
@@ -289,7 +293,7 @@ String renderDependencyGraphSvg(
         srcScc != null &&
         srcScc == depGraph.sccIndex[edge.target];
     final edgeClass = isCycleEdge ? 'dg-edge dg-edge-cycle' : 'dg-edge';
-    final marker = isCycleEdge ? 'url(#dg-arrow-cycle)' : 'url(#dg-arrow)';
+    final marker = isCycleEdge ? 'url(#$arrowCycleId)' : 'url(#$arrowId)';
 
     if (edge.source == edge.target) {
       final s = sizeOf(edge.source);

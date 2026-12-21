@@ -605,5 +605,67 @@ class RangeCaretDef extends GrammarDefinition<Object?> {
       check(runPlayground(compiled, 'Z').succeeded).isTrue;
       check(runPlayground(compiled, '0').succeeded).isFalse;
     });
+
+    test('decodes raw, triple-quoted, escaped, and interpolated literals', () {
+      const dartSrc = r'''
+class LiteralsDef extends GrammarDefinition<Object?> {
+  static const _prefix = 'hi';
+  static const _raw = r'\n\t';
+  static const _esc = '\x41\u0042\u{1F600}\n\r\t\b\f\v\$';
+  static const _tri = """ab
+cd""";
+  @override
+  Parser<Object?> start() =>
+      string('$_prefix!') &
+      string(_raw) &
+      string(_esc) &
+      string(_tri) &
+      char(String.fromCharCode(0x0A)) &
+      digit().repeat(1, 3);
+}
+''';
+      final model = importDartGrammar(dartSrc);
+      check(model.ruleByName('start')).isNotNull();
+      final seq = model.ruleByName('start')!.expression as SequenceExpr;
+      check((seq.children[0] as StringLiteralExpr).value).equals('hi!');
+      check((seq.children[1] as StringLiteralExpr).value).equals(r'\n\t');
+      check((seq.children[2] as StringLiteralExpr).value)
+          .equals('AB\u{1F600}\n\r\t\b\f\v\$');
+      check((seq.children[3] as StringLiteralExpr).value).equals('ab\ncd');
+      check((seq.children[4] as StringLiteralExpr).value).equals('\n');
+    });
+
+    test(
+      'infers types across cast, pick, permute, separated, and optional',
+      () {
+        const dartSrc = r'''
+class TypesDef extends GrammarDefinition<Object?> {
+  Parser<int> num() => digit().plus().flatten().map(int.parse);
+  Parser<Object?> casted() => ref0(num).cast<num>();
+  Parser<Object?> castedList() => ref0(num).plus().castList<int>();
+  Parser<Object?> picked() => (char('(') & ref0(num) & char(')')).pick(1);
+  Parser<Object?> permuted() => (char('a') & char('b')).permute([1, 0]);
+  Parser<Object?> sep() => ref0(num).plusSeparated(char(','));
+  Parser<Object?> opt() => ref0(num).optional();
+  Parser<Object?> look() => char('x').and();
+  Parser<Object?> start() =>
+      ref0(casted) / ref0(castedList) / ref0(picked) / ref0(permuted) /
+      ref0(sep) / ref0(opt) / ref0(look);
+}
+''';
+        final model = importDartGrammar(dartSrc);
+        check(model.ruleByName('num')?.type).equals('int');
+        check(model.ruleByName('casted')?.type).isNull;
+        check(model.ruleByName('picked')?.type).isNull;
+        check(model.ruleByName('sep')?.type).isNull;
+        check(model.ruleByName('casted')?.expression).isA<ActionExpr>();
+        check(model.ruleByName('castedList')?.expression).isA<ActionExpr>();
+        check(model.ruleByName('picked')?.expression).isA<PickExpr>();
+        check(model.ruleByName('permuted')?.expression).isA<PermuteExpr>();
+        check(model.ruleByName('sep')?.expression).isA<SeparatedExpr>();
+        check(model.ruleByName('opt')?.expression).isA<OptionalExpr>();
+        check(model.ruleByName('look')?.expression).isA<LookaheadExpr>();
+      },
+    );
   });
 }

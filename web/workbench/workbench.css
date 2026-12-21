@@ -1190,7 +1190,7 @@ button.wb-term-pill-btn:active {
 }
 
 /* PEG syntax highlighting tokens (caret-safe: uniform glyph widths matching textarea) */
-.hl-comment { color: #116329; font-style: italic; }
+.hl-comment { color: #116329; }
 .hl-rule {
   color: #0550ae;
   text-decoration: underline;
@@ -2335,4 +2335,143 @@ label.wb-file-btn {
   #help-btn {
     display: none;
   }
+}
+
+/* --- Editor Line-Number Gutter --- */
+.wb-editor-shell {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+.wb-editor-gutter {
+  flex: none;
+  min-width: 3.6rem;
+  padding: 12px 8px 12px 10px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: right;
+  white-space: pre;
+  color: #94a3b8;
+  background: #f8fafc;
+  border-right: 1px solid var(--color-border-light);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wb-error.wb-error-clickable {
+  cursor: pointer;
+}
+
+.wb-error.wb-error-clickable:hover {
+  text-decoration: underline dotted;
+}
+
+/* --- SVG Zoom Controls --- */
+.wb-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.wb-zoom-group > button {
+  min-width: 2.6rem;
+  padding-inline: 0.55rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-zoom-group > button.wb-zoom-label {
+  min-width: 4.8rem;
+}
+
+/* --- Export Warning Banner --- */
+.wb-export-warning {
+  flex: none;
+  margin-bottom: 0.8rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid #f0c36d;
+  border-radius: 4px;
+  background: #fff8eb;
+  color: #8a5300;
+  font-size: 1.2rem;
+  line-height: 1.4;
+}
+
+/* --- Save As Dialog Input --- */
+input.wb-save-as-input {
+  display: block;
+  width: 100%;
+  margin-top: 0.45rem;
+  margin-bottom: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  color: var(--color-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+/* --- Collapsible AST Tree in Playground Result --- */
+.wb-result-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.wb-ast-tree {
+  padding: 0.45rem 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 1.2rem;
+  line-height: 1.45;
+  color: #1e293b;
+}
+
+.wb-ast-node {
+  margin: 0.08rem 0;
+}
+
+.wb-ast-summary {
+  cursor: pointer;
+  padding: 0.08rem 0.3rem;
+  border-radius: 3px;
+  list-style-position: inside;
+  user-select: none;
+}
+
+.wb-ast-summary:hover {
+  background: #eef5fb;
+}
+
+.wb-ast-children {
+  margin-left: 1.6rem;
+  padding-left: 0.6rem;
+  border-left: 1px solid #e2e8f0;
+}
+
+.wb-ast-leaf {
+  padding: 0.06rem 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+.wb-ast-index {
+  color: #94a3b8;
+  font-size: 1.1rem;
+  margin-right: 0.45rem;
+}
+
+.wb-ast-type {
+  color: #64748b;
+  font-size: 1.1rem;
+}
+
+/* --- Coalesced Backtrack Heat Run --- */
+.wb-heat-cell-run {
+  min-width: auto;
+  padding-inline: 0.4rem;
 }

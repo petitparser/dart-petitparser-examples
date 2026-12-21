@@ -220,6 +220,8 @@ final class CompiledGrammar {
   Map<String, int>? _ruleLintCountsAllCache;
   final Map<String, bool> _ruleNullableCache = {};
   final Map<(String?, bool), _InstrumentedTarget> _playgroundCache = {};
+  final Expando<Map<bool, _InstrumentedTarget>> _customPlaygroundCache =
+      Expando<Map<bool, _InstrumentedTarget>>();
 
   /// Lazily computed [LinterType.info] hints across the root parser graph.
   List<LinterIssue> get infoLintIssues =>
@@ -414,6 +416,25 @@ final class CompiledGrammar {
     );
     return holder;
   });
+
+  _InstrumentedTarget _getOrBuildCustomInstrumented(
+    Parser<Object?> customParser,
+    bool labeledOnly,
+  ) {
+    final byLabeled = _customPlaygroundCache[customParser] ??=
+        <bool, _InstrumentedTarget>{};
+    return byLabeled.putIfAbsent(labeledOnly, () {
+      final ruleNames = rules.keys.toSet();
+      final holder = _InstrumentedTarget(customParser);
+      holder.instrumented = _buildFusedInstrumentedParser(
+        customParser,
+        holder: holder,
+        ruleNames: ruleNames,
+        labeledOnly: labeledOnly,
+      );
+      return holder;
+    });
+  }
 }
 
 final List<LinterRule> _eagerLinterRules = List<LinterRule>.unmodifiable(

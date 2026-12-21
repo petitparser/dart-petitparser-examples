@@ -8,6 +8,8 @@ import 'package:petitparser_examples/src/workbench/diagnostics.dart';
 import 'package:petitparser_examples/src/workbench/escaping.dart';
 import 'package:web/web.dart';
 
+import 'helpers.dart';
+
 /// Manages lazy rendering and delegated events for the 6 Playground subtabs
 /// (`result`, `trace`, `diagnose`, `profile`, `backtrack`, `progress`).
 final class PlaygroundViews {
@@ -46,6 +48,7 @@ final class PlaygroundViews {
   String _effectiveRule = '';
   String _profileSortBy = 'time';
   bool showProfileBadges = true;
+  bool _astTreeMode = true;
 
   final Set<String> _dirtySubtabs = {
     'result',
@@ -152,6 +155,26 @@ final class PlaygroundViews {
   void _handleResultClick(MouseEvent event) {
     final target = event.target as Element?;
     if (target == null) return;
+    if (target.closest('#result-view-toggle') != null) {
+      _astTreeMode = !_astTreeMode;
+      final result = _result;
+      if (result != null) _renderResult(result, _input, _effectiveRule);
+      return;
+    }
+    if (target.closest('#result-expand-all') != null) {
+      final nodes = pgResult.querySelectorAll('details.wb-ast-node');
+      for (var i = 0; i < nodes.length; i++) {
+        (nodes.item(i) as HTMLDetailsElement).open = true;
+      }
+      return;
+    }
+    if (target.closest('#result-collapse-all') != null) {
+      final nodes = pgResult.querySelectorAll('details.wb-ast-node');
+      for (var i = 0; i < nodes.length; i++) {
+        (nodes.item(i) as HTMLDetailsElement).open = false;
+      }
+      return;
+    }
     final ruleEl = target.closest('[data-rule]');
     if (ruleEl != null) {
       final rule = ruleEl.getAttribute('data-rule');
@@ -316,11 +339,15 @@ final class PlaygroundViews {
   void _handleBacktrackClick(MouseEvent event) {
     final target = event.target as Element?;
     if (target == null) return;
-    final el = target.closest('[data-pos]');
+    final el = target.closest('[data-start][data-stop], [data-pos]');
     if (el == null) return;
+    final start = int.tryParse(el.getAttribute('data-start') ?? '');
+    final stop = int.tryParse(el.getAttribute('data-stop') ?? '');
     final pos = int.tryParse(el.getAttribute('data-pos') ?? '');
     final rule = el.getAttribute('data-rule');
-    if (pos != null) {
+    if (start != null && stop != null) {
+      onHighlightInputRange(start, stop);
+    } else if (pos != null) {
       onHighlightInputRange(pos, (pos + 1).clamp(0, _input.length));
     }
     if (rule != null) onSelectRule(rule);
@@ -377,6 +404,68 @@ final class PlaygroundViews {
     return format(value, 0);
   }
 
+  String _formatResultTreeHtml(Object? value) {
+    var nodes = 0;
+    String renderLeaf(Object? v) {
+      if (v is Token) {
+        return '<button type="button" class="wb-result-token" '
+            'data-start="${v.start}" data-stop="${v.stop}" '
+            'title="Select input [${v.start}..${v.stop}]">'
+            '${escapeHtmlText(v.toString())}</button>';
+      }
+      return escapeHtmlText(v.toString());
+    }
+
+    String format(Object? v, int depth, String? indexPrefix) {
+      final idxHtml = indexPrefix == null
+          ? ''
+          : '<span class="wb-ast-index">$indexPrefix</span>';
+      if (nodes >= _maxResultNodes) {
+        return '<div class="wb-ast-leaf">$idxHtml'
+            '<span class="wb-muted">…</span></div>';
+      }
+      nodes++;
+      if (v is SeparatedList || v is List) {
+        final items = v is SeparatedList ? v.sequential.toList() : v as List;
+        final kind = v is SeparatedList ? 'SeparatedList' : 'List';
+        if (items.isEmpty) {
+          return '<div class="wb-ast-leaf">$idxHtml'
+              '<span class="wb-ast-type">$kind (0)</span> []</div>';
+        }
+        if (depth >= _maxResultDepth) {
+          return '<div class="wb-ast-leaf">$idxHtml'
+              '<span class="wb-ast-type">$kind (${items.length})</span> '
+              '<span class="wb-muted">[…]</span></div>';
+        }
+        final openAttr = depth < 2 ? ' open' : '';
+        final buf = StringBuffer()
+          ..write('<details class="wb-ast-node"$openAttr>')
+          ..write(
+            '<summary class="wb-ast-summary">$idxHtml'
+            '<span class="wb-ast-type">$kind (${items.length})</span>'
+            '</summary>',
+          )
+          ..write('<div class="wb-ast-children">');
+        for (var i = 0; i < items.length; i++) {
+          if (nodes >= _maxResultNodes) {
+            final remaining = items.length - i;
+            buf.write(
+              '<div class="wb-ast-leaf"><span class="wb-muted">'
+              '… (+$remaining more)</span></div>',
+            );
+            break;
+          }
+          buf.write(format(items[i], depth + 1, '[$i]'));
+        }
+        buf.write('</div></details>');
+        return buf.toString();
+      }
+      return '<div class="wb-ast-leaf">$idxHtml${renderLeaf(v)}</div>';
+    }
+
+    return '<div class="wb-ast-tree">${format(value, 0, null)}</div>';
+  }
+
   void _renderResult(
     PlaygroundResult result,
     String input,
@@ -387,6 +476,18 @@ final class PlaygroundViews {
       final trailing = endPos < input.length
           ? ' <span class="wb-muted">(${input.length - endPos} trailing)</span>'
           : '';
+      final isTreeCapable =
+          result.value is List || result.value is SeparatedList;
+      final toolbarHtml = isTreeCapable
+          ? '<span class="wb-result-toolbar">'
+                '${_astTreeMode ? '<button type="button" class="button button-outline button-sm" id="result-expand-all">Expand</button><button type="button" class="button button-outline button-sm" id="result-collapse-all">Collapse</button>' : ''}'
+                '<button type="button" class="button button-outline button-sm" id="result-view-toggle">'
+                '${_astTreeMode ? 'Raw' : 'Tree'}</button>'
+                '</span>'
+          : '';
+      final bodyHtml = isTreeCapable && _astTreeMode
+          ? _formatResultTreeHtml(result.value)
+          : '<pre>${_formatResultValueHtml(result.value)}</pre>';
       pgResult.innerHTML =
           '<div class="wb-pg-header">'
                   '<span class="wb-trace-ok"><strong>Success</strong></span>'
@@ -397,8 +498,9 @@ final class PlaygroundViews {
                   'data-start="0" data-stop="$endPos" '
                   'title="Select matched input">[0..$endPos]</button>'
                   '$trailing'
+                  '$toolbarHtml'
                   '</div>'
-                  '<pre>${_formatResultValueHtml(result.value)}</pre>'
+                  '$bodyHtml'
               .toJS;
     } else {
       final loc = result.failureLocation;
@@ -646,39 +748,45 @@ final class PlaygroundViews {
       }
     }
 
+    final runs = input.isNotEmpty && result.positionHits.isNotEmpty
+        ? coalesceBacktrackRuns(
+            input,
+            result.positionHits,
+            maxPosHits,
+            maxRuns: 256,
+          )
+        : const <BacktrackHeatRun>[];
     final peakReparses = maxPosHits > 1 ? maxPosHits - 1 : 0;
+    final groupedNote = runs.isNotEmpty && input.length > runs.length
+        ? ' · <span class="wb-muted">Grouped into ${runs.length} spans</span>'
+        : '';
     final out = StringBuffer()
       ..writeln(
         '<div class="wb-diag-toolbar">'
         '<span><strong>$totalDuplicates</strong> redundant activation(s) · '
-        '${peakReparses > 0 ? 'Peak re-parses: <strong>$peakReparses</strong> at offset <strong>$hottestPos</strong>' : 'No redundant re-parses'}</span>'
+        '${peakReparses > 0 ? 'Peak re-parses: <strong>$peakReparses</strong> at offset <strong>$hottestPos</strong>' : 'No redundant re-parses'}'
+        '$groupedNote</span>'
         '</div>',
       );
 
-    if (input.isNotEmpty && result.positionHits.isNotEmpty) {
+    if (runs.isNotEmpty) {
       out.writeln('<div class="wb-heat-strip">');
-      final denom = math.max(1, maxPosHits - 1);
-      for (var i = 0; i < input.length; i++) {
-        final hits = i < result.positionHits.length
-            ? result.positionHits[i]
-            : 0;
-        final heatCls = hits <= 1 || maxPosHits <= 1
-            ? ''
-            : ' wb-heat-${(((hits - 1) / denom) * 4).round().clamp(0, 4) + 1}';
-        final ch = switch (input[i]) {
-          '\n' => '↵',
-          '\r' => '␍',
-          '\t' => '⇥',
-          ' ' => '·',
-          final c => c,
-        };
-        final hitDesc = hits > 1
-            ? '${hits - 1} redundant re-parse(s)'
-            : (hits == 1 ? 'visited once' : 'unvisited');
+      for (final run in runs) {
+        final heatCls = run.heatLevel == 0 ? '' : ' wb-heat-${run.heatLevel}';
+        final isMulti = run.stop - run.start > 1;
+        final runCls = isMulti ? ' wb-heat-cell-run' : '';
+        final hitDesc = run.maxHits > 1
+            ? 'peak ${run.maxHits - 1} redundant re-parse(s)'
+            : (run.maxHits == 1 ? 'visited once' : 'unvisited');
+        final spanLabel = isMulti
+            ? 'Offsets [${run.start}..${run.stop}]'
+            : 'Offset ${run.start}';
         out.write(
-          '<button type="button" class="wb-heat-cell$heatCls" data-pos="$i" '
-          'title="Offset $i (${escapeHtmlAttr(ch)}): $hitDesc">'
-          '${escapeHtmlText(ch)}</button>',
+          '<button type="button" class="wb-heat-cell$heatCls$runCls" '
+          'data-start="${run.start}" data-stop="${run.stop}" '
+          'data-pos="${run.start}" '
+          'title="${escapeHtmlAttr('$spanLabel (${run.preview}): $hitDesc')}">'
+          '${escapeHtmlText(run.preview)}</button>',
         );
       }
       out.writeln('</div>');

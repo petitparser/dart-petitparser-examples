@@ -1,4 +1,5 @@
 import 'compiler.dart';
+import 'exporter_utils.dart';
 import 'model.dart';
 
 /// Exports a [GrammarModel] as idiomatic Dart 3 `GrammarDefinition` source code.
@@ -307,8 +308,6 @@ const _dartReservedWords = <String>{
   'with',
 };
 
-final _underscoresOnly = RegExp(r'^_+$');
-
 List<GrammarRule> _pruneUnusedPrivateMacros(List<GrammarRule> rules) {
   final referenced = <String>{};
   void collectRefs(GrammarExpr expr) {
@@ -339,39 +338,15 @@ List<GrammarRule> _pruneUnusedPrivateMacros(List<GrammarRule> rules) {
 Map<String, String> _buildDartNameMap(
   List<GrammarRule> rules, {
   bool reserveStart = false,
-}) {
-  final map = <String, String>{};
-  final used = <String>{if (reserveStart) 'start'};
-  for (final rule in rules) {
-    var candidate = _sanitizeDartIdentifier(rule.name);
-    if (!used.add(candidate)) {
-      var idx = 2;
-      while (!used.add('${candidate}_$idx')) {
-        idx++;
-      }
-      candidate = '${candidate}_$idx';
-    }
-    map[rule.name] = candidate;
-  }
-  return map;
-}
+}) => buildUniqueNameMap(
+  rules,
+  (rule) => rule.name,
+  _sanitizeDartIdentifier,
+  reserved: {if (reserveStart) 'start'},
+);
 
-Map<String, String> _buildDartParamMap(List<String> paramNames) {
-  final map = <String, String>{};
-  final used = <String>{};
-  for (final name in paramNames) {
-    var candidate = _sanitizeDartIdentifier(name);
-    if (!used.add(candidate)) {
-      var idx = 2;
-      while (!used.add('${candidate}_$idx')) {
-        idx++;
-      }
-      candidate = '${candidate}_$idx';
-    }
-    map[name] = candidate;
-  }
-  return map;
-}
+Map<String, String> _buildDartParamMap(List<String> paramNames) =>
+    buildUniqueNameMap(paramNames, (name) => name, _sanitizeDartIdentifier);
 
 String _sanitizeDartDocLine(String line) {
   // Escape square brackets outside inline backtick code spans to avoid
@@ -402,27 +377,7 @@ String _formatDartGeneric(String? raw) {
 String _sanitizeDartIdentifier(String raw) {
   // Convert kebab-case segments to lowerCamelCase (e.g. `date-time` -> `dateTime`)
   // while keeping leading underscores for private rules.
-  var leadingUnderscores = 0;
-  while (leadingUnderscores < raw.length &&
-      raw.codeUnitAt(leadingUnderscores) == 0x5F) {
-    leadingUnderscores++;
-  }
-  final prefix = raw.substring(0, leadingUnderscores);
-  final body = raw.substring(leadingUnderscores);
-  final parts = body.split('-');
-  final camel = StringBuffer(prefix);
-  for (var i = 0; i < parts.length; i++) {
-    final part = parts[i].replaceAll(_nonIdentChars, '_');
-    if (part.isEmpty) continue;
-    if (i > 0 && camel.length > leadingUnderscores) {
-      camel
-        ..write(part[0].toUpperCase())
-        ..write(part.substring(1));
-    } else {
-      camel.write(part);
-    }
-  }
-  var cleaned = camel.toString();
+  var cleaned = kebabToLowerCamel(raw, _nonIdentChars);
   if (cleaned.isEmpty) return 'rule';
   final first = cleaned.codeUnitAt(0);
   if (first >= 0x30 && first <= 0x39) {
@@ -434,18 +389,12 @@ String _sanitizeDartIdentifier(String raw) {
   return cleaned;
 }
 
-String _sanitizeClassName(String raw) {
-  final cleaned = raw.replaceAll(_nonIdentChars, '');
-  if (cleaned.isEmpty) return 'GrammarDefinitionImpl';
-  if (_underscoresOnly.hasMatch(cleaned)) return 'G$cleaned';
-  final first = cleaned[0];
-  final startsWithDigit =
-      first.codeUnitAt(0) >= 0x30 && first.codeUnitAt(0) <= 0x39;
-  final base = startsWithDigit
-      ? 'G$cleaned'
-      : first.toUpperCase() + cleaned.substring(1);
-  return base == 'GrammarDefinition' ? 'CustomGrammarDefinition' : base;
-}
+String _sanitizeClassName(String raw) => sanitizeExporterClassName(
+  raw,
+  nonIdentChars: _nonIdentChars,
+  fallback: 'GrammarDefinitionImpl',
+  reserved: const {'GrammarDefinition'},
+);
 
 /// Infers `map` vs `map2`..`map9` arity from a Dart lambda expression string.
 ///
@@ -849,11 +798,7 @@ String _formatForeignActionComment(String lang, ActionExpr action) {
   return '/* $lang $desc */';
 }
 
-String _sanitizeBlockComment(String text) => text
-    .replaceAll('/*', '/ *')
-    .replaceAll('*/', '* /')
-    .replaceAll('\r\n', ' ')
-    .replaceAll('\n', ' ');
+String _sanitizeBlockComment(String text) => sanitizeBlockComment(text);
 
 String _emitExpr(
   GrammarExpr expr, {

@@ -554,5 +554,34 @@ start = digit+.flatten()
       check(diffCode)
           .contains("val startRule: Parser<Char> by def { char('S') }");
     });
+
+    test(
+      'handles reserved keywords, foreign Dart actions, and combinators',
+      () {
+        const peg = '''
+grammar KotlinCov(dart)
+header {
+import 'dart:math';
+}
+member {
+int x = 1;
+}
+// Block /* comment */ doc
+class = 'a'.where({ true }, message: 'ok').constant { 1 }.callCC { (c) => c }.trim().skip('(', ')').label('lbl')
+fun = digit+.cast<int>() / letter*.castList<String>()
+start = class fun
+''';
+        final model = parsePeg(peg);
+        final code = exportKotlinGrammar(model);
+        check(code).contains('/* dart .where');
+        check(code).contains('/* dart .constant');
+        check(code).contains('/* dart .callCC');
+        check(code).contains('classRule');
+        check(code).contains('funRule');
+        check(code).contains('/ * comment * /');
+        check(code).contains('.trim()');
+        check(code).contains('.skip(');
+      },
+    );
   });
 }

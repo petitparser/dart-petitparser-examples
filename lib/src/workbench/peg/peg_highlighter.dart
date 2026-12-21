@@ -6,10 +6,15 @@ import 'peg_lexer.dart';
 /// Always emits the exact characters of [source] (HTML-escaped) so the output
 /// stays aligned with a transparent `<textarea>` overlay even on incomplete or
 /// syntactically invalid input. When [selectedRule] is provided, its rule
-/// definition and references receive selection highlight classes.
-String highlightPegHtml(String source, {String? selectedRule}) {
+/// definition and references receive selection highlight classes. Optionally
+/// accepts pre-lexed [tokens] from `lexPeg(source)` to avoid re-lexing.
+String highlightPegHtml(
+  String source, {
+  String? selectedRule,
+  List<PegToken>? tokens,
+}) {
   final out = StringBuffer();
-  final tokens = lexPeg(source);
+  final resolvedTokens = tokens ?? lexPeg(source);
 
   void emitSpan(String cssClass, int start, int end, {String? ruleAttr}) {
     out
@@ -28,7 +33,7 @@ String highlightPegHtml(String source, {String? selectedRule}) {
       ..write('</span>');
   }
 
-  for (final token in tokens) {
+  for (final token in resolvedTokens) {
     switch (token.kind) {
       case PegTokenKind.whitespace || PegTokenKind.other:
         out.write(escapeHtmlText(source.substring(token.start, token.end)));

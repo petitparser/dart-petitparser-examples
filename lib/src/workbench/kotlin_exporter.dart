@@ -1,4 +1,5 @@
 import 'compiler.dart';
+import 'exporter_utils.dart';
 import 'model.dart';
 
 /// Exports a [GrammarModel] as idiomatic Kotlin PetitParser
@@ -324,42 +325,13 @@ const _kotlinReservedWords = <String>{
 Map<String, String> _buildKotlinNameMap(
   List<GrammarRule> rules, {
   bool reserveStart = false,
-}) {
-  final map = <String, String>{};
-  final used = <String>{if (reserveStart) 'start'};
-  for (final rule in rules) {
-    var candidate = _sanitizeKotlinIdentifier(rule.name);
-    if (reserveStart && candidate == 'start') {
-      candidate = 'startRule';
-    }
-    if (!used.add(candidate)) {
-      var idx = 2;
-      while (!used.add('${candidate}_$idx')) {
-        idx++;
-      }
-      candidate = '${candidate}_$idx';
-    }
-    map[rule.name] = candidate;
-  }
-  return map;
-}
+}) => buildUniqueNameMap(rules, (rule) => rule.name, (raw) {
+  final candidate = _sanitizeKotlinIdentifier(raw);
+  return reserveStart && candidate == 'start' ? 'startRule' : candidate;
+}, reserved: {if (reserveStart) 'start'});
 
-Map<String, String> _buildKotlinParamMap(List<String> params) {
-  final map = <String, String>{};
-  final used = <String>{};
-  for (final p in params) {
-    var candidate = _sanitizeKotlinIdentifier(p);
-    if (!used.add(candidate)) {
-      var idx = 2;
-      while (!used.add('${candidate}_$idx')) {
-        idx++;
-      }
-      candidate = '${candidate}_$idx';
-    }
-    map[p] = candidate;
-  }
-  return map;
-}
+Map<String, String> _buildKotlinParamMap(List<String> params) =>
+    buildUniqueNameMap(params, (p) => p, _sanitizeKotlinIdentifier);
 
 String _sanitizeKotlinIdentifier(String raw) {
   var cleaned = raw.replaceAll('-', '_').replaceAll(_kotlinNonIdentChars, '_');
@@ -382,21 +354,14 @@ String _formatKotlinGeneric(String? raw) {
   return '<$trimmed>';
 }
 
-String _sanitizeKotlinClassName(String raw) {
-  final cleaned = raw.replaceAll(_kotlinNonIdentChars, '');
-  if (cleaned.isEmpty) return 'CustomGrammarDefinition';
-  if (_kotlinUnderscoresOnly.hasMatch(cleaned)) return 'G$cleaned';
-  final first = cleaned[0];
-  final startsWithDigit =
-      first.codeUnitAt(0) >= 0x30 && first.codeUnitAt(0) <= 0x39;
-  final base = startsWithDigit
-      ? 'G$cleaned'
-      : first.toUpperCase() + cleaned.substring(1);
-  return base == 'GrammarDefinition' ? 'CustomGrammarDefinition' : base;
-}
+String _sanitizeKotlinClassName(String raw) => sanitizeExporterClassName(
+  raw,
+  nonIdentChars: _kotlinNonIdentChars,
+  fallback: 'CustomGrammarDefinition',
+  reserved: const {'GrammarDefinition'},
+);
 
-String _sanitizeKotlinDocLine(String line) =>
-    line.replaceAll('/*', '/ *').replaceAll('*/', '* /');
+String _sanitizeKotlinDocLine(String line) => sanitizeBlockComment(line);
 
 String _formatKotlinForeignActionComment(String lang, ActionExpr action) {
   final safeCode = _sanitizeKotlinDocLine(

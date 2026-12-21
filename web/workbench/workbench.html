@@ -25,6 +25,9 @@
             <div id="menu-file-panel" class="wb-menu-popover wb-menu-root-file" popover="auto">
               <div class="wb-menu-list" role="menu" aria-labelledby="menu-file-btn">
                 <button id="menu-new-btn" type="button" class="wb-menu-item" role="menuitem">New</button>
+                <button id="menu-save-as-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Save As…</span><kbd class="wb-menu-kbd" data-kbd-mac="⇧⌘S" data-kbd-win="Ctrl+Shift+S">⇧⌘S</kbd>
+                </button>
                 <hr class="wb-menu-divider" aria-hidden="true">
                 <button id="menu-open-btn" type="button" class="wb-menu-item wb-submenu-trigger wb-anchor-open" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-submenu="menu-open-panel">
                   <span>Open</span><span class="wb-menu-chevron" aria-hidden="true">&#8250;</span>
@@ -52,10 +55,10 @@
             <div id="menu-edit-panel" class="wb-menu-popover wb-menu-root-edit" popover="auto">
               <div class="wb-menu-list" role="menu" aria-labelledby="menu-edit-btn">
                 <button id="edit-undo-btn" type="button" class="wb-menu-item" role="menuitem" disabled>
-                  <span>Undo</span><kbd class="wb-menu-kbd">⌘Z</kbd>
+                  <span>Undo</span><kbd class="wb-menu-kbd" data-kbd-mac="⌘Z" data-kbd-win="Ctrl+Z">⌘Z</kbd>
                 </button>
                 <button id="edit-redo-btn" type="button" class="wb-menu-item" role="menuitem" disabled>
-                  <span>Redo</span><kbd class="wb-menu-kbd">⇧⌘Z</kbd>
+                  <span>Redo</span><kbd class="wb-menu-kbd" data-kbd-mac="⇧⌘Z" data-kbd-win="Ctrl+Y">⇧⌘Z</kbd>
                 </button>
                 <hr class="wb-menu-divider" aria-hidden="true">
                 <div class="wb-menu-section">Refactor</div>
@@ -72,7 +75,7 @@
                   <span>Sort Productions</span>
                 </button>
                 <button id="edit-format-btn" type="button" class="wb-menu-item" role="menuitem">
-                  <span>Format Grammar</span>
+                  <span>Format Grammar</span><kbd class="wb-menu-kbd" data-kbd-mac="⇧⌘F" data-kbd-win="Ctrl+Shift+F">⇧⌘F</kbd>
                 </button>
               </div>
             </div>
@@ -155,9 +158,12 @@
           <summary id="diagnostics-summary">Import diagnostics</summary>
           <ul id="diagnostics-list"></ul>
         </details>
-        <div class="editor-container wb-editor-container">
-          <div id="grammar-highlight" class="editor-highlight" aria-hidden="true"></div>
-          <textarea id="grammar-editor" class="editor-input" spellcheck="false" aria-label="Grammar editor"></textarea>
+        <div class="wb-editor-shell">
+          <div id="grammar-gutter" class="wb-editor-gutter" aria-hidden="true">1</div>
+          <div class="editor-container wb-editor-container">
+            <div id="grammar-highlight" class="editor-highlight" aria-hidden="true"></div>
+            <textarea id="grammar-editor" class="editor-input" spellcheck="false" aria-label="Grammar editor"></textarea>
+          </div>
         </div>
         <div id="grammar-error" class="wb-error" hidden></div>
       </section>
@@ -168,12 +174,12 @@
       <section id="wb-inspector" class="wb-inspector-pane" aria-label="Inspector and Tools">
         <div class="wb-inspector-header">
           <div class="tab-buttons wb-tab-bar" role="tablist" id="inspector-tabs">
-            <button type="button" class="tab-button active" data-tab="railroad" role="tab" aria-selected="true">Railroad</button>
-            <button type="button" class="tab-button" data-tab="deps" role="tab" aria-selected="false">Dependencies</button>
-            <button type="button" class="tab-button" data-tab="linter" role="tab" aria-selected="false">Problems <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
-            <button type="button" class="tab-button" data-tab="optimizer" role="tab" aria-selected="false">Optimizations <span id="opt-badge" class="wb-pill">–</span></button>
-            <button type="button" class="tab-button" data-tab="examples" role="tab" aria-selected="false">Examples</button>
-            <button type="button" class="tab-button" data-tab="playground" role="tab" aria-selected="false">Playground</button>
+            <button type="button" class="tab-button active" data-tab="railroad" role="tab" aria-selected="true" tabindex="0">Railroad</button>
+            <button type="button" class="tab-button" data-tab="deps" role="tab" aria-selected="false" tabindex="-1">Graph</button>
+            <button type="button" class="tab-button" data-tab="linter" role="tab" aria-selected="false" tabindex="-1">Problems <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
+            <button type="button" class="tab-button" data-tab="optimizer" role="tab" aria-selected="false" tabindex="-1">Optimizer <span id="opt-badge" class="wb-pill">–</span></button>
+            <button type="button" class="tab-button" data-tab="examples" role="tab" aria-selected="false" tabindex="-1">Generator</button>
+            <button type="button" class="tab-button" data-tab="playground" role="tab" aria-selected="false" tabindex="-1">Playground</button>
           </div>
           <button id="close-right-btn" type="button" class="wb-icon-btn wb-inspector-close" title="Hide Tools" aria-label="Hide Tools">&times;</button>
         </div>
@@ -181,6 +187,23 @@
         <div class="tab-bodies wb-tab-bodies">
           <!-- Railroad Diagram -->
           <div class="tab-body active" data-panel="railroad">
+            <div class="wb-panel-controls">
+              <span class="wb-field">
+                <label class="wb-inline-label" for="rr-scope">Scope</label>
+                <select id="rr-scope" class="wb-select">
+                  <option value="selected">Selected rule</option>
+                  <option value="all" selected>All rules</option>
+                </select>
+              </span>
+              <span id="rr-scope-info" class="wb-muted"></span>
+              <span class="wb-spacer"></span>
+              <span class="wb-zoom-group" role="group" aria-label="Railroad zoom">
+                <button id="rr-zoom-out" type="button" class="button button-outline button-sm" title="Zoom out" aria-label="Zoom out railroad diagram">&minus;</button>
+                <button id="rr-zoom-reset" type="button" class="button button-outline button-sm wb-zoom-label" title="Reset zoom to 100%">100%</button>
+                <button id="rr-zoom-in" type="button" class="button button-outline button-sm" title="Zoom in" aria-label="Zoom in railroad diagram">+</button>
+                <button id="rr-zoom-fit" type="button" class="button button-outline button-sm" title="Fit diagram in view">Fit</button>
+              </span>
+            </div>
             <div id="railroad-output" class="wb-svg-canvas"></div>
           </div>
 
@@ -203,6 +226,12 @@
                 <span class="wb-dot wb-dot-undefined"></span>undefined
               </span>
               <span class="wb-spacer"></span>
+              <span class="wb-zoom-group" role="group" aria-label="Graph zoom">
+                <button id="dg-zoom-out" type="button" class="button button-outline button-sm" title="Zoom out" aria-label="Zoom out dependency graph">&minus;</button>
+                <button id="dg-zoom-reset" type="button" class="button button-outline button-sm wb-zoom-label" title="Reset zoom to 100%">100%</button>
+                <button id="dg-zoom-in" type="button" class="button button-outline button-sm" title="Zoom in" aria-label="Zoom in dependency graph">+</button>
+                <button id="dg-zoom-fit" type="button" class="button button-outline button-sm" title="Fit graph in view">Fit</button>
+              </span>
               <button id="dg-copy-dot-btn" type="button" class="button button-outline button-sm">Copy DOT</button>
             </div>
             <div id="deps-output" class="wb-svg-canvas"></div>
@@ -278,6 +307,15 @@
               </span>
               <label class="checkbox-label wb-checkbox"><input id="pg-rules-only" type="checkbox" checked> Rules only</label>
               <label class="checkbox-label wb-checkbox" title="Overlay per-character re-parse heatmap on the input"><input id="pg-heatmap-toggle" type="checkbox" checked> Heatmap</label>
+              <label class="checkbox-label wb-checkbox" title="Run the optimized parser graph to compare steps and timing"><input id="pg-optimized" type="checkbox"> Optimized</label>
+              <span class="wb-field" title="Maximum parser activation step budget">
+                <label class="wb-inline-label" for="pg-max-steps">Steps</label>
+                <select id="pg-max-steps" class="wb-select">
+                  <option value="100000" selected>100k</option>
+                  <option value="500000">500k</option>
+                  <option value="1000000">1M</option>
+                </select>
+              </span>
               <span class="wb-spacer"></span>
               <span id="pg-stats" class="wb-muted"></span>
             </div>
@@ -288,12 +326,12 @@
             <div id="resizer-playground" class="wb-resizer wb-resizer-horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize Playground input and output" tabindex="0"></div>
             <div class="wb-pg-tabs">
               <div class="tab-buttons wb-tab-bar" role="tablist" id="playground-tabs">
-                <button type="button" class="tab-button active" data-subtab="result" role="tab" aria-selected="true">Result</button>
-                <button type="button" class="tab-button" data-subtab="trace" role="tab" aria-selected="false">Trace</button>
-                <button type="button" class="tab-button" data-subtab="diagnose" role="tab" aria-selected="false">Diagnose</button>
-                <button type="button" class="tab-button" data-subtab="profile" role="tab" aria-selected="false">Profile</button>
-                <button type="button" class="tab-button" data-subtab="backtrack" role="tab" aria-selected="false">Backtrack</button>
-                <button type="button" class="tab-button" data-subtab="progress" role="tab" aria-selected="false">Progress</button>
+                <button type="button" class="tab-button active" data-subtab="result" role="tab" aria-selected="true" tabindex="0">Result</button>
+                <button type="button" class="tab-button" data-subtab="trace" role="tab" aria-selected="false" tabindex="-1">Trace</button>
+                <button type="button" class="tab-button" data-subtab="diagnose" role="tab" aria-selected="false" tabindex="-1">Diagnose</button>
+                <button type="button" class="tab-button" data-subtab="profile" role="tab" aria-selected="false" tabindex="-1">Profile</button>
+                <button type="button" class="tab-button" data-subtab="backtrack" role="tab" aria-selected="false" tabindex="-1">Backtrack</button>
+                <button type="button" class="tab-button" data-subtab="progress" role="tab" aria-selected="false" tabindex="-1">Progress</button>
               </div>
               <div class="tab-bodies wb-tab-bodies">
                 <div id="pg-result" class="tab-body active wb-pg-output" data-subpanel="result"></div>
@@ -322,14 +360,14 @@
         <button id="close-bottom-btn" type="button" class="wb-icon-btn" title="Hide Properties" aria-label="Hide Properties">&times;</button>
       </div>
       <div class="tab-buttons wb-tab-bar wb-props-tabs" role="tablist" id="props-tabs">
-        <button type="button" class="tab-button active" data-prop-tab="deps" role="tab" aria-selected="true">Dependencies <span id="props-count-deps" class="wb-pill">0</span></button>
-        <button type="button" class="tab-button" data-prop-tab="refs" role="tab" aria-selected="false">Referenced by <span id="props-count-refs" class="wb-pill">0</span></button>
-        <button type="button" class="tab-button" data-prop-tab="first" role="tab" aria-selected="false">First <span id="props-count-first" class="wb-pill">0</span></button>
-        <button type="button" class="tab-button" data-prop-tab="follow" role="tab" aria-selected="false">Follow <span id="props-count-follow" class="wb-pill">0</span></button>
-        <button type="button" class="tab-button" data-prop-tab="problems" role="tab" aria-selected="false">Problems <span id="props-count-problems" class="wb-pill">0</span></button>
-        <button type="button" class="tab-button" data-prop-tab="opt" role="tab" aria-selected="false">Optimizations <span id="props-count-opt" class="wb-pill">–</span></button>
-        <button type="button" class="tab-button" data-prop-tab="params" role="tab" aria-selected="false" hidden>Parameters <span id="props-count-params" class="wb-pill">0</span></button>
-        <button type="button" class="tab-button" data-prop-tab="cycle" role="tab" aria-selected="false" hidden>Left-recursion <span id="props-count-cycle" class="wb-pill wb-pill-cycle">0</span></button>
+        <button type="button" class="tab-button active" data-prop-tab="deps" role="tab" aria-selected="true" tabindex="0">Calls <span id="props-count-deps" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="refs" role="tab" aria-selected="false" tabindex="-1">Callers <span id="props-count-refs" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="first" role="tab" aria-selected="false" tabindex="-1">First <span id="props-count-first" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="follow" role="tab" aria-selected="false" tabindex="-1">Follow <span id="props-count-follow" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="problems" role="tab" aria-selected="false" tabindex="-1">Problems <span id="props-count-problems" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="opt" role="tab" aria-selected="false" tabindex="-1">Optimizations <span id="props-count-opt" class="wb-pill">–</span></button>
+        <button type="button" class="tab-button" data-prop-tab="params" role="tab" aria-selected="false" tabindex="-1" hidden>Parameters <span id="props-count-params" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="cycle" role="tab" aria-selected="false" tabindex="-1" hidden>Cycles <span id="props-count-cycle" class="wb-pill wb-pill-cycle">0</span></button>
       </div>
       <div id="rule-props-body" class="wb-rule-props-body"></div>
     </section>
@@ -386,20 +424,21 @@
       </div>
       <div class="wb-dialog-body">
         <div class="tab-buttons wb-tab-bar" role="tablist" id="export-tabs">
-          <button type="button" class="tab-button active" data-export="dart" role="tab" aria-selected="true">Dart 3</button>
-          <button type="button" class="tab-button" data-export="java" role="tab" aria-selected="false">Java</button>
-          <button type="button" class="tab-button" data-export="kotlin" role="tab" aria-selected="false">Kotlin</button>
-          <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false">PEG / EBNF</button>
-          <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false">JSON IR</button>
-          <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false">Railroad SVG</button>
-          <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false">Graphviz DOT</button>
-          <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false">Mermaid</button>
-          <button type="button" class="tab-button" data-export="share" role="tab" aria-selected="false">Share URL</button>
+          <button type="button" class="tab-button active" data-export="dart" role="tab" aria-selected="true" tabindex="0">Dart 3</button>
+          <button type="button" class="tab-button" data-export="java" role="tab" aria-selected="false" tabindex="-1">Java</button>
+          <button type="button" class="tab-button" data-export="kotlin" role="tab" aria-selected="false" tabindex="-1">Kotlin</button>
+          <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false" tabindex="-1">PEG / EBNF</button>
+          <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false" tabindex="-1">JSON IR</button>
+          <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false" tabindex="-1">Railroad SVG</button>
+          <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false" tabindex="-1">Graphviz DOT</button>
+          <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false" tabindex="-1">Mermaid</button>
+          <button type="button" class="tab-button" data-export="share" role="tab" aria-selected="false" tabindex="-1">Share URL</button>
         </div>
         <div id="export-options-bar" class="wb-dialog-controls">
           <label class="checkbox-label wb-checkbox"><input id="export-optimized" type="checkbox"> Use optimized grammar</label>
           <label class="checkbox-label wb-checkbox"><input id="export-include-actions" type="checkbox" checked> Include actions &amp; types</label>
         </div>
+        <div id="export-warning" class="wb-export-warning" hidden></div>
         <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
       </div>
       <div class="wb-dialog-footer">
@@ -445,7 +484,7 @@
             <tr><td><code>.skip</code></td><td><code>.skip(b)</code>, <code>.skip(b, a)</code>, <code>before:/after:</code></td><td><code>val.skip('(', ')')</code></td></tr>
             <tr><td><code>.label</code></td><td><code>.label('name')</code>, <code>label:</code></td><td><code>digit+.label('int')</code></td></tr>
             <tr><td>Comments</td><td><code>// line</code>, <code>/* block */</code> (preserved on export)</td><td><code>// doc comment</code></td></tr>
-            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>⌘/Ctrl+Click</code> a production to jump to definition · <code>Double-click</code> a rule or press <code>F2</code> to rename · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
+            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>Tab / Shift+Tab</code> indent/outdent · <code>⌘/Ctrl+S</code> Save · <code>⇧⌘F / Ctrl+Shift+F</code> Format · <code>⌘/Ctrl+K</code> Filter rules · <code>⌘/Ctrl+Click</code> jump to definition · <code>Double-click</code> rule or <code>F2</code> rename · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
           </tbody>
         </table>
       </div>
@@ -478,6 +517,42 @@
       </div>
       <div class="wb-dialog-footer">
         <button type="button" class="button button-sm" data-close="about-dialog">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Save As Dialog -->
+  <dialog id="save-as-dialog" class="wb-dialog wb-dialog-sm" closedby="any" aria-labelledby="save-as-dialog-title">
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <h2 id="save-as-dialog-title">Save Grammar As</h2>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="save-as-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="wb-dialog-body">
+        <label class="wb-inline-label" for="save-as-input">Grammar name</label>
+        <input id="save-as-input" type="text" class="wb-save-as-input" placeholder="MyGrammar" autocomplete="off">
+        <div id="save-as-error" class="wb-error" hidden></div>
+      </div>
+      <div class="wb-dialog-footer">
+        <button type="button" class="button button-outline button-sm" data-close="save-as-dialog">Cancel</button>
+        <button id="save-as-confirm-btn" type="button" class="button button-sm">Save</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Confirm Dialog -->
+  <dialog id="confirm-dialog" class="wb-dialog wb-dialog-sm" closedby="any" aria-labelledby="confirm-dialog-title">
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <h2 id="confirm-dialog-title">Confirm</h2>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="confirm-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="wb-dialog-body">
+        <p id="confirm-dialog-message"></p>
+      </div>
+      <div class="wb-dialog-footer">
+        <button id="confirm-cancel-btn" type="button" class="button button-outline button-sm">Cancel</button>
+        <button id="confirm-ok-btn" type="button" class="button button-sm">Confirm</button>
       </div>
     </div>
   </dialog>

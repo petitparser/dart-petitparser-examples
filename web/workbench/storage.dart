@@ -4,9 +4,30 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart';
 
+export 'helpers.dart' show sanitizeDownloadFilename;
+
 const _storageKey = 'petitparser_workbench_grammars_v1';
 const _activeStorageKey = 'petitparser_workbench_active_v1';
+const _draftStorageKey = 'petitparser_workbench_draft_v1';
 const _layoutStorageKey = 'petitparser_workbench_layout_v1';
+
+/// An unsaved scratch draft persisted in `localStorage` so reload never loses
+/// active edits.
+final class SavedDraft {
+  const new({
+    required this.grammar,
+    required this.input,
+    required this.displayName,
+    required this.sourceKind,
+    required this.updatedAt,
+  });
+
+  final String grammar;
+  final String input;
+  final String displayName;
+  final String sourceKind;
+  final int updatedAt;
+}
 
 /// A grammar + sample input entry persisted in `localStorage`.
 final class SavedEntry {
@@ -170,20 +191,65 @@ void writeActiveSavedName(String? name) {
   }
 }
 
-/// Sanitizes a grammar display name into a portable, safe download file stem.
-String sanitizeDownloadFilename(String raw) {
-  final cleaned = raw
-      .trim()
-      .replaceAll(RegExp(r'[/\\:*?"<>|]+'), '_')
-      .replaceAll(RegExp(r'\s+'), '_')
-      .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_')
-      .replaceAll(RegExp(r'_+'), '_')
-      .replaceAll(RegExp(r'^[._-]+|[._-]+$'), '');
-  return cleaned.isEmpty ? 'grammar' : cleaned;
+/// Reads the persisted unsaved scratch draft from `localStorage`.
+SavedDraft? readDraft() {
+  try {
+    final raw = window.localStorage.getItem(_draftStorageKey);
+    if (raw == null || raw.isEmpty) return null;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    final grammar = decoded['grammar'];
+    if (grammar is! String || grammar.trim().isEmpty) return null;
+    final input = decoded['input'];
+    final displayName = decoded['displayName'];
+    final sourceKind = decoded['sourceKind'];
+    final updatedAt = decoded['updatedAt'];
+    return SavedDraft(
+      grammar: grammar,
+      input: input is String ? input : '',
+      displayName: displayName is String && displayName.trim().isNotEmpty
+          ? displayName.trim()
+          : 'Untitled',
+      sourceKind: sourceKind is String && sourceKind.isNotEmpty
+          ? sourceKind
+          : 'unsaved',
+      updatedAt: updatedAt is int ? updatedAt : 0,
+    );
+  } on Object {
+    return null;
+  }
 }
 
-/// Builds a canonical compressed `#g=` share URL without mutating
-/// `window.location.hash`.
+/// Persists the active unsaved scratch draft safely.
+void writeDraft(SavedDraft draft) {
+  try {
+    window.localStorage.setItem(
+      _draftStorageKey,
+      jsonEncode({
+        'grammar': draft.grammar,
+        'input': draft.input,
+        'displayName': draft.displayName,
+        'sourceKind': draft.sourceKind,
+        'updatedAt': draft.updatedAt,
+      }),
+    );
+  } on Object {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+/// Clears the persisted unsaved scratch draft safely.
+void clearDraft() {
+  try {
+    window.localStorage.removeItem(_draftStorageKey);
+  } on Object {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+/// Builds a canonical compressed `#g=` share URL (falling back to `#g0=`
+/// uncompressed base64url when `CompressionStream` is unavailable) without
+/// mutating `window.location.hash`.
 Future<String> buildShareUrl({
   required String name,
   required String grammar,
@@ -191,21 +257,31 @@ Future<String> buildShareUrl({
 }) async {
   final payloadJson = jsonEncode({'n': name, 'g': grammar, 'i': input});
   final payloadBytes = Uint8List.fromList(utf8.encode(payloadJson));
-  final compressed = await _compressDeflateRaw(payloadBytes);
-  final encoded = base64Url.encode(compressed);
   final base = window.location.href.split('#').first;
-  return '$base#g=$encoded';
+  try {
+    final compressed = await _compressDeflateRaw(payloadBytes);
+    final encoded = base64Url.encode(compressed);
+    return '$base#g=$encoded';
+  } on Object {
+    final encoded = base64Url.encode(payloadBytes);
+    return '$base#g0=$encoded';
+  }
 }
 
-/// Decodes a canonical compressed `#g=` URL hash if present.
+/// Decodes a canonical compressed `#g=` or uncompressed `#g0=` URL hash.
 Future<SharePayload?> decodeShareHash(String hash) async {
-  if (!hash.startsWith('#g=')) return null;
+  final isCompressed = hash.startsWith('#g=');
+  final isUncompressed = hash.startsWith('#g0=');
+  if (!isCompressed && !isUncompressed) return null;
   try {
-    final compressed = Uint8List.fromList(
-      base64Url.decode(base64Url.normalize(hash.substring(3))),
+    final rawEncoded = hash.substring(isCompressed ? 3 : 4);
+    final bytes = Uint8List.fromList(
+      base64Url.decode(base64Url.normalize(rawEncoded)),
     );
-    final decompressed = await _decompressDeflateRaw(compressed);
-    final decoded = jsonDecode(utf8.decode(decompressed));
+    final payloadBytes = isCompressed
+        ? await _decompressDeflateRaw(bytes)
+        : bytes;
+    final decoded = jsonDecode(utf8.decode(payloadBytes));
     if (decoded is Map<String, Object?>) {
       final g = decoded['g'];
       final i = decoded['i'];

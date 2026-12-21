@@ -71,13 +71,31 @@ PegSourceLocation _sourceLocationAt(
   );
 }
 
+int _lowerBoundToken(List<PegToken> tokens, int offset) {
+  var low = 0;
+  var high = tokens.length;
+  while (low < high) {
+    final mid = (low + high) >> 1;
+    if (tokens[mid].start < offset) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
 /// Finds all references to [targetRule] inside [enclosingRule]'s body in PEG
 /// [source], returning each match's exact offset, line/column, and line snippet.
+///
+/// Pass pre-lexed full-source [tokens] from `lexPeg(source)` to avoid slicing
+/// and re-lexing the rule body on repeated lookups.
 List<PegSourceLocation> findRuleReferencesInRule(
   String source,
   String enclosingRule,
   String targetRule, {
   List<PegRuleDefinition>? definitions,
+  List<PegToken>? tokens,
 }) {
   final defs = definitions ?? scanPegRuleDefinitions(source);
   final idx = defs.indexWhere((d) => d.name == enclosingRule);
@@ -86,12 +104,30 @@ List<PegSourceLocation> findRuleReferencesInRule(
   final endOffset = idx + 1 < defs.length
       ? defs[idx + 1].offset
       : source.length;
-  final slice = source.substring(def.offset, endOffset);
-  final tokens = lexPeg(slice);
 
   final matches = <PegSourceLocation>[];
   var seenAssign = false;
-  for (final tok in tokens) {
+  if (tokens != null) {
+    for (var i = _lowerBoundToken(tokens, def.offset); i < tokens.length; i++) {
+      final tok = tokens[i];
+      if (tok.start >= endOffset) break;
+      if (tok.kind == PegTokenKind.assign) {
+        seenAssign = true;
+        continue;
+      }
+      if (!seenAssign) continue;
+      if ((tok.kind == PegTokenKind.ref || tok.kind == PegTokenKind.builtin) &&
+          tok.text(source) == targetRule) {
+        matches.add(_sourceLocationAt(source, tok.start, tok.end, tok.line));
+      }
+    }
+    return matches;
+  }
+
+  final slice = source.substring(def.offset, endOffset);
+  final sliceTokens = lexPeg(slice);
+
+  for (final tok in sliceTokens) {
     if (tok.kind == PegTokenKind.assign) {
       seenAssign = true;
       continue;
@@ -115,11 +151,15 @@ List<PegSourceLocation> findRuleReferencesInRule(
 /// Finds all tokens inside [ruleName]'s body in PEG [source] that compile to
 /// [terminalLabel] (as formatted by [describeParser]), falling back to `.end`
 /// or `.trim` modifiers when no direct terminal token matched.
+///
+/// Pass pre-lexed full-source [tokens] from `lexPeg(source)` to avoid slicing
+/// and re-lexing the rule body on repeated lookups.
 List<PegSourceLocation> findTerminalTokensInRule(
   String source,
   String ruleName,
   String terminalLabel, {
   List<PegRuleDefinition>? definitions,
+  List<PegToken>? tokens,
 }) {
   final defs = definitions ?? scanPegRuleDefinitions(source);
   final idx = defs.indexWhere((d) => d.name == ruleName);
@@ -128,19 +168,23 @@ List<PegSourceLocation> findTerminalTokensInRule(
   final endOffset = idx + 1 < defs.length
       ? defs[idx + 1].offset
       : source.length;
-  final slice = source.substring(def.offset, endOffset);
-  final tokens = lexPeg(slice);
 
   var seenAssign = false;
   final matches = <PegSourceLocation>[];
   final fallbacks = <PegSourceLocation>[];
-  for (final tok in tokens) {
+
+  void inspectToken(
+    PegToken tok,
+    String textSource,
+    int baseOffset,
+    int baseLine,
+  ) {
     if (tok.kind == PegTokenKind.assign) {
       seenAssign = true;
-      continue;
+      return;
     }
-    if (!seenAssign) continue;
-    final tokText = tok.text(slice);
+    if (!seenAssign) return;
+    final tokText = tok.text(textSource);
     var matched = false;
     switch (tok.kind) {
       case PegTokenKind.string:
@@ -177,9 +221,9 @@ List<PegSourceLocation> findTerminalTokensInRule(
           fallbacks.add(
             _sourceLocationAt(
               source,
-              def.offset + tok.start,
-              def.offset + tok.end,
-              def.line + tok.line,
+              baseOffset + tok.start,
+              baseOffset + tok.end,
+              baseLine + tok.line,
             ),
           );
         }
@@ -190,11 +234,25 @@ List<PegSourceLocation> findTerminalTokensInRule(
       matches.add(
         _sourceLocationAt(
           source,
-          def.offset + tok.start,
-          def.offset + tok.end,
-          def.line + tok.line,
+          baseOffset + tok.start,
+          baseOffset + tok.end,
+          baseLine + tok.line,
         ),
       );
+    }
+  }
+
+  if (tokens != null) {
+    for (var i = _lowerBoundToken(tokens, def.offset); i < tokens.length; i++) {
+      final tok = tokens[i];
+      if (tok.start >= endOffset) break;
+      inspectToken(tok, source, 0, 0);
+    }
+  } else {
+    final slice = source.substring(def.offset, endOffset);
+    final sliceTokens = lexPeg(slice);
+    for (final tok in sliceTokens) {
+      inspectToken(tok, slice, def.offset, def.line);
     }
   }
   return matches.isNotEmpty ? matches : fallbacks;

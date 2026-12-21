@@ -226,5 +226,20 @@ void main() {
         check(cycleEdges).equals(2);
       },
     );
+
+    test('scopes SVG marker IDs with idPrefix', () {
+      final model = parsePeg('''
+start = a
+a = a / 'x'
+''');
+      final svg = renderDependencyGraphSvg(
+        buildDependencyGraph(model),
+        idPrefix: 'wb-custom',
+      );
+      check(svg).contains('id="wb-custom-arrow"');
+      check(svg).contains('id="wb-custom-arrow-cycle"');
+      check(svg).contains('url(#wb-custom-arrow)');
+      check(svg).contains('url(#wb-custom-arrow-cycle)');
+    });
   });
 }

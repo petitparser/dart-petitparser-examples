@@ -500,5 +500,36 @@ start = digit eof
       final caret = navSrc.lastIndexOf('digit') + 2;
       check(pegProductionRefAt(navSrc, caret)).equals('digit');
     });
+
+    test('matches cached-token highlighting and navigation with uncached', () {
+      const peg = '''
+// unclosed style comment check
+start = pair '!' [a-z]
+pair = 'a' 'b' / digit+
+''';
+      final tokens = lexPeg(peg);
+      check(highlightPegHtml(peg, selectedRule: 'pair', tokens: tokens))
+          .equals(highlightPegHtml(peg, selectedRule: 'pair'));
+      check(findRuleReferencesInRule(peg, 'start', 'pair', tokens: tokens))
+          .deepEquals(findRuleReferencesInRule(peg, 'start', 'pair'));
+      check(findTerminalTokensInRule(peg, 'pair', "'a'", tokens: tokens))
+          .deepEquals(findTerminalTokensInRule(peg, 'pair', "'a'"));
+      check(findTerminalTokensInRule(peg, 'start', 'a-z', tokens: tokens))
+          .deepEquals(findTerminalTokensInRule(peg, 'start', 'a-z'));
+    });
+
+    test('lexes incomplete tokens cleanly without throwing', () {
+      for (final broken in [
+        "start = 'unclosed",
+        'start = [abc',
+        'start = /* unclosed',
+        'start = .map { unclosed',
+        'start<T = digit',
+      ]) {
+        final tokens = lexPeg(broken);
+        final rebuilt = tokens.map((t) => t.text(broken)).join();
+        check(rebuilt).equals(broken);
+      }
+    });
   });
 }

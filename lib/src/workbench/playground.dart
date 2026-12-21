@@ -481,17 +481,20 @@ Parser<Object?> _buildFusedInstrumentedParser(
   });
 });
 
-/// Runs [compiled] against [input] (optionally starting at [ruleName]) with
-/// static lint gating, a dynamic activation step budget, and single-pass fused
-/// trace, diagnose, profile, backtrack, and progress collection.
+/// Runs [compiled] against [input] (optionally starting at [ruleName] or
+/// executing [customParser], e.g. an optimized parser graph) with static lint
+/// gating, a dynamic activation step budget, and single-pass fused trace,
+/// diagnose, profile, backtrack, and progress collection.
 ///
 /// The instrumented parser graph is cached per `(ruleName, labeledOnlyTrace)`
-/// on [compiled], and clean (uninstrumented) parse timing is measured
-/// separately when execution completes within [maxSteps].
+/// on [compiled] (and via an [Expando] for [customParser]), and clean
+/// (uninstrumented) parse timing is measured separately when execution
+/// completes within [maxSteps].
 PlaygroundResult runPlayground(
   CompiledGrammar compiled,
   String input, {
   String? ruleName,
+  Parser<Object?>? customParser,
   int maxSteps = 100000,
   bool collectTrace = true,
   bool labeledOnlyTrace = true,
@@ -520,7 +523,9 @@ PlaygroundResult runPlayground(
     );
   }
 
-  final cached = compiled._getOrBuildInstrumented(ruleName, labeledOnlyTrace);
+  final cached = customParser != null
+      ? compiled._getOrBuildCustomInstrumented(customParser, labeledOnlyTrace)
+      : compiled._getOrBuildInstrumented(ruleName, labeledOnlyTrace);
   final session = _PlaygroundSession(
     inputLength: input.length,
     maxSteps: maxSteps,
