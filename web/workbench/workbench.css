@@ -664,15 +664,20 @@ input.wb-rename-input {
   cursor: pointer;
 }
 
-/* PEG syntax highlighting tokens:
- * comments: dark green, productions: blue (bold at definition),
- * strings/numbers/patterns: dark purple, @actions: dark gray,
- * operators & EBNF syntax: black
- */
+/* PEG syntax highlighting tokens (caret-safe: uniform glyph widths matching textarea) */
 .hl-comment { color: #116329; font-style: italic; }
-.hl-rule { color: #0550ae; font-weight: 700 !important; }
+.hl-rule {
+  color: #0550ae;
+  text-decoration: underline;
+  text-decoration-color: rgba(5, 80, 174, 0.35);
+  text-underline-offset: 2px;
+}
 .hl-ref,
 .hl-ref-selected { color: #0550ae; }
+.hl-keyword { color: #cf222e; }
+.hl-type { color: #953800; }
+.hl-param { color: #0a3069; }
+.hl-code { color: #24292f; }
 .hl-string,
 .hl-number,
 .hl-class { color: #6639ba; }
@@ -1532,10 +1537,18 @@ dialog.wb-dialog {
   margin: auto;
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius);
-  padding: 1.6rem;
+  padding: 0;
   background: var(--color-bg);
   color: var(--color-text);
   box-shadow: 0 20px 45px rgba(0, 0, 0, 0.24);
+}
+
+.wb-dialog-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 1.6rem;
 }
 
 dialog.wb-dialog[open] {
@@ -1758,6 +1771,10 @@ label.wb-file-btn {
     width: calc(100vw - 1.6rem);
     width: calc(100dvw - 1.6rem);
     max-height: 92dvh;
+    padding: 0;
+  }
+
+  .wb-dialog-surface {
     padding: 1.2rem;
   }
 

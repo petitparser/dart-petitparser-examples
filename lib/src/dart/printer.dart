@@ -1,4 +1,4 @@
-import '../dart/ast.dart';
+import 'ast.dart';
 
 /// Prints a [DartNode] AST back into valid, idiomatic Dart 3 source code.
 ///

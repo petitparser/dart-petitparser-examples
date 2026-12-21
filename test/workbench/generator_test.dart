@@ -10,11 +10,11 @@ void main() {
       'synthesizes valid deterministic samples for recursive expressions',
       () {
         final model = parsePeg('''
-        start <- expr eof
-        expr <- term (('+' / '-') term)*
-        term <- factor (('*' / '/') factor)*
-        factor <- '-' factor / primary
-        primary <- '(' expr ')' / digit+
+        start = expr eof
+        expr = term (('+' / '-') term)*
+        term = factor (('*' / '/') factor)*
+        factor = '-' factor / primary
+        primary = '(' expr ')' / digit+
       ''');
         final compiled = compileGrammar(model);
 
@@ -44,8 +44,8 @@ void main() {
 
     test('terminates cleanly on deeply recursive rules with low maxDepth', () {
       final model = parsePeg('''
-        start <- nested eof
-        nested <- '(' nested ')' / 'x'
+        start = nested eof
+        nested = '(' nested ')' / 'x'
       ''');
       final compiled = compileGrammar(model);
       final example = generateExample(compiled, seed: 7, maxDepth: 2);
@@ -56,7 +56,7 @@ void main() {
 
     test('handles !endChar any via character-predicate subtraction', () {
       final model = parsePeg(r'''
-        start <- '"' (!'"' any)+ '"' eof
+        start = '"' (!'"' any)+ '"' eof
       ''');
       final compiled = compileGrammar(model);
       final examples = generateExamples(compiled, count: 5, seed: 99);
@@ -70,7 +70,7 @@ void main() {
 
     test('handles general lookaheads via bounded generate-and-verify', () {
       final model = parsePeg('''
-        start <- (!'bad' [a-z]{3}) eof
+        start = (!'bad' [a-z]{3}) eof
       ''');
       final compiled = compileGrammar(model);
       final examples = generateExamples(compiled, count: 4, seed: 55);
@@ -83,7 +83,7 @@ void main() {
 
     test('handles lazy repeaters and separated lists', () {
       final model = parsePeg('''
-        start <- '/*' any*@lazy('*/') '*/' ' ' (digit+ %+ ',') eof
+        start = '/*' any*.lazy('*/') '*/' ' ' (digit+ %+ ',') eof
       ''');
       final compiled = compileGrammar(model);
       final example = generateExample(compiled, seed: 11, maxRepeat: 3);
@@ -93,7 +93,7 @@ void main() {
     });
 
     test('returns null or empty for uninhabited / failure-only rules', () {
-      final model = parsePeg("start <- failure('nope')");
+      final model = parsePeg("start = failure('nope')");
       final compiled = compileGrammar(model);
       check(generateExample(compiled)).isNull;
       check(generateExamples(compiled, count: 3)).isEmpty;
@@ -101,9 +101,9 @@ void main() {
 
     test('synthesizes for a specific non-start rule', () {
       final model = parsePeg('''
-        start <- greeting ' ' num eof
-        greeting <- 'hello'i
-        num <- digit{2,4}
+        start = greeting ' ' num eof
+        greeting = 'hello'i
+        num = digit{2,4}
       ''');
       final compiled = compileGrammar(model);
       final numEx = generateExample(compiled, ruleName: 'num', seed: 1);
@@ -112,38 +112,36 @@ void main() {
       check(RegExp(r'^\d{2,4}$').hasMatch(numEx.text)).isTrue;
     });
 
-    test('handles !word subtraction, Unicode ranges, and real imported grammars', () {
-      // Subtracting all alphanumerics from `any` must fall back to punctuation.
-      final punctModel = parsePeg('start <- (!word any)+ eof');
-      final punctCompiled = compileGrammar(punctModel);
-      final punct = generateExample(punctCompiled, seed: 5);
-      check(punct).isNotNull();
-      check(punct!.verified).isTrue;
+    test(
+      'handles !word subtraction, Unicode ranges, and real imported grammars',
+      () {
+        final punctModel = parsePeg('start = (!word any)+ eof');
+        final punctCompiled = compileGrammar(punctModel);
+        final punct = generateExample(punctCompiled, seed: 5);
+        check(punct).isNotNull();
+        check(punct!.verified).isTrue;
 
-      // Non-ASCII Unicode character classes must synthesize valid samples.
-      final unicodeModel = parsePeg(r'start <- [\u0370-\u03ff]+ eof');
-      final unicodeCompiled = compileGrammar(unicodeModel);
-      final uni = generateExample(unicodeCompiled, seed: 3);
-      check(uni).isNotNull();
-      check(uni!.verified).isTrue;
+        final unicodeModel = parsePeg(r'start = [\u0370-\u03ff]+ eof');
+        final unicodeCompiled = compileGrammar(unicodeModel);
+        final uni = generateExample(unicodeCompiled, seed: 3);
+        check(uni).isNotNull();
+        check(uni!.verified).isTrue;
 
-      // Unsatisfiable positive lookahead must not claim verification.
-      final unsatModel = parsePeg("start <- &'ab' 'ac' eof");
-      final unsatCompiled = compileGrammar(unsatModel);
-      final unsat = generateExample(unsatCompiled, seed: 1);
-      check(unsat).isNull;
+        final unsatModel = parsePeg("start = &'ab' 'ac' eof");
+        final unsatCompiled = compileGrammar(unsatModel);
+        final unsat = generateExample(unsatCompiled, seed: 1);
+        check(unsat).isNull;
 
-      // TrimmingParser (which implements SequentialParser) must not emit
-      // `delegate + left + right` or fail when left trimmer is uninhabited.
-      final trimModel = parsePeg(
-        "start <- 'x'@trim(failure('none'), whitespace) eof",
-      );
-      final trimCompiled = compileGrammar(trimModel);
-      final trimEx = generateExample(trimCompiled, seed: 1);
-      check(trimEx).isNotNull();
-      check(trimEx!.verified).isTrue;
-      check(trimEx.text).equals('x');
-    });
+        final trimModel = parsePeg(
+          "start = 'x'.trim(failure('none'), whitespace) eof",
+        );
+        final trimCompiled = compileGrammar(trimModel);
+        final trimEx = generateExample(trimCompiled, seed: 1);
+        check(trimEx).isNotNull();
+        check(trimEx!.verified).isTrue;
+        check(trimEx.text).equals('x');
+      },
+    );
 
     test(
       'synthesizes verified examples for real imported repository grammars',
@@ -184,65 +182,67 @@ void main() {
       },
     );
 
-    test('returns full requested count (e.g. 5) for JSON and finite 5-way choice', () {
-      final jsonSrc = [
-        'lib/src/json/encoding.dart',
-        'lib/src/json/definition.dart',
-      ].map((p) => File(p).readAsStringSync()).join('\n\n');
-      final jsonCompiled = compileGrammar(importDartGrammar(jsonSrc));
-      final jsonExamples = generateExamples(
-        jsonCompiled,
-        count: 5,
-        seed: 42,
-        maxDepth: 6,
-        maxRepeat: 4,
-      );
-      check(jsonExamples).length.equals(5);
-      for (final ex in jsonExamples) {
-        check(ex.verified).isTrue;
-      }
-
-      final finite = compileGrammar(
-        parsePeg("start <- ('a' / 'b' / 'c' / 'd' / 'e') eof"),
-      );
-      final finiteExamples = generateExamples(finite, count: 5, seed: 42);
-      check(finiteExamples).length.equals(5);
-      check(finiteExamples.map((e) => e.text).toSet()).length.equals(5);
-
-      // Non-recursive helper hierarchies must not be starved at tight maxDepth.
-      final sexp = compileGrammar(
-        parsePeg(r'''
-            start <- expr eof
-            expr <- (list / atom)@trim
-            list <- '(' expr* ')'
-            atom <- number / string_lit / symbol
-            number <- ('-'? digit+)@flatten
-            string_lit <- ('"' ('\\' any / [^"\\])* '"')@flatten
-            symbol <- [a-zA-Z_+\-*/<>=!?]+@flatten
-          '''),
-      );
-      for (final depth in [2, 3]) {
-        final sexpExamples = generateExamples(
-          sexp,
-          count: 5,
-          seed: 42,
-          maxDepth: depth,
-        );
-        check(sexpExamples).length.equals(5);
-        for (final ex in sexpExamples) {
-          check(ex.verified).isTrue;
-        }
-        final jsonTight = generateExamples(
+    test(
+      'returns full requested count (e.g. 5) for JSON and finite 5-way choice',
+      () {
+        final jsonSrc = [
+          'lib/src/json/encoding.dart',
+          'lib/src/json/definition.dart',
+        ].map((p) => File(p).readAsStringSync()).join('\n\n');
+        final jsonCompiled = compileGrammar(importDartGrammar(jsonSrc));
+        final jsonExamples = generateExamples(
           jsonCompiled,
           count: 5,
           seed: 42,
-          maxDepth: depth,
+          maxDepth: 6,
+          maxRepeat: 4,
         );
-        check(jsonTight).length.equals(5);
-        for (final ex in jsonTight) {
+        check(jsonExamples).length.equals(5);
+        for (final ex in jsonExamples) {
           check(ex.verified).isTrue;
         }
-      }
-    });
+
+        final finite = compileGrammar(
+          parsePeg("start = ('a' / 'b' / 'c' / 'd' / 'e') eof"),
+        );
+        final finiteExamples = generateExamples(finite, count: 5, seed: 42);
+        check(finiteExamples).length.equals(5);
+        check(finiteExamples.map((e) => e.text).toSet()).length.equals(5);
+
+        final sexp = compileGrammar(
+          parsePeg(r'''
+            start = expr eof
+            expr = (list / atom).trim()
+            list = '(' expr* ')'
+            atom = number / string_lit / symbol
+            number = ('-'? digit+).flatten()
+            string_lit = ('"' ('\\' any / [^"\\])* '"').flatten()
+            symbol = [a-zA-Z_+\-*/<>=!?]+.flatten()
+          '''),
+        );
+        for (final depth in [2, 3]) {
+          final sexpExamples = generateExamples(
+            sexp,
+            count: 5,
+            seed: 42,
+            maxDepth: depth,
+          );
+          check(sexpExamples).length.equals(5);
+          for (final ex in sexpExamples) {
+            check(ex.verified).isTrue;
+          }
+          final jsonTight = generateExamples(
+            jsonCompiled,
+            count: 5,
+            seed: 42,
+            maxDepth: depth,
+          );
+          check(jsonTight).length.equals(5);
+          for (final ex in jsonTight) {
+            check(ex.verified).isTrue;
+          }
+        }
+      },
+    );
   });
 }

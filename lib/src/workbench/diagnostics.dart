@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
+import 'escaping.dart';
+
 /// A hierarchical node in a collapsible parse trace tree.
 @immutable
 final class TraceNode {
@@ -46,7 +48,7 @@ final class TraceNode {
   final List<TraceNode> children;
 }
 
-/// Per-parser profiling statistics collected by `profile()`.
+/// Per-parser profiling statistics collected during playground execution.
 @immutable
 final class ProfileEntry {
   /// Creates a [ProfileEntry].
@@ -78,7 +80,7 @@ final class ProfileEntry {
   final int elapsedMicroseconds;
 }
 
-/// Per-parser redundant re-parsing hotspot collected by `backtrack()`.
+/// Per-parser redundant re-parsing hotspot collected during playground execution.
 @immutable
 final class BacktrackEntry {
   /// Creates a [BacktrackEntry].
@@ -114,7 +116,7 @@ final class BacktrackEntry {
   final int worstPosition;
 }
 
-/// A single activation step recorded by `progress()`.
+/// A single activation step recorded during playground execution.
 @immutable
 final class ProgressEntry {
   /// Creates a [ProgressEntry].
@@ -152,7 +154,7 @@ const _progressSvgStyles = '''
 ''';
 
 /// Renders an interactive SVG chart plotting cursor position over activation
-/// steps from `progress()` entries.
+/// steps from [ProgressEntry] data.
 ///
 /// Forward segments are drawn in blue and backtracking drops in crimson so
 /// stalls, peaks, and exponential backtracking are immediately visible.
@@ -275,12 +277,14 @@ String renderProgressChartSvg(
       continue;
     }
     final cls = isBack ? 'pg-dot pg-dot-back' : 'pg-dot';
-    final ruleAttr = curr.isRule ? ' data-rule="${_esc(curr.label)}"' : '';
+    final ruleAttr = curr.isRule
+        ? ' data-rule="${escapeHtmlAttr(curr.label)}"'
+        : '';
     out.writeln(
       '<circle class="$cls" cx="${_fmt(xOf(curr.step))}" '
       'cy="${_fmt(yOf(curr.position))}" r="3.2" '
       'data-step="${curr.step}" data-pos="${curr.position}"$ruleAttr>'
-      '<title>step ${curr.step}: pos ${curr.position} — ${_esc(curr.label)}</title>'
+      '<title>step ${curr.step}: pos ${curr.position} — ${escapeHtmlAttr(curr.label)}</title>'
       '</circle>',
     );
   }
@@ -320,45 +324,48 @@ List<ProgressEntry> _downsampleProgress(
 /// Renders 1:1 character-preserving HTML overlaying backtracking heat levels
 /// (`wb-heat-1` through `wb-heat-5`) onto [input] from per-offset [positionHits].
 ///
-/// The emitted text has the exact same characters as [input] so it aligns with
-/// a transparent `<textarea>` overlay.
+/// Contiguous runs sharing the same heat bucket are merged into a single
+/// `<span>` element to keep DOM size small while preserving exact character
+/// alignment with a transparent `<textarea>` overlay.
 String renderBacktrackHeatmapHtml(String input, List<int> positionHits) {
   if (input.isEmpty) return '';
   var maxHits = 1;
   for (var i = 0; i < input.length && i < positionHits.length; i++) {
     if (positionHits[i] > maxHits) maxHits = positionHits[i];
   }
+  if (maxHits <= 1) {
+    return escapeHtmlText(input);
+  }
+
+  int bucketOf(int idx) {
+    final hits = idx < positionHits.length ? positionHits[idx] : 0;
+    if (hits <= 1) return 0;
+    final ratio = (hits - 1) / (maxHits - 1);
+    return (ratio * 4).round().clamp(0, 4) + 1;
+  }
+
   final out = StringBuffer();
-  for (var i = 0; i < input.length; i++) {
-    final ch = input[i];
-    final hits = i < positionHits.length ? positionHits[i] : 0;
-    final escaped = _escChar(ch);
-    if (hits <= 1 || maxHits <= 1) {
-      out.write(escaped);
-    } else {
-      final ratio = (hits - 1) / (maxHits - 1);
-      final bucket = (ratio * 4).round().clamp(0, 4) + 1;
-      out.write(
-        '<span class="wb-heat wb-heat-$bucket" data-pos="$i" '
-        'data-hits="$hits">$escaped</span>',
-      );
+  var runStart = 0;
+  var runBucket = bucketOf(0);
+  for (var i = 1; i <= input.length; i++) {
+    final nextBucket = i < input.length ? bucketOf(i) : -1;
+    if (nextBucket != runBucket) {
+      final segment = escapeHtmlText(input.substring(runStart, i));
+      if (runBucket == 0) {
+        out.write(segment);
+      } else {
+        out
+          ..write('<span class="wb-heat wb-heat-')
+          ..write(runBucket)
+          ..write('">')
+          ..write(segment)
+          ..write('</span>');
+      }
+      runStart = i;
+      runBucket = nextBucket;
     }
   }
   return out.toString();
 }
 
 String _fmt(double v) => v.toStringAsFixed(1);
-
-String _esc(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-
-String _escChar(String ch) => switch (ch) {
-  '&' => '&amp;',
-  '<' => '&lt;',
-  '>' => '&gt;',
-  _ => ch,
-};

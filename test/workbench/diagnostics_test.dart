@@ -6,15 +6,14 @@ void main() {
   group('Profiler, Backtracking, Progress & Collapsible Trace', () {
     test('collects profile(), progress(), and hierarchical traceTree', () {
       final model = parsePeg('''
-        start <- expr eof
-        expr <- term (('+' / '-') term)*
-        term <- digit+
+        start = expr eof
+        expr = term (('+' / '-') term)*
+        term = digit+
       ''');
       final compiled = compileGrammar(model);
       final result = runPlayground(compiled, '12+34-5');
       check(result.succeeded).isTrue;
 
-      // Collapsible trace tree is top-down with nested children.
       check(result.traceTree).length.equals(1);
       final root = result.traceTree.first;
       check(root.label).equals('start');
@@ -23,7 +22,6 @@ void main() {
       check(root.children.first.label).equals('expr');
       check(root.children.first.children).isNotEmpty;
 
-      // Profile entries capture rule counts and timings.
       check(result.profileEntries).isNotEmpty;
       final termProfile = result.profileEntries
           .where((e) => e.label == 'term')
@@ -33,10 +31,8 @@ void main() {
       check(termProfile.successCount).equals(3);
       check(termProfile.failureCount).equals(0);
 
-      // Progress entries record forward steps.
       check(result.progressEntries).isNotEmpty;
       check(result.positionHits).length.equals('12+34-5'.length + 1);
-      // Zero backtracking means no position should exceed 1 hit.
       check(result.positionHits.every((h) => h <= 1)).isTrue;
     });
 
@@ -44,8 +40,8 @@ void main() {
       'labeledOnlyTrace: false excludes synthetic ContinuationParser wrappers',
       () {
         final model = parsePeg('''
-          start <- num '+' num eof
-          num <- digit+
+          start = num '+' num eof
+          num = digit+
         ''');
         final compiled = compileGrammar(model);
         final result = runPlayground(
@@ -67,12 +63,11 @@ void main() {
     );
 
     test('detects redundant backtracking hotspots via backtrack()', () {
-      // Classic unfactored prefix causing redundant re-parsing of `atom`.
       final model = parsePeg('''
-        start <- (a / b) eof
-        a <- atom '!'
-        b <- atom '?'
-        atom <- word+
+        start = (a / b) eof
+        a = atom '!'
+        b = atom '?'
+        atom = word+
       ''');
       final compiled = compileGrammar(model);
       final result = runPlayground(compiled, 'hello?');
@@ -88,7 +83,6 @@ void main() {
       check(atomBt.worstPosition).equals(0);
       check(result.positionHits[0]).isGreaterThan(1);
 
-      // Progress SVG should contain a red backtrack segment.
       final svg = renderProgressChartSvg(
         result.progressEntries,
         inputLength: 'hello?'.length,
@@ -114,7 +108,7 @@ void main() {
       check(svg).contains('pg-seg-back');
     });
 
-    test('renderBacktrackHeatmapHtml preserves exact characters', () {
+    test('renderBacktrackHeatmapHtml preserves exact characters and merges contiguous runs', () {
       const input = 'a<b&c>d';
       const hits = [1, 2, 5, 1, 9, 3, 1, 0];
       final html = renderBacktrackHeatmapHtml(input, hits);
@@ -125,6 +119,10 @@ void main() {
           .replaceAll('&gt;', '>')
           .replaceAll('&amp;', '&');
       check(stripped).equals(input);
+
+      // Contiguous characters with identical heat bucket merge into 1 span!
+      final merged = renderBacktrackHeatmapHtml('aaaa', [5, 5, 5, 5, 0]);
+      check(merged).equals('<span class="wb-heat wb-heat-5">aaaa</span>');
     });
   });
 }

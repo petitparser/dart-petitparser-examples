@@ -3,42 +3,44 @@ import 'model.dart';
 
 /// Exports a [GrammarModel] as idiomatic Dart 3 `GrammarDefinition` source code.
 ///
-/// When [includeActions] is `true` (default), Dart-targeted `@header`,
-/// `@member`, rule/parameter `@type`, `@generic`, and host-language actions
-/// (`@map`, `@where`, `@cast`, `@castList`, `@constant`, `@callCC`) are emitted
-/// as live Dart code. Set [includeActions] to `false` to export a pure
-/// recognizer without host-language actions or types.
+/// When [includeActions] is `true` (default) and [model] targets Dart (or has
+/// no explicit language), `header`, `member`, rule/parameter types, generics,
+/// and actions (`.map`, `.where`, `.cast`, `.castList`, `.constant`, `.callCC`)
+/// are emitted as live Dart code. When [model] targets a different language,
+/// foreign headers, members, and actions are emitted as comments so the
+/// exported Dart remains compilable. Set [includeActions] to `false` to export
+/// a pure recognizer without host-language actions or types.
 String exportDartGrammar(
   GrammarModel model, {
   String? className,
   bool includeImports = true,
   bool includeActions = true,
 }) {
+  final isDart = model.matchesLanguage('dart');
+  final emitLiveActions = includeActions && isDart;
+  final emitForeignComments = includeActions && !isDart;
+  final foreignLang = model.language ?? 'foreign';
+
   final resolvedClass = _sanitizeClassName(
-    model.resolveClassName('dart', overrideClassName: className),
+    model.resolveClassName(overrideClassName: className),
   );
-  final startType = includeActions
+  final startType = emitLiveActions
       ? model.resolveStartType('dart', 'Object?')
       : 'Object?';
   final nameMap = _buildDartNameMap(model.rules);
+  final ruleTypes = <String, String?>{
+    for (final rule in model.rules)
+      rule.name: emitLiveActions ? rule.type : null,
+  };
   final buffer = StringBuffer();
 
   final headerLibraries = <String>[];
   final headerDirectives = <String>[];
   final headerDecls = <String>[];
-  if (includeActions) {
+  if (emitLiveActions) {
     for (final header in model.headers) {
-      final resolved = header.resolve(
-        'dart',
-        defaultLanguage: model.defaultLanguage,
-      );
-      if (resolved == null || resolved.trim().isEmpty) continue;
-      _splitDartHeader(
-        resolved,
-        headerLibraries,
-        headerDirectives,
-        headerDecls,
-      );
+      if (header.trim().isEmpty) continue;
+      _splitDartHeader(header, headerLibraries, headerDirectives, headerDecls);
     }
   }
 
@@ -70,6 +72,18 @@ String exportDartGrammar(
     buffer.writeln();
   }
 
+  if (emitForeignComments) {
+    for (final header in model.headers) {
+      final trimmed = header.trim();
+      if (trimmed.isEmpty) continue;
+      buffer.writeln('// $foreignLang header:');
+      for (final line in trimmed.split('\n')) {
+        buffer.writeln(line.isEmpty ? '//' : '// $line');
+      }
+      buffer.writeln();
+    }
+  }
+
   final grammarDoc = model.docComment;
   if (grammarDoc != null && grammarDoc.isNotEmpty) {
     for (final line in grammarDoc.split('\n')) {
@@ -81,16 +95,23 @@ String exportDartGrammar(
   );
 
   var wroteBodySection = false;
-  if (includeActions) {
+  if (emitLiveActions) {
     for (final member in model.members) {
-      final resolved = member.resolve(
-        'dart',
-        defaultLanguage: model.defaultLanguage,
-      );
-      if (resolved == null || resolved.trim().isEmpty) continue;
+      if (member.trim().isEmpty) continue;
       if (wroteBodySection) buffer.writeln();
-      for (final line in resolved.trimRight().split('\n')) {
+      for (final line in member.trimRight().split('\n')) {
         buffer.writeln(line.isEmpty ? '' : '  $line');
+      }
+      wroteBodySection = true;
+    }
+  } else if (emitForeignComments) {
+    for (final member in model.members) {
+      final trimmed = member.trim();
+      if (trimmed.isEmpty) continue;
+      if (wroteBodySection) buffer.writeln();
+      buffer.writeln('  // $foreignLang member:');
+      for (final line in trimmed.split('\n')) {
+        buffer.writeln(line.isEmpty ? '  //' : '  // $line');
       }
       wroteBodySection = true;
     }
@@ -107,10 +128,6 @@ String exportDartGrammar(
     wroteBodySection = true;
   }
 
-  final paramRules = {
-    for (final rule in model.rules) rule.name: rule.parameters.length,
-  };
-
   for (var i = 0; i < model.rules.length; i++) {
     final rule = model.rules[i];
     final dartName = nameMap[rule.name] ?? _sanitizeDartIdentifier(rule.name);
@@ -124,44 +141,32 @@ String exportDartGrammar(
     if (dartName == 'start' && rule.parameters.isEmpty) {
       buffer.writeln('  @override');
     }
-    final retType = includeActions
-        ? (rule.type?.resolve('dart', defaultLanguage: model.defaultLanguage) ??
-              'Object?')
-        : 'Object?';
-    final generic = includeActions
-        ? _formatDartGeneric(
-            rule.generic?.resolve(
-              'dart',
-              defaultLanguage: model.defaultLanguage,
-            ),
-          )
-        : '';
+    final retType = emitLiveActions ? (rule.type ?? 'Object?') : 'Object?';
+    final generic = emitLiveActions ? _formatDartGeneric(rule.generic) : '';
     final paramMap = {
       for (final p in rule.parameters) p.name: _sanitizeDartIdentifier(p.name),
     };
+    final paramTypes = <String, String?>{
+      for (final p in rule.parameters) p.name: emitLiveActions ? p.type : null,
+    };
     final paramsSig = rule.parameters
         .map((p) {
-          final pType = includeActions
-              ? (p.type?.resolve(
-                      'dart',
-                      defaultLanguage: model.defaultLanguage,
-                    ) ??
-                    'Object?')
-              : 'Object?';
+          final pType = paramTypes[p.name] ?? 'Object?';
           return 'Parser<$pType> ${paramMap[p.name]}';
         })
         .join(', ');
     final exprCode = _emitExpr(
       rule.expression,
       paramMap: paramMap,
+      paramTypes: paramTypes,
+      ruleTypes: ruleTypes,
       nameMap: nameMap,
-      paramArity: paramRules,
-      defaultLanguage: model.defaultLanguage,
-      includeActions: includeActions,
+      emitLiveActions: emitLiveActions,
+      emitForeignComments: emitForeignComments,
+      foreignLang: foreignLang,
     );
-    final genericSuffix = generic;
     buffer.writeln(
-      '  Parser<$retType> $dartName$genericSuffix($paramsSig) => $exprCode;',
+      '  Parser<$retType> $dartName$generic($paramsSig) => $exprCode;',
     );
     wroteBodySection = true;
   }
@@ -186,8 +191,14 @@ int _compareDartDirectives(String a, String b) {
 }
 
 final _dartLibraryLine = RegExp(r'^\s*(?:library\b|part\s+of\b)[^;]*;\s*$');
-
 final _dartDirectiveLine = RegExp(r'^\s*(?:import|export|part)\b[^;]*;\s*$');
+final _nonIdentChars = RegExp(r'[^A-Za-z0-9_]');
+final _singleParamLambda = RegExp(
+  r'^\(\s*(?:(?:final|var)\s+)?(?:([A-Za-z_][A-Za-z0-9_<>?,\s]*?)\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*\)\s*(?:=>|\{)',
+);
+final _recordDestructureLambda = RegExp(r'^\(\s*(?:(?:final|var)\s+)?\(');
+final _listTypePrefix = RegExp(r'^(?:List|Iterable)(?:<|\b)');
+final _listTearOff = RegExp(r'^List\.[A-Za-z_][A-Za-z0-9_]*$');
 
 void _splitDartHeader(
   String raw,
@@ -281,9 +292,7 @@ String _formatDartGeneric(String? raw) {
 }
 
 String _sanitizeDartIdentifier(String raw) {
-  var cleaned = raw
-      .replaceAll('-', '_')
-      .replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
+  var cleaned = raw.replaceAll('-', '_').replaceAll(_nonIdentChars, '_');
   if (cleaned.isEmpty) return 'rule';
   final first = cleaned.codeUnitAt(0);
   if (first >= 0x30 && first <= 0x39) {
@@ -296,7 +305,7 @@ String _sanitizeDartIdentifier(String raw) {
 }
 
 String _sanitizeClassName(String raw) {
-  final cleaned = raw.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '');
+  final cleaned = raw.replaceAll(_nonIdentChars, '');
   if (cleaned.isEmpty) return 'GrammarDefinitionImpl';
   final first = cleaned[0];
   final startsWithDigit =
@@ -494,22 +503,194 @@ int _skipDartString(String s, int pos, {bool isRaw = false}) {
   return len;
 }
 
+/// Returns the positional arity (`2..9`) of a Dart record type string such as
+/// `(String, int)` or `null` when [type] is not a positional Dart record type.
+int? _dartRecordTypeArity(String? type) {
+  final s = type?.trim();
+  if (s == null || s.length < 4 || !s.startsWith('(') || !s.endsWith(')')) {
+    return null;
+  }
+  var paren = 0;
+  var angle = 0;
+  var brace = 0;
+  var bracket = 0;
+  var commas = 0;
+  for (var i = 1; i < s.length - 1; i++) {
+    final c = s.codeUnitAt(i);
+    switch (c) {
+      case 0x28:
+        paren++;
+      case 0x29:
+        if (paren == 0) return null;
+        paren--;
+      case 0x3C:
+        angle++;
+      case 0x3E:
+        if (angle > 0) angle--;
+      case 0x7B:
+        // Named record fields are not compatible with positional `.map2..map9`.
+        if (paren == 0 && angle == 0 && brace == 0 && bracket == 0) return null;
+        brace++;
+      case 0x7D:
+        if (brace > 0) brace--;
+      case 0x5B:
+        bracket++;
+      case 0x5D:
+        if (bracket > 0) bracket--;
+      case 0x2C:
+        if (paren == 0 && angle == 0 && brace == 0 && bracket == 0) {
+          commas++;
+        }
+    }
+  }
+  if (paren != 0 || angle != 0 || brace != 0 || bracket != 0) return null;
+  final arity = commas + 1;
+  return arity >= 2 && arity <= 9 ? arity : null;
+}
+
+/// Returns the Dart Record arity (`2..9`) statically produced by [expr] when
+/// emitted with `listSequence: false`, or `null` if [expr] does not statically
+/// produce a positional Dart Record (e.g., `List`-producing parsers like
+/// [PermuteExpr], `> 9` sequences, or [RepeatExpr]).
+int? _dartRecordArity(
+  GrammarExpr expr, {
+  required Map<String, String> paramMap,
+  required Map<String, String?> paramTypes,
+  required Map<String, String?> ruleTypes,
+  required bool emitLiveActions,
+}) {
+  int? recurse(GrammarExpr e) => _dartRecordArity(
+    e,
+    paramMap: paramMap,
+    paramTypes: paramTypes,
+    ruleTypes: ruleTypes,
+    emitLiveActions: emitLiveActions,
+  );
+
+  return switch (expr) {
+    SequenceExpr(:final children) =>
+      children.length == 1
+          ? recurse(children.first)
+          : (children.length >= 2 && children.length <= 9
+                ? children.length
+                : null),
+    ChoiceExpr(:final children) => () {
+      if (children.isEmpty) return null;
+      final first = recurse(children.first);
+      if (first == null) return null;
+      for (var i = 1; i < children.length; i++) {
+        if (recurse(children[i]) != first) return null;
+      }
+      return first;
+    }(),
+    CommentExpr(:final child) => recurse(child),
+    ModifierExpr(:final child, :final kind) => switch (kind) {
+      GrammarModifier.trim ||
+      GrammarModifier.end ||
+      GrammarModifier.skip ||
+      GrammarModifier.label => recurse(child),
+      GrammarModifier.flatten || GrammarModifier.token => null,
+    },
+    ActionExpr(:final child, :final kind, :final code) =>
+      !emitLiveActions || kind == ActionKind.where
+          ? recurse(child)
+          : (kind == ActionKind.cast ? _dartRecordTypeArity(code) : null),
+    RefExpr(:final name, :final arguments) when emitLiveActions =>
+      arguments.isEmpty && paramMap.containsKey(name)
+          ? _dartRecordTypeArity(paramTypes[name])
+          : _dartRecordTypeArity(ruleTypes[name]),
+    _ => null,
+  };
+}
+
+/// Returns `true` when a single-argument Dart `.map` callback [code] expects
+/// a `List` value rather than a Dart Record.
+bool _dartActionExpectsList(String code) {
+  final s = code.trim();
+  if (s.isEmpty) return false;
+  if (_listTearOff.hasMatch(s)) return true;
+  if (_recordDestructureLambda.hasMatch(s)) return false;
+  final m = _singleParamLambda.firstMatch(s);
+  if (m == null) return false;
+  final paramType = m.group(1)?.trim();
+  if (paramType != null && _listTypePrefix.hasMatch(paramType)) {
+    return true;
+  }
+  final paramName = m.group(2)!;
+  final body = s.substring(m.end);
+  if (RegExp('${RegExp.escape(paramName)}\\.\\\$[1-9]\\b').hasMatch(body)) {
+    return false;
+  }
+  if (body.contains('$paramName[')) return true;
+  const listMembers = <String>[
+    '.first',
+    '.last',
+    '.length',
+    '.join(',
+    '.where(',
+    '.whereType<',
+    '.map(',
+    '.cast<',
+    '.expand(',
+    '.fold(',
+    '.fold<',
+    '.reduce(',
+    '.sublist(',
+    '.skip(',
+    '.take(',
+    '.reversed',
+    '.isEmpty',
+    '.isNotEmpty',
+    '.indexed',
+  ];
+  for (final member in listMembers) {
+    if (body.contains('$paramName$member')) return true;
+  }
+  return false;
+}
+
+String _formatForeignActionComment(String lang, ActionExpr action) {
+  final safeCode = _sanitizeBlockComment(action.code.trim());
+  final desc = switch (action.kind) {
+    ActionKind.map => '.map { $safeCode }',
+    ActionKind.where =>
+      action.message == null
+          ? '.where { $safeCode }'
+          : ".where({ $safeCode }, message: '${_sanitizeBlockComment(action.message!)}')",
+    ActionKind.cast => '.cast<$safeCode>()',
+    ActionKind.castList => '.castList<$safeCode>()',
+    ActionKind.constant => '.constant { $safeCode }',
+    ActionKind.callCC => '.callCC { $safeCode }',
+  };
+  return '/* $lang $desc */';
+}
+
+String _sanitizeBlockComment(String text) => text
+    .replaceAll('/*', '/ *')
+    .replaceAll('*/', '* /')
+    .replaceAll('\r\n', ' ')
+    .replaceAll('\n', ' ');
+
 String _emitExpr(
   GrammarExpr expr, {
   required Map<String, String> paramMap,
+  required Map<String, String?> paramTypes,
+  required Map<String, String?> ruleTypes,
   required Map<String, String> nameMap,
-  required Map<String, int> paramArity,
-  required String? defaultLanguage,
-  required bool includeActions,
+  required bool emitLiveActions,
+  required bool emitForeignComments,
+  required String foreignLang,
   bool listSequence = false,
 }) {
   String sub(GrammarExpr e, {bool listSeq = false}) => _emitExpr(
     e,
     paramMap: paramMap,
+    paramTypes: paramTypes,
+    ruleTypes: ruleTypes,
     nameMap: nameMap,
-    paramArity: paramArity,
-    defaultLanguage: defaultLanguage,
-    includeActions: includeActions,
+    emitLiveActions: emitLiveActions,
+    emitForeignComments: emitForeignComments,
+    foreignLang: foreignLang,
     listSequence: listSeq,
   );
 
@@ -519,17 +700,21 @@ String _emitExpr(
         return paramMap[name]!;
       }
       final dartName = nameMap[name] ?? _sanitizeDartIdentifier(name);
-      final refFn = 'ref${arguments.length}';
       if (arguments.isEmpty) {
-        return '$refFn($dartName)';
+        return 'ref0($dartName)';
       }
       final args = arguments.map(sub).join(', ');
-      return '$refFn($dartName, $args)';
+      if (arguments.length <= 9) {
+        return 'ref${arguments.length}($dartName, $args)';
+      }
+      return 'ref0(() => $dartName($args))';
 
     case StringLiteralExpr(:final value, :final ignoreCase):
       final escaped = _escapeDartString(value);
-      if (value.length == 1 && !ignoreCase) {
-        return "char('$escaped')";
+      if (value.length == 1) {
+        return ignoreCase
+            ? "char('$escaped', ignoreCase: true)"
+            : "char('$escaped')";
       }
       return ignoreCase
           ? "string('$escaped', ignoreCase: true)"
@@ -583,25 +768,49 @@ String _emitExpr(
       :final max,
       :final mode,
       :final limit,
+      :final asString,
+      :final message,
     ):
       final inner = sub(child);
-      if (mode == RepeatMode.possessive) {
+      if (asString && mode == RepeatMode.possessive) {
+        final msgArg = message == null
+            ? ''
+            : "message: '${_escapeDartString(message)}'";
+        final trailingMsg = msgArg.isEmpty ? '' : ', $msgArg';
         return switch ((min, max)) {
+          (0, null) => '$inner.starString($msgArg)',
+          (1, null) => '$inner.plusString($msgArg)',
+          (final n, final m) when n == m =>
+            '$inner.timesString($n$trailingMsg)',
+          (final n, null) => '$inner.repeatString($n, unbounded$trailingMsg)',
+          (final n, final m) => '$inner.repeatString($n, $m$trailingMsg)',
+        };
+      }
+      String repeated;
+      if (mode == RepeatMode.possessive) {
+        repeated = switch ((min, max)) {
           (0, null) => '$inner.star()',
           (1, null) => '$inner.plus()',
           (final n, final m) when n == m => '$inner.times($n)',
           (final n, null) => '$inner.repeat($n, unbounded)',
           (final n, final m) => '$inner.repeat($n, $m)',
         };
+      } else {
+        final limitCode = limit == null ? 'endOfInput()' : sub(limit);
+        final suffix = mode == RepeatMode.greedy ? 'Greedy' : 'Lazy';
+        repeated = switch ((min, max)) {
+          (0, null) => '$inner.star$suffix($limitCode)',
+          (1, null) => '$inner.plus$suffix($limitCode)',
+          (final n, null) => '$inner.repeat$suffix($limitCode, $n, unbounded)',
+          (final n, final m) => '$inner.repeat$suffix($limitCode, $n, $m)',
+        };
       }
-      final limitCode = limit == null ? 'endOfInput()' : sub(limit);
-      final suffix = mode == RepeatMode.greedy ? 'Greedy' : 'Lazy';
-      return switch ((min, max)) {
-        (0, null) => '$inner.star$suffix($limitCode)',
-        (1, null) => '$inner.plus$suffix($limitCode)',
-        (final n, null) => '$inner.repeat$suffix($limitCode, $n, unbounded)',
-        (final n, final m) => '$inner.repeat$suffix($limitCode, $n, $m)',
-      };
+      if (asString) {
+        return message == null
+            ? '$repeated.flatten()'
+            : "$repeated.flatten(message: '${_escapeDartString(message)}')";
+      }
+      return repeated;
 
     case SeparatedExpr(
       :final element,
@@ -691,31 +900,51 @@ String _emitExpr(
       :final arity,
       :final message,
     ):
-      final resolved = includeActions
-          ? code.resolve('dart', defaultLanguage: defaultLanguage)
-          : null;
-      if (resolved == null) {
+      if (!emitLiveActions) {
+        final inner = sub(child, listSeq: listSequence);
+        if (emitForeignComments && code.trim().isNotEmpty) {
+          return '$inner ${_formatForeignActionComment(foreignLang, expr)}';
+        }
+        return inner;
+      }
+      final trimmed = code.trim();
+      if (trimmed.isEmpty) {
         return sub(child, listSeq: listSequence);
+      }
+      if (kind == ActionKind.map) {
+        final effectiveArity = arity ?? inferDartLambdaArity(trimmed);
+        final recordArity = _dartRecordArity(
+          child,
+          paramMap: paramMap,
+          paramTypes: paramTypes,
+          ruleTypes: ruleTypes,
+          emitLiveActions: emitLiveActions,
+        );
+        if (effectiveArity >= 2 &&
+            effectiveArity <= 9 &&
+            recordArity == effectiveArity) {
+          final inner = sub(child);
+          return '$inner.map$effectiveArity($trimmed)';
+        }
+        final needsList = _dartActionExpectsList(trimmed);
+        final inner = sub(child, listSeq: needsList);
+        return '$inner.map($trimmed)';
       }
       final childListSeq =
           kind == ActionKind.castList ||
-          (listSequence && kind == ActionKind.where);
+          (kind == ActionKind.where &&
+              (listSequence || _dartActionExpectsList(trimmed)));
       final inner = sub(child, listSeq: childListSeq);
       return switch (kind) {
-        ActionKind.map => () {
-          final effectiveArity = arity ?? inferDartLambdaArity(resolved);
-          return effectiveArity >= 2 && effectiveArity <= 9
-              ? '$inner.map$effectiveArity($resolved)'
-              : '$inner.map($resolved)';
-        }(),
+        ActionKind.map => throw StateError('unreachable'),
         ActionKind.where =>
           message == null
-              ? '$inner.where($resolved)'
-              : "$inner.where($resolved, message: '${_escapeDartString(message)}')",
-        ActionKind.cast => '$inner.cast<$resolved>()',
-        ActionKind.castList => '$inner.castList<$resolved>()',
-        ActionKind.constant => '$inner.constant($resolved)',
-        ActionKind.callCC => '$inner.callCC($resolved)',
+              ? '$inner.where($trimmed)'
+              : "$inner.where($trimmed, message: '${_escapeDartString(message)}')",
+        ActionKind.cast => '$inner.cast<$trimmed>()',
+        ActionKind.castList => '$inner.castList<$trimmed>()',
+        ActionKind.constant => '$inner.constant($trimmed)',
+        ActionKind.callCC => '$inner.callCC($trimmed)',
       };
   }
 }

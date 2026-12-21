@@ -156,13 +156,13 @@
       <section id="wb-inspector" class="wb-inspector-pane" aria-label="Inspector and Tools">
         <div class="wb-inspector-header">
           <div class="tab-buttons wb-tab-bar" role="tablist" id="inspector-tabs">
-            <button type="button" class="tab-button active" data-tab="railroad" role="tab">Railroad</button>
-            <button type="button" class="tab-button" data-tab="deps" role="tab">Dependencies</button>
-            <button type="button" class="tab-button" data-tab="analysis" role="tab">First / Follow</button>
-            <button type="button" class="tab-button" data-tab="linter" role="tab">Linter <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
-            <button type="button" class="tab-button" data-tab="optimizer" role="tab">Optimizer <span id="opt-badge" class="wb-pill">0</span></button>
-            <button type="button" class="tab-button" data-tab="examples" role="tab">Examples</button>
-            <button type="button" class="tab-button" data-tab="playground" role="tab">Playground</button>
+            <button type="button" class="tab-button active" data-tab="railroad" role="tab" aria-selected="true">Railroad</button>
+            <button type="button" class="tab-button" data-tab="deps" role="tab" aria-selected="false">Dependencies</button>
+            <button type="button" class="tab-button" data-tab="analysis" role="tab" aria-selected="false">First / Follow</button>
+            <button type="button" class="tab-button" data-tab="linter" role="tab" aria-selected="false">Linter <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
+            <button type="button" class="tab-button" data-tab="optimizer" role="tab" aria-selected="false">Optimizer <span id="opt-badge" class="wb-pill">–</span></button>
+            <button type="button" class="tab-button" data-tab="examples" role="tab" aria-selected="false">Examples</button>
+            <button type="button" class="tab-button" data-tab="playground" role="tab" aria-selected="false">Playground</button>
           </div>
           <button id="close-right-btn" type="button" class="wb-icon-btn wb-inspector-close" title="Hide Tools" aria-label="Hide Tools">&times;</button>
         </div>
@@ -204,6 +204,13 @@
 
           <!-- Linter -->
           <div class="tab-body" data-panel="linter">
+            <div class="wb-panel-controls">
+              <label class="checkbox-label wb-checkbox"><input id="lint-filter-error" type="checkbox" checked> Errors</label>
+              <label class="checkbox-label wb-checkbox"><input id="lint-filter-warning" type="checkbox" checked> Warnings</label>
+              <label class="checkbox-label wb-checkbox"><input id="lint-filter-info" type="checkbox"> Info</label>
+              <span class="wb-spacer"></span>
+              <span id="lint-summary" class="wb-muted"></span>
+            </div>
             <div id="linter-output" class="wb-scroll-pad"></div>
           </div>
 
@@ -274,12 +281,12 @@
             </div>
             <div class="wb-pg-tabs">
               <div class="tab-buttons wb-tab-bar" role="tablist" id="playground-tabs">
-                <button type="button" class="tab-button active" data-subtab="result" role="tab">Result</button>
-                <button type="button" class="tab-button" data-subtab="trace" role="tab">Trace</button>
-                <button type="button" class="tab-button" data-subtab="diagnose" role="tab">Diagnose</button>
-                <button type="button" class="tab-button" data-subtab="profile" role="tab">Profile</button>
-                <button type="button" class="tab-button" data-subtab="backtrack" role="tab">Backtrack</button>
-                <button type="button" class="tab-button" data-subtab="progress" role="tab">Progress</button>
+                <button type="button" class="tab-button active" data-subtab="result" role="tab" aria-selected="true">Result</button>
+                <button type="button" class="tab-button" data-subtab="trace" role="tab" aria-selected="false">Trace</button>
+                <button type="button" class="tab-button" data-subtab="diagnose" role="tab" aria-selected="false">Diagnose</button>
+                <button type="button" class="tab-button" data-subtab="profile" role="tab" aria-selected="false">Profile</button>
+                <button type="button" class="tab-button" data-subtab="backtrack" role="tab" aria-selected="false">Backtrack</button>
+                <button type="button" class="tab-button" data-subtab="progress" role="tab" aria-selected="false">Progress</button>
               </div>
               <div class="tab-bodies wb-tab-bodies">
                 <div id="pg-result" class="tab-body active wb-pg-output" data-subpanel="result"></div>
@@ -307,132 +314,139 @@
 
   <!-- Syntax Help Dialog -->
   <dialog id="help-dialog" class="wb-dialog" closedby="any" aria-labelledby="help-dialog-title">
-    <div class="wb-dialog-header">
-      <h2 id="help-dialog-title">PEG / EBNF Syntax &amp; Shortcuts</h2>
-      <button type="button" class="wb-icon-btn wb-dialog-close" data-close="help-dialog" aria-label="Close">&times;</button>
-    </div>
-    <div class="wb-dialog-body">
-      <table class="wb-help-table">
-        <thead>
-          <tr><th>Construct</th><th>Syntax</th><th>Example</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>File annotations</td><td><code>@name(...)</code>, <code>@lang('dart')</code>, <code>@header(...)</code>, <code>@member(...)</code></td><td><code>@name('Calc') @lang('dart')</code></td></tr>
-          <tr><td>Rule &amp; param types</td><td><code>@type(...)</code>, <code>@generic(...)</code></td><td><code>@type('int') num &lt;- digit+</code></td></tr>
-          <tr><td>Rule</td><td><code>name &lt;- expr</code> (also <code>=</code> or <code>::=</code>)</td><td><code>num &lt;- digit+</code></td></tr>
-          <tr><td>Parameterized rule</td><td><code>name(@type('T') p1, p2) &lt;- expr</code></td><td><code>wrap(p) &lt;- '(' p ')'</code></td></tr>
-          <tr><td>Ordered choice</td><td><code>a / b</code> (also <code>a | b</code>)</td><td><code>bool &lt;- 'true' / 'false'</code></td></tr>
-          <tr><td>Sequence</td><td><code>a b c</code></td><td><code>pair &lt;- key ':' val</code></td></tr>
-          <tr><td>Lookahead</td><td><code>&amp;expr</code> (and), <code>!expr</code> (not)</td><td><code>!eof any</code></td></tr>
-          <tr><td>Quantifiers</td><td><code>*</code>, <code>+</code>, <code>?</code>, <code>{n}</code>, <code>{m,n}</code>, <code>{m,}</code></td><td><code>digit{2,4}</code></td></tr>
-          <tr><td>Lazy / Greedy repeat</td><td><code>*@lazy(lim)</code>, <code>+@lazy(lim)</code>, <code>*@greedy(lim)</code></td><td><code>any*@lazy('*/')</code></td></tr>
-          <tr><td>Separated list</td><td><code>elem % sep</code> (0+), <code>elem %+ sep</code> (1+), <code>%{m,n}</code></td><td><code>item %+ ','</code></td></tr>
-          <tr><td>String literals</td><td><code>'...'</code>, <code>"..."</code>, <code>'''...'''</code>, <code>"""..."""</code>, suffix <code>i</code></td><td><code>'select'i</code></td></tr>
-          <tr><td>Character class</td><td><code>[...]</code>, negated <code>[^...]</code></td><td><code>[a-zA-Z0-9_-]</code></td></tr>
-          <tr><td>Built-ins</td><td colspan="2"><code>any</code>, <code>digit</code>, <code>letter</code>, <code>word</code>, <code>whitespace</code>, <code>uppercase</code>, <code>lowercase</code>, <code>newline</code>, <code>eof</code>, <code>epsilon</code>, <code>position</code>, <code>failure('msg')</code></td></tr>
-          <tr><td><code>@pick</code> / <code>@permute</code></td><td><code>@pick(i)</code>, <code>@permute(i1, i2, ...)</code> (live &amp; portable)</td><td><code>('(' expr ')')@pick(1)</code></td></tr>
-          <tr><td><code>@map</code> / <code>@where</code></td><td><code>@map(code, arity: n)</code>, <code>@where(pred, message: '...')</code></td><td><code>digit+@flatten@map('int.parse')</code></td></tr>
-          <tr><td>Other actions</td><td><code>@cast(T)</code>, <code>@castList(T)</code>, <code>@constant(v)</code>, <code>@callCC(fn)</code></td><td><code>'true'@constant('true')</code></td></tr>
-          <tr><td>Multi-language</td><td>Positional binds to <code>@lang</code>; override via <code>dart:</code>, <code>java:</code>, <code>kotlin:</code></td><td><code>@type(dart: 'int', kotlin: 'Int')</code></td></tr>
-          <tr><td><code>@trim</code></td><td><code>@trim</code>, <code>@trim(p)</code>, <code>@trim(l, r)</code>, <code>before:/after:</code></td><td><code>num@trim(ws)</code></td></tr>
-          <tr><td><code>@flatten</code></td><td><code>@flatten</code>, <code>@flatten('msg')</code>, <code>message:</code></td><td><code>digit+@flatten('num')</code></td></tr>
-          <tr><td><code>@token</code></td><td><code>@token</code></td><td><code>word+@token</code></td></tr>
-          <tr><td><code>@end</code></td><td><code>@end</code>, <code>@end('msg')</code>, <code>message:</code></td><td><code>expr@end('EOF')</code></td></tr>
-          <tr><td><code>@skip</code></td><td><code>@skip(b)</code>, <code>@skip(b, a)</code>, <code>before:/after:</code></td><td><code>val@skip('(', ')')</code></td></tr>
-          <tr><td><code>@label</code></td><td><code>@label('name')</code>, <code>label:</code></td><td><code>digit+@label('int')</code></td></tr>
-          <tr><td>Comments</td><td><code>// line</code>, <code># line</code>, <code>/* block */</code> (preserved on export)</td><td><code>// doc comment</code></td></tr>
-          <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>⌘/Ctrl+Click</code> a production to jump to definition · <code>Double-click</code> a rule or press <code>F2</code> to rename · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="wb-dialog-footer">
-      <button type="button" class="button button-sm" data-close="help-dialog">Close</button>
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <h2 id="help-dialog-title">PEG / EBNF Syntax &amp; Shortcuts</h2>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="help-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="wb-dialog-body">
+        <table class="wb-help-table">
+          <thead>
+            <tr><th>Construct</th><th>Syntax</th><th>Example</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Grammar header</td><td><code>grammar Name(lang)</code>, <code>header { ... }</code>, <code>member { ... }</code></td><td><code>grammar Calc(dart)</code></td></tr>
+            <tr><td>Rule</td><td><code>name = expr</code> or <code>name: ReturnType = expr</code></td><td><code>num: int = digit+.flatten().map { int.parse }</code></td></tr>
+            <tr><td>Parameterized rule</td><td><code>name&lt;T&gt;(p: Type): ReturnType = expr</code></td><td><code>wrap&lt;T&gt;(p: T): T = '(' p ')'</code></td></tr>
+            <tr><td>Ordered choice</td><td><code>a / b</code></td><td><code>bool = 'true' / 'false'</code></td></tr>
+            <tr><td>Sequence</td><td><code>a b c</code></td><td><code>pair = key ':' val</code></td></tr>
+            <tr><td>Lookahead</td><td><code>&amp;expr</code> (and), <code>!expr</code> (not)</td><td><code>!eof any</code></td></tr>
+            <tr><td>Quantifiers</td><td><code>*</code>, <code>+</code>, <code>?</code>, <code>{n}</code>, <code>{m,n}</code>, <code>{m,}</code></td><td><code>digit{2,4}</code></td></tr>
+            <tr><td>String repeat</td><td><code>.starString()</code>, <code>.plusString()</code>, <code>.timesString(n)</code>, <code>.repeatString(m, n)</code></td><td><code>digit.plusString()</code></td></tr>
+            <tr><td>Lazy / Greedy repeat</td><td><code>*.lazy(lim)</code>, <code>+.lazy(lim)</code>, <code>*.greedy(lim)</code></td><td><code>any*.lazy('*/')</code></td></tr>
+            <tr><td>Separated list</td><td><code>elem % sep</code> (0+), <code>elem %+ sep</code> (1+), <code>%{m,n}</code></td><td><code>item %+ ','.trim()</code></td></tr>
+            <tr><td>String literals</td><td><code>'...'</code>, <code>"..."</code>, suffix <code>i</code> (case-insensitive)</td><td><code>'select'i</code></td></tr>
+            <tr><td>Character class</td><td><code>[...]</code>, negated <code>[^...]</code>, escapes <code>\xHH</code>, <code>\uHHHH</code>, <code>\u{H...}</code></td><td><code>[a-zA-Z0-9_-]</code></td></tr>
+            <tr><td>Built-ins</td><td colspan="2"><code>any</code>, <code>digit</code>, <code>letter</code>, <code>word</code>, <code>whitespace</code>, <code>uppercase</code>, <code>lowercase</code>, <code>newline</code>, <code>eof</code>, <code>epsilon</code>, <code>position</code>, <code>failure('msg')</code></td></tr>
+            <tr><td><code>.pick</code> / <code>.permute</code></td><td><code>.pick(i)</code>, <code>.permute(i1, i2, ...)</code> (live &amp; portable)</td><td><code>('(' expr ')').pick(1)</code></td></tr>
+            <tr><td><code>.map</code> / <code>.where</code></td><td><code>.map { ... }</code>, <code>.map({ ... }, arity: n)</code>, <code>.where({ ... }, message: '...')</code></td><td><code>digit+.flatten().map { int.parse }</code></td></tr>
+            <tr><td>Other actions</td><td><code>.cast&lt;T&gt;()</code>, <code>.castList&lt;T&gt;()</code>, <code>.constant { ... }</code>, <code>.callCC { ... }</code></td><td><code>'true'.constant { true }</code></td></tr>
+            <tr><td><code>.trim</code></td><td><code>.trim()</code>, <code>.trim(p)</code>, <code>.trim(l, r)</code>, <code>before:/after:</code></td><td><code>num.trim(ws)</code></td></tr>
+            <tr><td><code>.flatten</code></td><td><code>.flatten()</code>, <code>.flatten('msg')</code>, <code>message:</code></td><td><code>digit+.flatten('num')</code></td></tr>
+            <tr><td><code>.token</code></td><td><code>.token()</code></td><td><code>word+.token()</code></td></tr>
+            <tr><td><code>.end</code></td><td><code>.end()</code>, <code>.end('msg')</code>, <code>message:</code></td><td><code>expr.end('EOF')</code></td></tr>
+            <tr><td><code>.skip</code></td><td><code>.skip(b)</code>, <code>.skip(b, a)</code>, <code>before:/after:</code></td><td><code>val.skip('(', ')')</code></td></tr>
+            <tr><td><code>.label</code></td><td><code>.label('name')</code>, <code>label:</code></td><td><code>digit+.label('int')</code></td></tr>
+            <tr><td>Comments</td><td><code>// line</code>, <code>/* block */</code> (preserved on export)</td><td><code>// doc comment</code></td></tr>
+            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>⌘/Ctrl+Click</code> a production to jump to definition · <code>Double-click</code> a rule or press <code>F2</code> to rename · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="wb-dialog-footer">
+        <button type="button" class="button button-sm" data-close="help-dialog">Close</button>
+      </div>
     </div>
   </dialog>
 
   <!-- About Dialog -->
   <dialog id="about-dialog" class="wb-dialog wb-dialog-sm" closedby="any" aria-labelledby="about-dialog-title">
-    <div class="wb-dialog-header">
-      <div class="wb-about-title">
-        <img src="../shared/petitparser.png" alt="PetitParser" class="wb-about-logo">
-        <h2 id="about-dialog-title">Grammar Workbench</h2>
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <div class="wb-about-title">
+          <img src="../shared/petitparser.png" alt="PetitParser" class="wb-about-logo">
+          <h2 id="about-dialog-title">Grammar Workbench</h2>
+        </div>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="about-dialog" aria-label="Close">&times;</button>
       </div>
-      <button type="button" class="wb-icon-btn wb-dialog-close" data-close="about-dialog" aria-label="Close">&times;</button>
-    </div>
-    <div class="wb-dialog-body wb-about-body">
-      <p>An interactive browser workbench for authoring, importing, refactoring, optimizing, profiling, synthesizing examples, and exporting <strong>PetitParser</strong> grammars to Dart, Java, and Kotlin.</p>
-      <h3>References</h3>
-      <ul class="wb-about-links">
-        <li><a href="https://scg.unibe.ch/archive/papers/Reng10cDynamicGrammars.pdf" target="_blank" rel="noopener">Practical Dynamic Grammars for Dynamic Languages</a> (DYLA 2010)</li>
-        <li><a href="https://petitparser.github.io/" target="_blank" rel="noopener">PetitParser Website</a></li>
-        <li><a href="https://github.com/petitparser/dart-petitparser" target="_blank" rel="noopener">PetitParser for Dart</a> · <a href="https://github.com/petitparser/java-petitparser" target="_blank" rel="noopener">Java</a> · <a href="https://github.com/petitparser/kotlin-petitparser" target="_blank" rel="noopener">Kotlin</a></li>
-        <li><a href="../index.html">PetitParser Interactive Examples</a></li>
-        <li><a href="https://github.com/petitparser/dart-petitparser-examples/blob/main/lib/workbench.dart" target="_blank" rel="noopener">Workbench Source (<code>lib/workbench.dart</code>)</a></li>
-      </ul>
-    </div>
-    <div class="wb-dialog-footer">
-      <button type="button" class="button button-sm" data-close="about-dialog">Close</button>
+      <div class="wb-dialog-body wb-about-body">
+        <p>An interactive browser workbench for authoring, importing, refactoring, optimizing, profiling, synthesizing examples, and exporting <strong>PetitParser</strong> grammars to Dart, Java, and Kotlin.</p>
+        <h3>References</h3>
+        <ul class="wb-about-links">
+          <li><a href="https://scg.unibe.ch/archive/papers/Reng10cDynamicGrammars.pdf" target="_blank" rel="noopener">Practical Dynamic Grammars for Dynamic Languages</a> (DYLA 2010)</li>
+          <li><a href="https://petitparser.github.io/" target="_blank" rel="noopener">PetitParser Website</a></li>
+          <li><a href="https://github.com/petitparser/dart-petitparser" target="_blank" rel="noopener">PetitParser for Dart</a> · <a href="https://github.com/petitparser/java-petitparser" target="_blank" rel="noopener">Java</a> · <a href="https://github.com/petitparser/kotlin-petitparser" target="_blank" rel="noopener">Kotlin</a></li>
+          <li><a href="../index.html">PetitParser Interactive Examples</a></li>
+          <li><a href="https://github.com/petitparser/dart-petitparser-examples/blob/main/lib/workbench.dart" target="_blank" rel="noopener">Workbench Source (<code>lib/workbench.dart</code>)</a></li>
+        </ul>
+      </div>
+      <div class="wb-dialog-footer">
+        <button type="button" class="button button-sm" data-close="about-dialog">Close</button>
+      </div>
     </div>
   </dialog>
 
   <!-- Import Dialog -->
   <dialog id="import-dialog" class="wb-dialog" closedby="any" aria-labelledby="import-dialog-title">
-    <div class="wb-dialog-header">
-      <h2 id="import-dialog-title">Import Grammar</h2>
-      <button type="button" class="wb-icon-btn wb-dialog-close" data-close="import-dialog" aria-label="Close">&times;</button>
-    </div>
-    <div class="wb-dialog-body">
-      <p class="wb-muted">Paste or open PEG/EBNF, Dart <code>GrammarDefinition</code> (including multi-file mixins), RFC 5234 ABNF, ANTLR4 (<code>.g4</code>), or Workbench JSON IR.</p>
-      <div class="wb-dialog-controls">
-        <label class="wb-inline-label" for="import-format">Format</label>
-        <select id="import-format" class="wb-select">
-          <option value="auto">Auto-detect</option>
-          <option value="peg">PEG / EBNF</option>
-          <option value="dart">Dart GrammarDefinition</option>
-          <option value="abnf">ABNF (RFC 5234)</option>
-          <option value="antlr">ANTLR4 (.g4)</option>
-          <option value="json">JSON IR</option>
-        </select>
-        <input id="import-file" type="file" accept=".peg,.ebnf,.dart,.abnf,.g4,.json,.txt" multiple hidden>
-        <label for="import-file" class="button button-outline button-sm wb-file-btn">Choose File(s)…</label>
-        <span id="import-file-name" class="wb-muted">No file chosen</span>
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <h2 id="import-dialog-title">Import Grammar</h2>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="import-dialog" aria-label="Close">&times;</button>
       </div>
-      <textarea id="import-textarea" class="wb-modal-textarea" spellcheck="false" placeholder="Paste PEG/EBNF, Dart GrammarDefinition, ABNF, ANTLR4 (.g4), or JSON IR…"></textarea>
-      <div id="import-error" class="wb-error" hidden></div>
-    </div>
-    <div class="wb-dialog-footer">
-      <button type="button" class="button button-outline button-sm" data-close="import-dialog">Cancel</button>
-      <button id="import-apply-btn" type="button" class="button button-sm">Import Grammar</button>
+      <div class="wb-dialog-body">
+        <p class="wb-muted">Paste or open PEG/EBNF, Dart <code>GrammarDefinition</code> (including multi-file mixins), RFC 5234 ABNF, ANTLR4 (<code>.g4</code>), or Workbench JSON IR.</p>
+        <div class="wb-dialog-controls">
+          <label class="wb-inline-label" for="import-format">Format</label>
+          <select id="import-format" class="wb-select">
+            <option value="auto">Auto-detect</option>
+            <option value="peg">PEG / EBNF</option>
+            <option value="dart">Dart GrammarDefinition</option>
+            <option value="abnf">ABNF (RFC 5234)</option>
+            <option value="antlr">ANTLR4 (.g4)</option>
+            <option value="json">JSON IR</option>
+          </select>
+          <input id="import-file" type="file" accept=".peg,.ebnf,.dart,.abnf,.g4,.json,.txt" multiple hidden>
+          <label for="import-file" class="button button-outline button-sm wb-file-btn">Choose File(s)…</label>
+          <span id="import-file-name" class="wb-muted">No file chosen</span>
+        </div>
+        <textarea id="import-textarea" class="wb-modal-textarea" spellcheck="false" placeholder="Paste PEG/EBNF, Dart GrammarDefinition, ABNF, ANTLR4 (.g4), or JSON IR…"></textarea>
+        <div id="import-error" class="wb-error" hidden></div>
+      </div>
+      <div class="wb-dialog-footer">
+        <button type="button" class="button button-outline button-sm" data-close="import-dialog">Cancel</button>
+        <button id="import-apply-btn" type="button" class="button button-sm">Import Grammar</button>
+      </div>
     </div>
   </dialog>
 
   <!-- Export Dialog -->
   <dialog id="export-dialog" class="wb-dialog" closedby="any" aria-labelledby="export-dialog-title">
-    <div class="wb-dialog-header">
-      <h2 id="export-dialog-title">Export Grammar</h2>
-      <button type="button" class="wb-icon-btn wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
-    </div>
-    <div class="wb-dialog-body">
-      <div class="tab-buttons wb-tab-bar" id="export-tabs">
-        <button type="button" class="tab-button active" data-export="dart">Dart 3</button>
-        <button type="button" class="tab-button" data-export="java">Java</button>
-        <button type="button" class="tab-button" data-export="kotlin">Kotlin</button>
-        <button type="button" class="tab-button" data-export="peg">PEG / EBNF</button>
-        <button type="button" class="tab-button" data-export="json">JSON IR</button>
-        <button type="button" class="tab-button" data-export="svg">Railroad SVG</button>
-        <button type="button" class="tab-button" data-export="dot">Graphviz DOT</button>
-        <button type="button" class="tab-button" data-export="mermaid">Mermaid</button>
-        <button type="button" class="tab-button" data-export="share">Share URL</button>
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <h2 id="export-dialog-title">Export Grammar</h2>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
       </div>
-      <div id="export-options-bar" class="wb-dialog-controls">
-        <label class="checkbox-label wb-checkbox"><input id="export-optimized" type="checkbox"> Use optimized grammar</label>
-        <label class="checkbox-label wb-checkbox"><input id="export-include-actions" type="checkbox" checked> Include actions &amp; types</label>
+      <div class="wb-dialog-body">
+        <div class="tab-buttons wb-tab-bar" role="tablist" id="export-tabs">
+          <button type="button" class="tab-button active" data-export="dart" role="tab" aria-selected="true">Dart 3</button>
+          <button type="button" class="tab-button" data-export="java" role="tab" aria-selected="false">Java</button>
+          <button type="button" class="tab-button" data-export="kotlin" role="tab" aria-selected="false">Kotlin</button>
+          <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false">PEG / EBNF</button>
+          <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false">JSON IR</button>
+          <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false">Railroad SVG</button>
+          <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false">Graphviz DOT</button>
+          <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false">Mermaid</button>
+          <button type="button" class="tab-button" data-export="share" role="tab" aria-selected="false">Share URL</button>
+        </div>
+        <div id="export-options-bar" class="wb-dialog-controls">
+          <label class="checkbox-label wb-checkbox"><input id="export-optimized" type="checkbox"> Use optimized grammar</label>
+          <label class="checkbox-label wb-checkbox"><input id="export-include-actions" type="checkbox" checked> Include actions &amp; types</label>
+        </div>
+        <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
       </div>
-      <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
-    </div>
-    <div class="wb-dialog-footer">
-      <button id="export-download-btn" type="button" class="button button-outline button-sm">Download File</button>
-      <button id="export-copy-btn" type="button" class="button button-sm">Copy to Clipboard</button>
+      <div class="wb-dialog-footer">
+        <button id="export-download-btn" type="button" class="button button-outline button-sm">Download File</button>
+        <button id="export-copy-btn" type="button" class="button button-sm">Copy to Clipboard</button>
+      </div>
     </div>
   </dialog>
 

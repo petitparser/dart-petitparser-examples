@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'escaping.dart';
 import 'model.dart';
 
 const _hGap = 18.0;
@@ -10,7 +11,12 @@ const _charWidth = 7.4;
 const _boxPadX = 12.0;
 const _fontSize = 12.0;
 
-const _railroadStyles = '''
+/// Shared CSS rules used inside standalone railroad SVG diagrams.
+///
+/// Pass `includeStyles: false` to [renderRuleRailroadSvg] when embedding many
+/// diagrams inside a single container and include `<style>$railroadSvgStyles</style>`
+/// once to avoid duplicating stylesheet blocks.
+const railroadSvgStyles = '''
 .rr-svg { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .rr-track { fill: none; stroke: #475569; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .rr-term rect { fill: #e6f2fa; stroke: #0e5f8e; stroke-width: 1.5; }
@@ -36,7 +42,7 @@ const _railroadStyles = '''
 ///
 /// Non-terminal boxes carry `data-rule="<name>"` attributes so interactive
 /// UIs can wire click-to-navigate behavior.
-String renderRuleRailroadSvg(GrammarRule rule) {
+String renderRuleRailroadSvg(GrammarRule rule, {bool includeStyles = true}) {
   final layout = _layoutExpr(rule.expression);
   const padX = 24.0;
   const padTop = 34.0;
@@ -53,11 +59,14 @@ String renderRuleRailroadSvg(GrammarRule rule) {
       '<svg class="rr-svg" xmlns="http://www.w3.org/2000/svg" '
       'viewBox="0 0 ${_fmt(width)} ${_fmt(height)}" '
       'width="${_fmt(width)}" height="${_fmt(height)}">',
-    )
-    ..writeln('<style>$_railroadStyles</style>')
+    );
+  if (includeStyles) {
+    out.writeln('<style>$railroadSvgStyles</style>');
+  }
+  out
     ..writeln(
-      '<text class="rr-title" data-rule="${_esc(rule.name)}" '
-      'x="${_fmt(padX)}" y="19">${_esc(title)}</text>',
+      '<text class="rr-title" data-rule="${escapeHtmlAttr(rule.name)}" '
+      'x="${_fmt(padX)}" y="19">${escapeHtmlAttr(title)}</text>',
     )
     // Start & end markers
     ..writeln(
@@ -91,7 +100,7 @@ String renderGrammarRailroadSvg(GrammarModel model, {String? selectedRule}) {
   if (model.rules.isEmpty) {
     return '<svg class="rr-svg" xmlns="http://www.w3.org/2000/svg" '
         'viewBox="0 0 240 48" width="240" height="48">'
-        '<style>$_railroadStyles</style>'
+        '<style>$railroadSvgStyles</style>'
         '<text class="rr-badge" x="16" y="28">No rules defined</text>'
         '</svg>';
   }
@@ -115,7 +124,7 @@ String renderGrammarRailroadSvg(GrammarModel model, {String? selectedRule}) {
       'viewBox="0 0 ${_fmt(maxWidth)} ${_fmt(totalHeight)}" '
       'width="${_fmt(maxWidth)}" height="${_fmt(totalHeight)}">',
     )
-    ..writeln('<style>$_railroadStyles</style>');
+    ..writeln('<style>$railroadSvgStyles</style>');
 
   var y = 16.0;
   for (final (rule, box) in items) {
@@ -129,7 +138,7 @@ String renderGrammarRailroadSvg(GrammarModel model, {String? selectedRule}) {
     out
       ..writeln(
         '<g class="rr-rule${isSelected ? ' rr-rule-selected' : ''}" '
-        'data-rule-section="${_esc(rule.name)}">',
+        'data-rule-section="${escapeHtmlAttr(rule.name)}">',
       )
       ..writeln(
         '<rect class="rr-rule-bg" x="${_fmt(padX - 10)}" y="${_fmt(bgY)}" '
@@ -137,8 +146,8 @@ String renderGrammarRailroadSvg(GrammarModel model, {String? selectedRule}) {
         'height="${_fmt(sectionHeight)}" rx="6" ry="6"/>',
       )
       ..writeln(
-        '<text class="rr-title" data-rule="${_esc(rule.name)}" '
-        'x="${_fmt(padX)}" y="${_fmt(y + 15)}">${_esc(title)}</text>',
+        '<text class="rr-title" data-rule="${escapeHtmlAttr(rule.name)}" '
+        'x="${_fmt(padX)}" y="${_fmt(y + 15)}">${escapeHtmlAttr(title)}</text>',
       )
       ..writeln(
         '<circle cx="${_fmt(padX + 4)}" cy="${_fmt(trackY)}" r="4" fill="#003962"/>',
@@ -186,7 +195,9 @@ _Box _terminalBox(
 }) {
   final width = math.max(36.0, label.length * _charWidth + _boxPadX * 2);
   const height = _boxHeight;
-  final ruleAttr = dataRule == null ? '' : ' data-rule="${_esc(dataRule)}"';
+  final ruleAttr = dataRule == null
+      ? ''
+      : ' data-rule="${escapeHtmlAttr(dataRule)}"';
   return _Box(
     width: width,
     height: height,
@@ -201,7 +212,7 @@ _Box _terminalBox(
         )
         ..writeln(
           '<text x="${_fmt(x + width / 2)}" y="${_fmt(y + height / 2 + _fontSize * 0.35)}" '
-          'text-anchor="middle">${_esc(label)}</text>',
+          'text-anchor="middle">${escapeHtmlAttr(label)}</text>',
         )
         ..writeln('</g>');
     },
@@ -420,20 +431,20 @@ _Box _layoutExpr(GrammarExpr expr) {
 
     case ModifierExpr(:final child, :final kind, :final label):
       final tag = switch (kind) {
-        GrammarModifier.trim => '@trim',
-        GrammarModifier.flatten => '@flatten',
-        GrammarModifier.token => '@token',
-        GrammarModifier.end => '@end',
-        GrammarModifier.skip => '@skip',
+        GrammarModifier.trim => '.trim',
+        GrammarModifier.flatten => '.flatten',
+        GrammarModifier.token => '.token',
+        GrammarModifier.end => '.end',
+        GrammarModifier.skip => '.skip',
         GrammarModifier.label => label ?? 'label',
       };
       return _wrapGroup(_layoutExpr(child), tag);
 
     case PickExpr(:final child, :final index):
-      return _wrapGroup(_layoutExpr(child), '@pick($index)');
+      return _wrapGroup(_layoutExpr(child), '.pick($index)');
 
     case PermuteExpr(:final child, :final indexes):
-      return _wrapGroup(_layoutExpr(child), '@permute(${indexes.join(', ')})');
+      return _wrapGroup(_layoutExpr(child), '.permute(${indexes.join(', ')})');
 
     case CommentExpr(:final child):
       return _layoutExpr(child);
@@ -532,7 +543,7 @@ _Box _wrapLoop(_Box inner, {_Box? separator, String? badge}) {
         if (badge != null) {
           out.writeln(
             '<text class="rr-badge" x="${_fmt(ax)}" y="${_fmt(loopY + 12)}" '
-            'text-anchor="middle">${_esc(badge)}</text>',
+            'text-anchor="middle">${escapeHtmlAttr(badge)}</text>',
           );
         }
       } else {
@@ -581,7 +592,7 @@ _Box _wrapGroup(_Box inner, String badge) {
           'width="${_fmt(fullW)}" height="${_fmt(fullH)}" rx="6" ry="6"/>',
         )
         ..writeln(
-          '<text class="rr-badge" x="${_fmt(x + 6)}" y="${_fmt(y + 11)}">${_esc(badge)}</text>',
+          '<text class="rr-badge" x="${_fmt(x + 6)}" y="${_fmt(y + 11)}">${escapeHtmlAttr(badge)}</text>',
         )
         ..writeln('</g>')
         ..writeln(
@@ -596,10 +607,3 @@ _Box _wrapGroup(_Box inner, String badge) {
 }
 
 String _fmt(double v) => v.toStringAsFixed(1);
-
-String _esc(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');

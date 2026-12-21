@@ -1,6 +1,5 @@
 import 'package:checks/checks.dart';
 import 'package:petitparser_examples/dart.dart';
-import 'package:petitparser_examples/workbench.dart';
 import 'package:test/scaffolding.dart';
 
 void _roundTripUnit(String source) {

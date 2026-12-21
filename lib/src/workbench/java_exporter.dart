@@ -9,18 +9,25 @@ import 'model.dart';
 /// referenced via `ref(name)`. Parameterized productions are emitted as
 /// `protected Parser` helper methods.
 ///
-/// When [includeActions] is `true` (default), Java-targeted `@header`,
-/// `@member`, `@generic`, and host-language actions (`@map`, `@where`, `@cast`,
-/// `@castList`, `@constant`, `@callCC`) are emitted; actions targeting other
-/// languages are omitted so the output stays compilable.
+/// When [includeActions] is `true` (default) and [model] targets Java (or has
+/// no explicit language), `header`, `member`, generic parameters, and actions
+/// (`.map`, `.where`, `.cast`, `.castList`, `.constant`, `.callCC`) are emitted
+/// as live Java code. When [model] targets a different language, foreign
+/// headers, members, and actions are emitted as comments so the exported Java
+/// remains compilable.
 String exportJavaGrammar(
   GrammarModel model, {
   String? className,
   bool includeImports = true,
   bool includeActions = true,
 }) {
+  final isJava = model.matchesLanguage('java');
+  final emitLiveActions = includeActions && isJava;
+  final emitForeignComments = includeActions && !isJava;
+  final foreignLang = model.language ?? 'foreign';
+
   final resolvedClass = _sanitizeJavaClassName(
-    model.resolveClassName('java', overrideClassName: className),
+    model.resolveClassName(overrideClassName: className),
   );
   final paramRules = [
     for (final rule in model.rules)
@@ -39,14 +46,10 @@ String exportJavaGrammar(
   final headerPackages = <String>[];
   final headerImports = <String>[];
   final headerDecls = <String>[];
-  if (includeActions) {
+  if (emitLiveActions) {
     for (final header in model.headers) {
-      final resolved = header.resolve(
-        'java',
-        defaultLanguage: model.defaultLanguage,
-      );
-      if (resolved == null || resolved.trim().isEmpty) continue;
-      _splitJavaHeader(resolved, headerPackages, headerImports, headerDecls);
+      if (header.trim().isEmpty) continue;
+      _splitJavaHeader(header, headerPackages, headerImports, headerDecls);
     }
   }
 
@@ -93,24 +96,34 @@ String exportJavaGrammar(
       regularNameMap: regularNameMap,
       helperNameMap: helperNameMap,
       imports: imports,
-      defaultLanguage: model.defaultLanguage,
-      includeActions: includeActions,
+      emitLiveActions: emitLiveActions,
+      emitForeignComments: emitForeignComments,
+      foreignLang: foreignLang,
     );
     final defName = regularNameMap[rule.name] ?? rule.name;
     ctorBody.writeln('    def("${_escapeJavaString(defName)}", $exprCode);');
   }
 
   final helperMethods = StringBuffer();
-  if (includeActions) {
+  if (emitLiveActions) {
     for (final member in model.members) {
-      final resolved = member.resolve(
-        'java',
-        defaultLanguage: model.defaultLanguage,
-      );
-      if (resolved == null || resolved.trim().isEmpty) continue;
+      if (member.trim().isEmpty) continue;
       helperMethods.writeln();
-      for (final line in resolved.trimRight().split('\n')) {
+      for (final line in member.trimRight().split('\n')) {
         helperMethods.writeln(line.isEmpty ? '' : '  $line');
+      }
+    }
+  } else if (emitForeignComments) {
+    for (final member in model.members) {
+      final trimmed = member.trim();
+      if (trimmed.isEmpty) continue;
+      helperMethods
+        ..writeln()
+        ..writeln('  // $foreignLang member:');
+      for (final line in trimmed.split('\n')) {
+        helperMethods.writeln(
+          line.isEmpty ? '  //' : '  // ${_sanitizeJavaCommentLine(line)}',
+        );
       }
     }
   }
@@ -127,9 +140,7 @@ String exportJavaGrammar(
       }
       helperMethods.writeln('   */');
     }
-    final genericRaw = includeActions
-        ? rule.generic?.resolve('java', defaultLanguage: model.defaultLanguage)
-        : null;
+    final genericRaw = emitLiveActions ? rule.generic : null;
     final generic = _formatJavaGeneric(genericRaw);
     final genericPrefix = generic.isEmpty ? '' : '$generic ';
     final typeParams = _extractJavaTypeParams(genericRaw);
@@ -143,8 +154,9 @@ String exportJavaGrammar(
       regularNameMap: regularNameMap,
       helperNameMap: helperNameMap,
       imports: imports,
-      defaultLanguage: model.defaultLanguage,
-      includeActions: includeActions,
+      emitLiveActions: emitLiveActions,
+      emitForeignComments: emitForeignComments,
+      foreignLang: foreignLang,
       typeParams: typeParams,
     );
     helperMethods
@@ -170,6 +182,20 @@ String exportJavaGrammar(
       buffer.writeln(imp);
     }
     buffer.writeln();
+  }
+
+  if (emitForeignComments) {
+    for (final header in model.headers) {
+      final trimmed = header.trim();
+      if (trimmed.isEmpty) continue;
+      buffer.writeln('// $foreignLang header:');
+      for (final line in trimmed.split('\n')) {
+        buffer.writeln(
+          line.isEmpty ? '//' : '// ${_sanitizeJavaCommentLine(line)}',
+        );
+      }
+      buffer.writeln();
+    }
   }
 
   final grammarDoc = model.docComment;
@@ -202,6 +228,10 @@ final _javaPackageLine = RegExp(
 final _javaImportLine = RegExp(
   r'^\s*import\s+(?:static\s+)?[^;]+;\s*(?://.*|/\*.*\*/\s*)?$',
 );
+final _javaNonIdentChars = RegExp(r'[^A-Za-z0-9_]');
+final _javaWhitespaceSplit = RegExp(r'\s+');
+final _javaUnderscoresOnly = RegExp(r'^_+$');
+final _javaUnicodeBackslashes = RegExp(r'(\\+)(?=u)');
 
 void _splitJavaHeader(
   String raw,
@@ -354,9 +384,7 @@ Map<String, String> _buildJavaParamMap(List<String> params) {
 }
 
 String _sanitizeJavaIdentifier(String raw) {
-  var cleaned = raw
-      .replaceAll('-', '_')
-      .replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
+  var cleaned = raw.replaceAll('-', '_').replaceAll(_javaNonIdentChars, '_');
   if (cleaned.isEmpty) return 'rule';
   final first = cleaned.codeUnitAt(0);
   if (first >= 0x30 && first <= 0x39) {
@@ -402,7 +430,7 @@ Set<String> _extractJavaTypeParams(String? raw) {
     final token = current.toString().trim();
     current.clear();
     if (token.isEmpty) return;
-    final name = token.split(RegExp(r'\s+')).first;
+    final name = token.split(_javaWhitespaceSplit).first;
     if (name.isNotEmpty) result.add(name);
   }
 
@@ -433,9 +461,9 @@ bool _canUseJavaClassLiteral(String type, Set<String> typeParams) {
 }
 
 String _sanitizeJavaClassName(String raw) {
-  final cleaned = raw.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '');
+  final cleaned = raw.replaceAll(_javaNonIdentChars, '');
   if (cleaned.isEmpty) return 'CustomGrammarDefinition';
-  if (RegExp(r'^_+$').hasMatch(cleaned)) return 'G$cleaned';
+  if (_javaUnderscoresOnly.hasMatch(cleaned)) return 'G$cleaned';
   final first = cleaned[0];
   final startsWithDigit =
       first.codeUnitAt(0) >= 0x30 && first.codeUnitAt(0) <= 0x39;
@@ -446,7 +474,7 @@ String _sanitizeJavaClassName(String raw) {
 }
 
 String _escapeJavaUnicodeInComment(String line) => line.replaceAllMapped(
-  RegExp(r'(\\+)(?=u)'),
+  _javaUnicodeBackslashes,
   (m) => m[1]!.length.isOdd ? '${m[1]}\\' : m[1]!,
 );
 
@@ -456,14 +484,33 @@ String _sanitizeJavaCommentLine(String line) =>
 String _sanitizeJavaDocLine(String line) =>
     _escapeJavaUnicodeInComment(line).replaceAll('*/', '* /');
 
+String _formatJavaForeignActionComment(String lang, ActionExpr action) {
+  final safeCode = _sanitizeJavaDocLine(
+    action.code.trim().replaceAll('\r\n', ' ').replaceAll('\n', ' '),
+  );
+  final desc = switch (action.kind) {
+    ActionKind.map => '.map { $safeCode }',
+    ActionKind.where =>
+      action.message == null
+          ? '.where { $safeCode }'
+          : ".where({ $safeCode }, message: '${_sanitizeJavaDocLine(action.message!)}')",
+    ActionKind.cast => '.cast<$safeCode>()',
+    ActionKind.castList => '.castList<$safeCode>()',
+    ActionKind.constant => '.constant { $safeCode }',
+    ActionKind.callCC => '.callCC { $safeCode }',
+  };
+  return '/* $lang $desc */';
+}
+
 String _emitJavaExpr(
   GrammarExpr expr, {
   required Map<String, String> paramMap,
   required Map<String, String> regularNameMap,
   required Map<String, String> helperNameMap,
   required Set<String> imports,
-  required String? defaultLanguage,
-  required bool includeActions,
+  required bool emitLiveActions,
+  required bool emitForeignComments,
+  required String foreignLang,
   Set<String> typeParams = const {},
   bool listSequence = false,
 }) {
@@ -473,8 +520,9 @@ String _emitJavaExpr(
     regularNameMap: regularNameMap,
     helperNameMap: helperNameMap,
     imports: imports,
-    defaultLanguage: defaultLanguage,
-    includeActions: includeActions,
+    emitLiveActions: emitLiveActions,
+    emitForeignComments: emitForeignComments,
+    foreignLang: foreignLang,
     typeParams: typeParams,
     listSequence: listSeq,
   );
@@ -589,10 +637,13 @@ String _emitJavaExpr(
       :final max,
       :final mode,
       :final limit,
+      :final asString,
+      :final message,
     ):
       final inner = sub(child);
+      String repeated;
       if (mode == RepeatMode.possessive) {
-        return switch ((min, max)) {
+        repeated = switch ((min, max)) {
           (0, null) => '$inner.star()',
           (1, null) => '$inner.plus()',
           (final n, final m) when n == m => '$inner.times($n)',
@@ -602,24 +653,31 @@ String _emitJavaExpr(
           }(),
           (final n, final m) => '$inner.repeat($n, $m)',
         };
-      }
-      final String limitCode;
-      if (limit == null) {
-        imports.add('org.petitparser.parser.combinators.EndOfInputParser');
-        limitCode = 'new EndOfInputParser("end of input expected")';
       } else {
-        limitCode = sub(limit);
+        final String limitCode;
+        if (limit == null) {
+          imports.add('org.petitparser.parser.combinators.EndOfInputParser');
+          limitCode = 'new EndOfInputParser("end of input expected")';
+        } else {
+          limitCode = sub(limit);
+        }
+        final suffix = mode == RepeatMode.greedy ? 'Greedy' : 'Lazy';
+        repeated = switch ((min, max)) {
+          (0, null) => '$inner.star$suffix($limitCode)',
+          (1, null) => '$inner.plus$suffix($limitCode)',
+          (final n, null) => () {
+            imports.add('org.petitparser.parser.repeating.RepeatingParser');
+            return '$inner.repeat$suffix($limitCode, $n, RepeatingParser.UNBOUNDED)';
+          }(),
+          (final n, final m) => '$inner.repeat$suffix($limitCode, $n, $m)',
+        };
       }
-      final suffix = mode == RepeatMode.greedy ? 'Greedy' : 'Lazy';
-      return switch ((min, max)) {
-        (0, null) => '$inner.star$suffix($limitCode)',
-        (1, null) => '$inner.plus$suffix($limitCode)',
-        (final n, null) => () {
-          imports.add('org.petitparser.parser.repeating.RepeatingParser');
-          return '$inner.repeat$suffix($limitCode, $n, RepeatingParser.UNBOUNDED)';
-        }(),
-        (final n, final m) => '$inner.repeat$suffix($limitCode, $n, $m)',
-      };
+      if (asString) {
+        return message == null
+            ? '$repeated.flatten()'
+            : '$repeated.flatten("${_escapeJavaString(message)}")';
+      }
+      return repeated;
 
     case SeparatedExpr(
       :final element,
@@ -705,10 +763,15 @@ String _emitJavaExpr(
       return '/* ${_sanitizeJavaDocLine(comment)} */ ${sub(child, listSeq: listSequence)}';
 
     case ActionExpr(:final child, :final kind, :final code, :final message):
-      final resolved = includeActions
-          ? code.resolve('java', defaultLanguage: defaultLanguage)
-          : null;
-      if (resolved == null) {
+      if (!emitLiveActions) {
+        final inner = sub(child, listSeq: listSequence);
+        if (emitForeignComments && code.trim().isNotEmpty) {
+          return '$inner ${_formatJavaForeignActionComment(foreignLang, expr)}';
+        }
+        return inner;
+      }
+      final trimmed = code.trim();
+      if (trimmed.isEmpty) {
         return sub(child, listSeq: listSequence);
       }
       final childListSeq =
@@ -716,21 +779,21 @@ String _emitJavaExpr(
           (listSequence && kind == ActionKind.where);
       final inner = sub(child, listSeq: childListSeq);
       return switch (kind) {
-        ActionKind.map => '$inner.map($resolved)',
+        ActionKind.map => '$inner.map($trimmed)',
         ActionKind.where =>
           message == null
-              ? '$inner.where($resolved)'
-              : '$inner.where($resolved, "${_escapeJavaString(message)}")',
+              ? '$inner.where($trimmed)'
+              : '$inner.where($trimmed, "${_escapeJavaString(message)}")',
         ActionKind.cast =>
-          _canUseJavaClassLiteral(resolved, typeParams)
-              ? '$inner.cast(${resolved.trim()}.class)'
-              : '$inner.<${resolved.trim()}>cast()',
+          _canUseJavaClassLiteral(trimmed, typeParams)
+              ? '$inner.cast($trimmed.class)'
+              : '$inner.<$trimmed>cast()',
         ActionKind.castList =>
-          _canUseJavaClassLiteral(resolved, typeParams)
-              ? '$inner.castList(${resolved.trim()}.class)'
-              : '$inner.<${resolved.trim()}>castList()',
-        ActionKind.constant => '$inner.constant($resolved)',
-        ActionKind.callCC => '$inner.callCC($resolved)',
+          _canUseJavaClassLiteral(trimmed, typeParams)
+              ? '$inner.castList($trimmed.class)'
+              : '$inner.<$trimmed>castList()',
+        ActionKind.constant => '$inner.constant($trimmed)',
+        ActionKind.callCC => '$inner.callCC($trimmed)',
       };
   }
 }

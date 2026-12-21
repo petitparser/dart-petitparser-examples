@@ -7,24 +7,21 @@ void main() {
   group('exportDartGrammar', () {
     test('round-trips parsePeg -> exportDartGrammar -> parseDart -> importDartGrammar', () {
       const peg = '''
-start <- expr eof
-expr <- term ('+' term)*
-term <- digit+@flatten@trim
+start = expr eof
+expr = term ('+' term)*
+term = digit+.flatten().trim()
 ''';
       final model = parsePeg(peg, name: 'Arith');
       final dartCode = exportDartGrammar(model);
       check(dartCode)
           .contains('class ArithDefinition extends GrammarDefinition<Object?>');
 
-      // Must parse cleanly with lib/dart.dart.
       final unit = parseDart(dartCode);
       check(unit.declarations).isNotEmpty;
 
-      // Must re-import and preserve the exact definition name without doubling.
       final reimported = importDartGrammar(dartCode);
       check(reimported.name).equals('ArithDefinition');
-      check(reimported.definitionName?.resolveName('dart'))
-          .equals('ArithDefinition');
+      check(reimported.definitionName).equals('ArithDefinition');
       check(exportDartGrammar(reimported))
           .contains('class ArithDefinition extends GrammarDefinition<Object?>');
 
@@ -33,42 +30,73 @@ term <- digit+@flatten@trim
       check(runPlayground(compiled, '1 + 2').succeeded).isTrue;
     });
 
-    test('synthesizes start() when absent and handles special escapes', () {
-      const model = GrammarModel(
+    test('synthesizes start(), handles special escapes, char ignoreCase, and >9 args', () {
+      final model = GrammarModel(
         name: '123-bad',
         rules: [
-          GrammarRule(
+          const GrammarRule(
             name: 'item',
             expression: SequenceExpr([
               StringLiteralExpr("a'\$\n", ignoreCase: true),
+              StringLiteralExpr('z', ignoreCase: true),
               CharClassExpr('a-z'),
               RepeatExpr(BuiltinCharExpr(BuiltinChar.word), 2, 4),
+              RepeatExpr(
+                BuiltinCharExpr(BuiltinChar.digit),
+                1,
+                null,
+                asString: true,
+                message: 'digits',
+              ),
               LookaheadExpr(BuiltinCharExpr(BuiltinChar.eof), positive: false),
+              RefExpr(
+                'many',
+                arguments: [
+                  StringLiteralExpr('1'),
+                  StringLiteralExpr('2'),
+                  StringLiteralExpr('3'),
+                  StringLiteralExpr('4'),
+                  StringLiteralExpr('5'),
+                  StringLiteralExpr('6'),
+                  StringLiteralExpr('7'),
+                  StringLiteralExpr('8'),
+                  StringLiteralExpr('9'),
+                  StringLiteralExpr('0'),
+                ],
+              ),
             ]),
+          ),
+          GrammarRule(
+            name: 'many',
+            parameters: [for (var i = 1; i <= 10; i++) GrammarParameter('p$i')],
+            expression: const RefExpr('p1'),
           ),
         ],
       );
       final code = exportDartGrammar(model);
       check(code).contains('class G123badDefinition');
       check(code).contains('start() => ref0(item);');
+      check(code).contains("char('z', ignoreCase: true)");
+      check(code).contains("digit().plusString(message: 'digits')");
+      check(code).contains('ref0(() => many(');
       check(parseDart(code).declarations).isNotEmpty;
     });
 
     test(
       'sanitizes hyphenated & reserved rule names and toggles live actions',
       () {
-        const model = GrammarModel(
+        final model = GrammarModel(
           name: 'ActionDemo',
-          defaultLanguage: 'dart',
-          rules: [
+          language: 'dart',
+          rules: const [
             GrammarRule(
               name: 'sub-rule',
-              type: TargetCode.single('int'),
+              type: 'int',
               expression: SequenceExpr([
                 ActionExpr(
                   BuiltinCharExpr(BuiltinChar.digit),
                   ActionKind.map,
-                  TargetCode.single('int.parse'),
+                  'int.parse',
                 ),
                 RefExpr('class'),
               ]),
@@ -92,48 +120,72 @@ term <- digit+@flatten@trim
       },
     );
 
+    test(
+      'emits foreign-language headers, members, and actions as clean comments',
+      () {
+        final model = parsePeg('''
+grammar KtCalc(kotlin)
+
+header {
+  package demo
+  import kotlin.math.abs
+}
+
+member {
+  val offset = 1
+}
+
+start: Int = digit+.flatten().map { it.toInt() }
+''');
+        final dartCode = exportDartGrammar(model);
+        check(dartCode).contains('extends GrammarDefinition<Object?>');
+        check(dartCode).contains('// kotlin header:');
+        check(dartCode).contains('// package demo');
+        check(dartCode).contains('// kotlin member:');
+        check(dartCode).contains('// val offset = 1');
+        check(dartCode).contains('/* kotlin .map { it.toInt() } */');
+        check(parseDart(dartCode).declarations).isNotEmpty;
+      },
+    );
+
     test('emits headers, members, types, generics, comments, portable combinators, and all actions', () {
       const peg = r'''
 // Calculator grammar
-@name(dart: 'CalcDef', java: 'CalcJava')
-@lang('dart')
-@header('library calc;')
-@header("import 'dart:math' as math;")
-@header('int combine(String a, String b) => int.parse(a) + int.parse(b);')
-@header(java: 'package ignored;')
-@member('final int offset = 1;')
-@member(java: 'int ignored = 0;')
+grammar CalcDef(dart)
+
+header {
+  library calc;
+  import 'dart:math' as math;
+  int combine(String a, String b) => int.parse(a) + int.parse(b);
+}
+
+member {
+  final int offset = 1;
+}
 
 // Start rule
-@type('int')
-start <- (position '(' sum ')' eof) @pick(2)
+start: int = (position '(' sum ')' eof).pick(2)
 
-@generic('T')
-@type('T')
-wrap(@type('T') inner) <- ('[' inner ']') @pick(1)
+wrap<T>(inner: T): T = ('[' inner ']').pick(1)
 
-@type('int')
-sum <-
-    /* addition */ (num '+' num) @map('(a, _, b) => a + b')
-  / (digit digit) @map('combine', arity: 2)
-  / (digit digit) @permute(1, 0) @map('(pair) => int.parse(pair.join())')
+sum: int =
+    /* addition */ (num '+' num).map { (a, _, b) => a + b }
+  / (digit digit).map({ combine }, arity: 2)
+  / (digit digit).permute(1, 0).map { (pair) => int.parse(pair.join()) }
 
-@type('int')
-num <-
-  digit+@flatten@trim
-    @where('(s) => s.isNotEmpty', message: 'digits required')
-    @map(dart: 'int.parse', java: 'Integer::parseInt')
-    @cast('int')
+num: int =
+  digit+.flatten().trim()
+    .where({ (s) => s.isNotEmpty }, message: 'digits required')
+    .map { int.parse }
+    .cast<int>()
 
-list <- digit+ @castList('String')
-flag <- 'ok' @constant('true')
-cc <- digit @callCC('(continuation, context) => continuation(context)')
-javaOnly <- digit @map(java: 'x -> x')
+list = digit+.castList<String>()
+flag = 'ok'.constant { true }
+cc = digit.callCC { (continuation, context) => continuation(context) }
 ''';
       final model = parsePeg(peg);
       final code = exportDartGrammar(model);
 
-      // Library directive precedes dart: imports, then package: imports, then helpers.
       final libIdx = code.indexOf('library calc;');
       final mathIdx = code.indexOf("import 'dart:math' as math;");
       final ppIdx = code.indexOf(
@@ -144,18 +196,13 @@ javaOnly <- digit @map(java: 'x -> x')
       check(mathIdx).isGreaterThan(libIdx);
       check(ppIdx).isGreaterThan(mathIdx);
       check(helperIdx).isGreaterThan(ppIdx);
-      check(code.contains('package ignored')).isFalse;
-      check(code.contains('int ignored')).isFalse;
-      check(code.contains('x -> x')).isFalse;
 
-      // Class header, doc comments, members, generics, and types.
       check(code).contains('/// Calculator grammar');
       check(code).contains('class CalcDef extends GrammarDefinition<int>');
       check(code).contains('  final int offset = 1;');
       check(code).contains('  /// Start rule');
       check(code).contains('Parser<T> wrap<T>(Parser<T> inner)');
 
-      // Portable combinators and actions.
       check(code).contains('position()');
       check(code).contains('.toSequenceParser().pick(2)');
       check(code).contains('.toSequenceParser().permute(const [1, 0])');
@@ -175,6 +222,35 @@ javaOnly <- digit @map(java: 'x -> x')
       check(parseDart(code).declarations).isNotEmpty;
     });
 
+    test('never emits .map2..map9 on List-producing parsers and preserves List sequences for List callbacks', () {
+      const peg = r'''
+grammar MapSafety(dart)
+start = permMap / seq10Map / listCallback / recordCallback / destructureCallback
+permMap = (digit digit).permute(1, 0).map({ fn }, arity: 2)
+seq10Map = ('a' 'b' 'c' 'd' 'e' 'f' 'g' 'h' 'i' 'j').map({ fn }, arity: 2)
+listCallback = ('(' digit ')').map { (values) => values[1] }
+recordCallback = ('(' digit ')').map { (r) => r.$2 }
+destructureCallback = ('(' digit ')').map { ((_, d, _)) => d }
+''';
+      final code = exportDartGrammar(parsePeg(peg));
+      // PermuteExpr and >9 sequences produce List, NOT Record — must NOT emit .map2!
+      check(code).contains(
+        '[digit(), digit()].toSequenceParser().permute(const [1, 0]).map(fn)',
+      );
+      check(code).contains('.toSequenceParser().map(fn)');
+      // 1-arg List callback gets List-producing sequence:
+      check(code).contains(
+        "[char('('), digit(), char(')')].toSequenceParser().map((values) => values[1])",
+      );
+      // Record callbacks keep seq3:
+      check(code)
+          .contains("seq3(char('('), digit(), char(')')).map((r) => r.\$2)");
+      check(
+        code,
+      ).contains("seq3(char('('), digit(), char(')')).map(((_, d, _)) => d)");
+      check(parseDart(code).declarations).isNotEmpty;
+    });
+
     test('infers Dart lambda arity accurately for map vs map2..map9', () {
       check(inferDartLambdaArity('int.parse')).equals(1);
       check(inferDartLambdaArity('(x) => x')).equals(1);
@@ -190,8 +266,8 @@ javaOnly <- digit @map(java: 'x -> x')
     });
 
     test('unwraps CommentExpr inside PickExpr/PermuteExpr and collapses symmetric trim', () {
-      const model = GrammarModel(
-        rules: [
+      final model = GrammarModel(
+        rules: const [
           GrammarRule(
             name: 'start',
             expression: SequenceExpr([
@@ -240,11 +316,11 @@ javaOnly <- digit @map(java: 'x -> x')
 
     test('preserves escaped character classes and asymmetric trim across Dart round-trip', () {
       final model = parsePeg(r'''
-start <- line '\n' eof
-line <- [^\r\n]+
-ws <- [ \t]+
-caret <- [\^]
-rhs <- 'x'@trim(after: ws)
+start = line '\n' eof
+line = [^\r\n]+
+ws = [ \t]+
+caret = [\^]
+rhs = 'x'.trim(after: ws)
 ''', name: 'Escaped');
 
       final exported = exportDartGrammar(model);
@@ -264,14 +340,13 @@ rhs <- 'x'@trim(after: ws)
       check(runPlayground(compiled, 'a', ruleName: 'caret').succeeded).isFalse;
     });
 
-    test('propagates listSequence through castList, choices, modifiers, and skipped actions', () {
+    test('propagates listSequence through castList, choices, modifiers, and foreign actions', () {
       const peg = r'''
-@name('ListPropDart')
-start <- castSeq / choicePick / trimPick / foreignPick
-castSeq <- ('a' 'b')@castList(dart: 'String')
-choicePick <- ('a' 'b' / 'c' 'd')@pick(1)
-trimPick <- ('<' digit '>')@trim@pick(1)
-foreignPick <- (('e' 'f')@map(kotlin: '{ a, b -> "$a$b" }'))@pick(0)
+grammar ListPropDart(dart)
+start = castSeq / choicePick / trimPick
+castSeq = ('a' 'b').castList<String>()
+choicePick = ('a' 'b' / 'c' 'd').pick(1)
+trimPick = ('<' digit '>').trim().pick(1)
 ''';
       final code = exportDartGrammar(parsePeg(peg));
       check(code).contains(
@@ -283,7 +358,22 @@ foreignPick <- (('e' 'f')@map(kotlin: '{ a, b -> "$a$b" }'))@pick(0)
       check(code).contains(
         "[char('<'), digit(), char('>')].toSequenceParser().trim().pick(1)",
       );
-      check(code).contains("[char('e'), char('f')].toSequenceParser().pick(0)");
+    });
+
+    test('preserves List sequences for standalone .where and List-typed lambdas accessing nested record fields', () {
+      const peg = r'''
+grammar ListActionDart(dart)
+start = whereList / listOfRecord
+whereList = ('a' 'b').where { (v) => v[0] == 'a' }
+listOfRecord = ('a' 'b').map { (List<Object?> v) => (v[0] as (String, String)).$1 }
+''';
+      final code = exportDartGrammar(parsePeg(peg));
+      check(code).contains(
+        "[char('a'), char('b')].toSequenceParser().where((v) => v[0] == 'a')",
+      );
+      check(code).contains(
+        "[char('a'), char('b')].toSequenceParser().map((List<Object?> v) => (v[0] as (String, String)).\$1)",
+      );
     });
   });
 }

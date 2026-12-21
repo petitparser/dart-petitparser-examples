@@ -9,20 +9,27 @@ import 'model.dart';
 /// and referenced via `ref(::name)`. Parameterized productions are emitted as
 /// methods referenced via `ref(::name, ...)`.
 ///
-/// When [includeActions] is `true` (default), Kotlin-targeted `@header`,
-/// `@member`, rule/parameter `@type`, `@generic`, and host-language actions
-/// (`@map`, `@where`, `@cast`, `@castList`, `@constant`, `@callCC`) are emitted;
-/// actions targeting other languages are omitted so the output stays compilable.
+/// When [includeActions] is `true` (default) and [model] targets Kotlin (or has
+/// no explicit language), `header`, `member`, rule/parameter types, generics,
+/// and actions (`.map`, `.where`, `.cast`, `.castList`, `.constant`, `.callCC`)
+/// are emitted as live Kotlin code. When [model] targets a different language,
+/// foreign headers, members, and actions are emitted as comments so the
+/// exported Kotlin remains compilable.
 String exportKotlinGrammar(
   GrammarModel model, {
   String? className,
   bool includeImports = true,
   bool includeActions = true,
 }) {
+  final isKotlin = model.matchesLanguage('kotlin');
+  final emitLiveActions = includeActions && isKotlin;
+  final emitForeignComments = includeActions && !isKotlin;
+  final foreignLang = model.language ?? 'foreign';
+
   final resolvedClass = _sanitizeKotlinClassName(
-    model.resolveClassName('kotlin', overrideClassName: className),
+    model.resolveClassName(overrideClassName: className),
   );
-  final startType = includeActions
+  final startType = emitLiveActions
       ? model.resolveStartType('kotlin', 'Any?')
       : 'Any?';
   final startName = model.effectiveStartRule;
@@ -36,9 +43,7 @@ String exportKotlinGrammar(
   );
   final ruleTypes = <String, String?>{
     for (final rule in model.rules)
-      rule.name: includeActions
-          ? rule.type?.resolve('kotlin', defaultLanguage: model.defaultLanguage)
-          : null,
+      rule.name: emitLiveActions ? rule.type : null,
   };
   final imports = <String>{
     'org.petitparser.core.definition.GrammarDefinition',
@@ -48,29 +53,32 @@ String exportKotlinGrammar(
   final headerPackages = <String>[];
   final headerImports = <String>[];
   final headerDecls = <String>[];
-  if (includeActions) {
+  if (emitLiveActions) {
     for (final header in model.headers) {
-      final resolved = header.resolve(
-        'kotlin',
-        defaultLanguage: model.defaultLanguage,
-      );
-      if (resolved == null || resolved.trim().isEmpty) continue;
-      _splitKotlinHeader(resolved, headerPackages, headerImports, headerDecls);
+      if (header.trim().isEmpty) continue;
+      _splitKotlinHeader(header, headerPackages, headerImports, headerDecls);
     }
   }
 
   final body = StringBuffer();
   var wroteSection = false;
-  if (includeActions) {
+  if (emitLiveActions) {
     for (final member in model.members) {
-      final resolved = member.resolve(
-        'kotlin',
-        defaultLanguage: model.defaultLanguage,
-      );
-      if (resolved == null || resolved.trim().isEmpty) continue;
+      if (member.trim().isEmpty) continue;
       if (wroteSection) body.writeln();
-      for (final line in resolved.trimRight().split('\n')) {
+      for (final line in member.trimRight().split('\n')) {
         body.writeln(line.isEmpty ? '' : '  $line');
+      }
+      wroteSection = true;
+    }
+  } else if (emitForeignComments) {
+    for (final member in model.members) {
+      final trimmed = member.trim();
+      if (trimmed.isEmpty) continue;
+      if (wroteSection) body.writeln();
+      body.writeln('  // $foreignLang member:');
+      for (final line in trimmed.split('\n')) {
+        body.writeln(line.isEmpty ? '  //' : '  // $line');
       }
       wroteSection = true;
     }
@@ -99,21 +107,8 @@ String exportKotlinGrammar(
       }
       body.writeln('   */');
     }
-    final retType = includeActions
-        ? (rule.type?.resolve(
-                'kotlin',
-                defaultLanguage: model.defaultLanguage,
-              ) ??
-              'Any?')
-        : 'Any?';
-    final generic = includeActions
-        ? _formatKotlinGeneric(
-            rule.generic?.resolve(
-              'kotlin',
-              defaultLanguage: model.defaultLanguage,
-            ),
-          )
-        : '';
+    final retType = emitLiveActions ? (rule.type ?? 'Any?') : 'Any?';
+    final generic = emitLiveActions ? _formatKotlinGeneric(rule.generic) : '';
     if (rule.parameters.isEmpty) {
       final exprCode = _emitKotlinExpr(
         rule.expression,
@@ -122,8 +117,9 @@ String exportKotlinGrammar(
         ruleTypes: ruleTypes,
         nameMap: nameMap,
         imports: imports,
-        defaultLanguage: model.defaultLanguage,
-        includeActions: includeActions,
+        emitLiveActions: emitLiveActions,
+        emitForeignComments: emitForeignComments,
+        foreignLang: foreignLang,
       );
       if (ktName == 'start') {
         body.writeln('  override fun start(): Parser<$startType> = $exprCode');
@@ -136,12 +132,7 @@ String exportKotlinGrammar(
       final paramMap = _buildKotlinParamMap(rule.parameterNames);
       final paramTypes = <String, String?>{
         for (final p in rule.parameters)
-          p.name: includeActions
-              ? p.type?.resolve(
-                  'kotlin',
-                  defaultLanguage: model.defaultLanguage,
-                )
-              : null,
+          p.name: emitLiveActions ? p.type : null,
       };
       final paramsSig = rule.parameters
           .map((p) {
@@ -156,8 +147,9 @@ String exportKotlinGrammar(
         ruleTypes: ruleTypes,
         nameMap: nameMap,
         imports: imports,
-        defaultLanguage: model.defaultLanguage,
-        includeActions: includeActions,
+        emitLiveActions: emitLiveActions,
+        emitForeignComments: emitForeignComments,
+        foreignLang: foreignLang,
       );
       final genericPrefix = generic.isEmpty ? '' : '$generic ';
       body.writeln(
@@ -190,6 +182,17 @@ String exportKotlinGrammar(
       ..writeln(decl)
       ..writeln();
   }
+  if (emitForeignComments) {
+    for (final header in model.headers) {
+      final trimmed = header.trim();
+      if (trimmed.isEmpty) continue;
+      buffer.writeln('// $foreignLang header:');
+      for (final line in trimmed.split('\n')) {
+        buffer.writeln(line.isEmpty ? '//' : '// $line');
+      }
+      buffer.writeln();
+    }
+  }
   final grammarDoc = model.docComment;
   if (grammarDoc != null && grammarDoc.isNotEmpty) {
     buffer.writeln('/**');
@@ -207,6 +210,8 @@ String exportKotlinGrammar(
 
 final _kotlinPackageLine = RegExp(r'^\s*package\s+\S+.*$');
 final _kotlinImportLine = RegExp(r'^\s*import\s+\S+.*$');
+final _kotlinNonIdentChars = RegExp(r'[^A-Za-z0-9_]');
+final _kotlinUnderscoresOnly = RegExp(r'^_+$');
 
 void _splitKotlinHeader(
   String raw,
@@ -357,16 +362,14 @@ Map<String, String> _buildKotlinParamMap(List<String> params) {
 }
 
 String _sanitizeKotlinIdentifier(String raw) {
-  var cleaned = raw
-      .replaceAll('-', '_')
-      .replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
+  var cleaned = raw.replaceAll('-', '_').replaceAll(_kotlinNonIdentChars, '_');
   if (cleaned.isEmpty) return 'rule';
   final first = cleaned.codeUnitAt(0);
   if (first >= 0x30 && first <= 0x39) {
     cleaned = 'r_$cleaned';
   }
   if (_kotlinReservedWords.contains(cleaned) ||
-      RegExp(r'^_+$').hasMatch(cleaned)) {
+      _kotlinUnderscoresOnly.hasMatch(cleaned)) {
     cleaned = '${cleaned}Rule';
   }
   return cleaned;
@@ -380,9 +383,9 @@ String _formatKotlinGeneric(String? raw) {
 }
 
 String _sanitizeKotlinClassName(String raw) {
-  final cleaned = raw.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '');
+  final cleaned = raw.replaceAll(_kotlinNonIdentChars, '');
   if (cleaned.isEmpty) return 'CustomGrammarDefinition';
-  if (RegExp(r'^_+$').hasMatch(cleaned)) return 'G$cleaned';
+  if (_kotlinUnderscoresOnly.hasMatch(cleaned)) return 'G$cleaned';
   final first = cleaned[0];
   final startsWithDigit =
       first.codeUnitAt(0) >= 0x30 && first.codeUnitAt(0) <= 0x39;
@@ -395,6 +398,24 @@ String _sanitizeKotlinClassName(String raw) {
 String _sanitizeKotlinDocLine(String line) =>
     line.replaceAll('/*', '/ *').replaceAll('*/', '* /');
 
+String _formatKotlinForeignActionComment(String lang, ActionExpr action) {
+  final safeCode = _sanitizeKotlinDocLine(
+    action.code.trim().replaceAll('\r\n', ' ').replaceAll('\n', ' '),
+  );
+  final desc = switch (action.kind) {
+    ActionKind.map => '.map { $safeCode }',
+    ActionKind.where =>
+      action.message == null
+          ? '.where { $safeCode }'
+          : ".where({ $safeCode }, message: '${_sanitizeKotlinDocLine(action.message!)}')",
+    ActionKind.cast => '.cast<$safeCode>()',
+    ActionKind.castList => '.castList<$safeCode>()',
+    ActionKind.constant => '.constant { $safeCode }',
+    ActionKind.callCC => '.callCC { $safeCode }',
+  };
+  return '/* $lang $desc */';
+}
+
 String _emitKotlinExpr(
   GrammarExpr expr, {
   required Map<String, String> paramMap,
@@ -402,8 +423,9 @@ String _emitKotlinExpr(
   required Map<String, String?> ruleTypes,
   required Map<String, String> nameMap,
   required Set<String> imports,
-  required String? defaultLanguage,
-  required bool includeActions,
+  required bool emitLiveActions,
+  required bool emitForeignComments,
+  required String foreignLang,
   bool listSequence = false,
 }) {
   String sub(GrammarExpr e, {bool listSeq = false}) => _emitKotlinExpr(
@@ -413,8 +435,9 @@ String _emitKotlinExpr(
     ruleTypes: ruleTypes,
     nameMap: nameMap,
     imports: imports,
-    defaultLanguage: defaultLanguage,
-    includeActions: includeActions,
+    emitLiveActions: emitLiveActions,
+    emitForeignComments: emitForeignComments,
+    foreignLang: foreignLang,
     listSequence: listSeq,
   );
 
@@ -530,10 +553,13 @@ String _emitKotlinExpr(
       :final max,
       :final mode,
       :final limit,
+      :final asString,
+      :final message,
     ):
       final inner = sub(child);
+      String repeated;
       if (mode == RepeatMode.possessive) {
-        return switch ((min, max)) {
+        repeated = switch ((min, max)) {
           (0, null) => () {
             imports.add('org.petitparser.core.parser.repeater.star');
             return '$inner.star()';
@@ -555,33 +581,41 @@ String _emitKotlinExpr(
             return '$inner.repeat($n, $m)';
           }(),
         };
-      }
-      final String limitCode;
-      if (limit == null) {
-        imports.add('org.petitparser.core.parser.misc.endOfInput');
-        limitCode = 'endOfInput()';
       } else {
-        limitCode = sub(limit);
+        final String limitCode;
+        if (limit == null) {
+          imports.add('org.petitparser.core.parser.misc.endOfInput');
+          limitCode = 'endOfInput()';
+        } else {
+          limitCode = sub(limit);
+        }
+        final suffix = mode == RepeatMode.greedy ? 'Greedy' : 'Lazy';
+        repeated = switch ((min, max)) {
+          (0, null) => () {
+            imports.add('org.petitparser.core.parser.repeater.star$suffix');
+            return '$inner.star$suffix($limitCode)';
+          }(),
+          (1, null) => () {
+            imports.add('org.petitparser.core.parser.repeater.plus$suffix');
+            return '$inner.plus$suffix($limitCode)';
+          }(),
+          (final n, null) => () {
+            imports.add('org.petitparser.core.parser.repeater.repeat$suffix');
+            return '$inner.repeat$suffix($limitCode, $n, Int.MAX_VALUE)';
+          }(),
+          (final n, final m) => () {
+            imports.add('org.petitparser.core.parser.repeater.repeat$suffix');
+            return '$inner.repeat$suffix($limitCode, $n, $m)';
+          }(),
+        };
       }
-      final suffix = mode == RepeatMode.greedy ? 'Greedy' : 'Lazy';
-      return switch ((min, max)) {
-        (0, null) => () {
-          imports.add('org.petitparser.core.parser.repeater.star$suffix');
-          return '$inner.star$suffix($limitCode)';
-        }(),
-        (1, null) => () {
-          imports.add('org.petitparser.core.parser.repeater.plus$suffix');
-          return '$inner.plus$suffix($limitCode)';
-        }(),
-        (final n, null) => () {
-          imports.add('org.petitparser.core.parser.repeater.repeat$suffix');
-          return '$inner.repeat$suffix($limitCode, $n, Int.MAX_VALUE)';
-        }(),
-        (final n, final m) => () {
-          imports.add('org.petitparser.core.parser.repeater.repeat$suffix');
-          return '$inner.repeat$suffix($limitCode, $n, $m)';
-        }(),
-      };
+      if (asString) {
+        imports.add('org.petitparser.core.parser.action.flatten');
+        return message == null
+            ? '$repeated.flatten()'
+            : '$repeated.flatten("${_escapeKotlinString(message)}")';
+      }
+      return repeated;
 
     case SeparatedExpr(
       :final element,
@@ -689,8 +723,7 @@ String _emitKotlinExpr(
         paramMap: paramMap,
         paramTypes: paramTypes,
         ruleTypes: ruleTypes,
-        defaultLanguage: defaultLanguage,
-        includeActions: includeActions,
+        emitLiveActions: emitLiveActions,
       )) {
         imports.add('org.petitparser.core.parser.action.castList');
         return '$inner.castList<Any?>().pick($index)';
@@ -705,8 +738,7 @@ String _emitKotlinExpr(
         paramMap: paramMap,
         paramTypes: paramTypes,
         ruleTypes: ruleTypes,
-        defaultLanguage: defaultLanguage,
-        includeActions: includeActions,
+        emitLiveActions: emitLiveActions,
       )) {
         imports.add('org.petitparser.core.parser.action.castList');
         return '$inner.castList<Any?>().permute(listOf(${indexes.join(', ')}))';
@@ -723,13 +755,18 @@ String _emitKotlinExpr(
       :final arity,
       :final message,
     ):
-      final resolved = includeActions
-          ? code.resolve('kotlin', defaultLanguage: defaultLanguage)
-          : null;
-      if (resolved == null) {
+      if (!emitLiveActions) {
+        final inner = sub(child, listSeq: listSequence);
+        if (emitForeignComments && code.trim().isNotEmpty) {
+          return '$inner ${_formatKotlinForeignActionComment(foreignLang, expr)}';
+        }
+        return inner;
+      }
+      final resolved = code.trim();
+      if (resolved.isEmpty) {
         return sub(child, listSeq: listSequence);
       }
-      final isBraceLambda = resolved.trimLeft().startsWith('{');
+      final isBraceLambda = resolved.startsWith('{');
       if (kind == ActionKind.map) {
         final (commentPrefix, core) = _unwrapKotlinComments(child);
         if (core is SequenceExpr &&
@@ -991,8 +1028,7 @@ bool _isKotlinListExpr(
   required Map<String, String> paramMap,
   required Map<String, String?> paramTypes,
   required Map<String, String?> ruleTypes,
-  required String? defaultLanguage,
-  required bool includeActions,
+  required bool emitLiveActions,
 }) {
   switch (expr) {
     case SequenceExpr(:final children):
@@ -1002,8 +1038,7 @@ bool _isKotlinListExpr(
           paramMap: paramMap,
           paramTypes: paramTypes,
           ruleTypes: ruleTypes,
-          defaultLanguage: defaultLanguage,
-          includeActions: includeActions,
+          emitLiveActions: emitLiveActions,
         );
       }
       return children.length >= 2;
@@ -1015,11 +1050,12 @@ bool _isKotlinListExpr(
               paramMap: paramMap,
               paramTypes: paramTypes,
               ruleTypes: ruleTypes,
-              defaultLanguage: defaultLanguage,
-              includeActions: includeActions,
+              emitLiveActions: emitLiveActions,
             ),
           );
-    case RepeatExpr() || PermuteExpr():
+    case RepeatExpr(:final asString):
+      return !asString;
+    case PermuteExpr():
       return true;
     case CommentExpr(:final child):
       return _isKotlinListExpr(
@@ -1027,8 +1063,7 @@ bool _isKotlinListExpr(
         paramMap: paramMap,
         paramTypes: paramTypes,
         ruleTypes: ruleTypes,
-        defaultLanguage: defaultLanguage,
-        includeActions: includeActions,
+        emitLiveActions: emitLiveActions,
       );
     case ModifierExpr(:final child, :final kind):
       return switch (kind) {
@@ -1040,21 +1075,18 @@ bool _isKotlinListExpr(
           paramMap: paramMap,
           paramTypes: paramTypes,
           ruleTypes: ruleTypes,
-          defaultLanguage: defaultLanguage,
-          includeActions: includeActions,
+          emitLiveActions: emitLiveActions,
         ),
         GrammarModifier.flatten || GrammarModifier.token => false,
       };
     case ActionExpr(:final child, :final kind, :final code):
-      if (!includeActions ||
-          code.resolve('kotlin', defaultLanguage: defaultLanguage) == null) {
+      if (!emitLiveActions || code.trim().isEmpty) {
         return _isKotlinListExpr(
           child,
           paramMap: paramMap,
           paramTypes: paramTypes,
           ruleTypes: ruleTypes,
-          defaultLanguage: defaultLanguage,
-          includeActions: includeActions,
+          emitLiveActions: emitLiveActions,
         );
       }
       if (kind == ActionKind.castList) return true;
@@ -1064,8 +1096,7 @@ bool _isKotlinListExpr(
           paramMap: paramMap,
           paramTypes: paramTypes,
           ruleTypes: ruleTypes,
-          defaultLanguage: defaultLanguage,
-          includeActions: includeActions,
+          emitLiveActions: emitLiveActions,
         );
       }
       return false;

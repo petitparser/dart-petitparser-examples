@@ -11,8 +11,8 @@ void main() {
       final source = File('lib/src/json/definition.dart').readAsStringSync();
       final model = importDartGrammar(source);
       check(model.name).equals('JsonDefinition');
-      check(model.defaultLanguage).equals('dart');
-      check(model.definitionName?.resolveName('dart')).equals('JsonDefinition');
+      check(model.language).equals('dart');
+      check(model.definitionName).equals('JsonDefinition');
       check(model.ruleByName('start')).isNotNull();
       check(model.ruleByName('object')).isNotNull();
       check(model.ruleByName('array')).isNotNull();
@@ -77,12 +77,11 @@ class CalcDefinition extends GrammarDefinition<num> {
       check(model.name).equals('CalcDefinition');
       check(model.rules.length).isGreaterThan(4);
       check(model.ruleByName('start')).isNotNull();
-      check(model.ruleByName('start')?.type?.resolve('dart')).equals('num');
+      check(model.ruleByName('start')?.type).equals('num');
       check(model.ruleByName('start_primitive')).isNotNull();
 
-      // ExpressionBuilder actions must survive PEG + Dart export round-trip.
       final peg = printPeg(model);
-      check(peg).contains('@map(');
+      check(peg).contains('.map {');
       final dartOut = exportDartGrammar(parsePeg(peg));
       check(dartOut)
           .contains('class CalcDefinition extends GrammarDefinition<num>');
@@ -93,26 +92,31 @@ class CalcDefinition extends GrammarDefinition<num> {
       final compiled = compileGrammar(model);
       check(compiled.isSafeToRun).isTrue;
       check(runPlayground(compiled, '1 + 2 * (3 - 4)').succeeded).isTrue;
-      // Asymmetric lower-precedence prefix on RHS of higher-precedence infix:
       check(runPlayground(compiled, '2 ^ -3').succeeded).isTrue;
       check(runPlayground(compiled, '2 ^ -2 ^ 3').succeeded).isTrue;
     });
 
-    test('supports ExpressionBuilder and group() cascade initializers and patternIgnoreCase', () {
+    test('supports ExpressionBuilder cascades, multiple builders in one block, and pattern ignoreCase', () {
       const source = '''
 class CascadeBuilderDefinition extends GrammarDefinition<Object?> {
   @override
   Parser<Object?> start() {
-    final builder = ExpressionBuilder<Object?>()
-      ..primitive(patternIgnoreCase('a-f').plusString().trim())
+    final hex = ExpressionBuilder<Object?>()
+      ..primitive(pattern('a-f', ignoreCase: true).plusString().trim())
       ..wrapper(char('(').trim(), char(')').trim(), (_, v, _) => v);
-    final mul = builder.group()
+    final mul = hex.group()
       ..left(char('*').trim(), (a, _, b) => [a, b])
       ..postfix(char('!').trim(), (a, _) => a);
-    final add = builder.group()
+    final add = hex.group()
       ..prefix(char('-').trim(), (_, a) => a)
       ..left(char('+').trim(), (a, _, b) => [a, b]);
-    return builder.build().end();
+
+    final numBuilder = ExpressionBuilder<Object?>()
+      ..primitive(digit().plusString().trim());
+    final numAdd = numBuilder.group()
+      ..left(char('+').trim(), (a, _, b) => [a, b]);
+
+    return seq3(hex.build(), char(';').trim(), numBuilder.build()).end();
   }
 }
 ''';
@@ -122,8 +126,104 @@ class CascadeBuilderDefinition extends GrammarDefinition<Object?> {
       ).isEmpty;
       final compiled = compileGrammar(model);
       check(compiled.isSafeToRun).isTrue;
-      check(runPlayground(compiled, 'aB! * cd + -EF').succeeded).isTrue;
-      check(runPlayground(compiled, 'xyz').succeeded).isFalse;
+      check(runPlayground(compiled, 'aB! * cd + -EF ; 1 + 2').succeeded).isTrue;
+      check(runPlayground(compiled, 'xyz ; 1').succeeded).isFalse;
+    });
+
+    test('handles anyOf/noneOf empty, ignoreCase/unicode on char primitives, ref6..ref9, sort, and accept/hasMatch', () {
+      const source = r'''
+final _onlyLower = lowercase().plusString().end();
+final _reUpper = RegExp(r'^[A-Z]+$');
+const _ops = ['+', '++', '==='];
+
+class FeatureDefinition extends GrammarDefinition<Object?> {
+  @override
+  Parser<Object?> start() => ref0(ciChar);
+
+  Parser<String> emptyAny() => anyOf('');
+  Parser<String> emptyNone() => noneOf('');
+  Parser<String> ciChar() => char('a', ignoreCase: true);
+  Parser<String> ciAny() => anyOf('ab', ignoreCase: true);
+  Parser<String> ciNone() => noneOf('xy', ignoreCase: true);
+  Parser<String> ciRange() => range('a', 'c', ignoreCase: true);
+  Parser<String> uniAny() => anyOf('a😀', unicode: true);
+
+  Parser<Object?> useRef6() => ref6(
+    six,
+    char('1'),
+    char('2'),
+    char('3'),
+    char('4'),
+    char('5'),
+    char('6'),
+  );
+  Parser<Object?> six(
+    Parser<String> a,
+    Parser<String> b,
+    Parser<String> c,
+    Parser<String> d,
+    Parser<String> e,
+    Parser<String> f,
+  ) => seq6(a, b, c, d, e, f);
+
+  Parser<String> sortedLongest() =>
+      (_ops.toList()..sort((a, b) => b.length.compareTo(a.length)))
+          .map(string)
+          .toChoiceParser();
+
+  Parser<String> sortedAlpha() =>
+      (['b', 'a', 'c']..sort()).map(string).toChoiceParser();
+
+  Parser<String> kwCheck(String s) {
+    if (_onlyLower.accept(s)) {
+      return string(s, ignoreCase: true);
+    }
+    return string(s);
+  }
+
+  Parser<String> reCheck(String s) =>
+      _reUpper.hasMatch(s) ? string(s, ignoreCase: true) : string(s);
+
+  Parser<Object?> useChecks() => seq2(ref1(kwCheck, 'let'), ref1(reCheck, 'END'));
+}
+''';
+      final model = importDartGrammar(source);
+      check(
+        model.diagnostics.where((d) => d.severity != DiagnosticSeverity.info),
+      ).isEmpty;
+      final compiled = compileGrammar(model);
+      check(compiled.isSafeToRun).isTrue;
+
+      check(runPlayground(compiled, 'a', ruleName: 'emptyAny').succeeded)
+          .isFalse;
+      check(runPlayground(compiled, 'z', ruleName: 'emptyNone').succeeded)
+          .isTrue;
+      check(runPlayground(compiled, 'A', ruleName: 'ciChar').succeeded).isTrue;
+      check(runPlayground(compiled, 'B', ruleName: 'ciAny').succeeded).isTrue;
+      check(runPlayground(compiled, 'X', ruleName: 'ciNone').succeeded).isFalse;
+      check(runPlayground(compiled, 'z', ruleName: 'ciNone').succeeded).isTrue;
+      check(runPlayground(compiled, 'C', ruleName: 'ciRange').succeeded).isTrue;
+      check(runPlayground(compiled, '😀', ruleName: 'uniAny').succeeded).isTrue;
+      check(runPlayground(compiled, '123456', ruleName: 'useRef6').succeeded)
+          .isTrue;
+
+      // sortedLongest puts '++' before '+' so '++' matches completely (pos 2).
+      final opRes = runPlayground(compiled, '++', ruleName: 'sortedLongest');
+      check(opRes.succeeded).isTrue;
+      check(opRes.matchedPosition).equals(2);
+
+      // sortedAlpha sorts ['b', 'a', 'c'] -> ['a', 'b', 'c'].
+      final alphaChoice =
+          model.ruleByName('sortedAlpha')!.expression as ChoiceExpr;
+      check(
+        alphaChoice.children
+            .map((c) => (c as StringLiteralExpr).value)
+            .toList(),
+      ).deepEquals(['a', 'b', 'c']);
+
+      // `_onlyLower.accept('let')` and `_reUpper.hasMatch('END')` both evaluate true -> ignoreCase!
+      check(runPlayground(compiled, 'LETend', ruleName: 'useChecks').succeeded)
+          .isTrue;
     });
 
     test('imports multi-file grammars via importDartGrammarFiles', () {
@@ -184,36 +284,31 @@ class FullCalcDefinition extends GrammarDefinition<int> {
 ''';
       final imported = importDartGrammar(source);
       check(imported.name).equals('FullCalcDefinition');
-      check(imported.definitionName?.resolveName('dart'))
-          .equals('FullCalcDefinition');
-      check(imported.defaultLanguage).equals('dart');
+      check(imported.definitionName).equals('FullCalcDefinition');
+      check(imported.language).equals('dart');
       check(imported.docComment).equals('Top-level calculator grammar.');
       check(imported.headers.length).equals(2);
       check(imported.members.length).equals(1);
       check(imported.ruleByName('start')!.docComment)
           .equals('Entry production.');
-      check(imported.ruleByName('start')!.type?.resolve('dart')).equals('int');
-      check(imported.ruleByName('wrap')!.generic?.resolve('dart')).equals('T');
-      check(
-        imported.ruleByName('wrap')!.parameters.single.type?.resolve('dart'),
-      ).equals('T');
+      check(imported.ruleByName('start')!.type).equals('int');
+      check(imported.ruleByName('wrap')!.generic).equals('T');
+      check(imported.ruleByName('wrap')!.parameters.single.type).equals('T');
 
-      // Full pipeline: PEG -> JSON IR -> compile -> optimize -> Dart export -> parseDart -> importDartGrammar.
       final peg = printPeg(imported);
-      check(peg).contains("@name('FullCalcDefinition')");
-      check(peg).contains("@lang('dart')");
-      check(peg).contains("@header(");
-      check(peg).contains("@member(");
+      check(peg).contains('grammar FullCalcDefinition(dart)');
+      check(peg).contains('header {');
+      check(peg).contains('member {');
       check(peg).contains('position');
-      check(peg).contains('@pick(1)');
-      check(peg).contains('@permute(1, 0)');
-      check(peg).contains("@map('combineTwo', arity: 2)");
+      check(peg).contains('.pick(1)');
+      check(peg).contains('.permute(1, 0)');
+      check(peg).contains('.map({ combineTwo }, arity: 2)');
       check(peg)
-          .contains("@where('(s) => s.length < 10', message: 'too large')");
-      check(peg).contains("@cast('int')");
-      check(peg).contains("@castList('String')");
-      check(peg).contains("@constant('true')");
-      check(peg).contains("@callCC('(c, ctx) => c(ctx)')");
+          .contains(".where({ (s) => s.length < 10 }, message: 'too large')");
+      check(peg).contains('.cast<int>()');
+      check(peg).contains('.castList<String>()');
+      check(peg).contains('.constant { true }');
+      check(peg).contains('.callCC { (c, ctx) => c(ctx) }');
 
       final fromPeg = parsePeg(peg);
       check(fromPeg.copyWith(startRule: imported.startRule))
@@ -240,8 +335,7 @@ class FullCalcDefinition extends GrammarDefinition<int> {
 
       final reimported = importDartGrammar(exportedDart);
       check(reimported.name).equals('FullCalcDefinition');
-      check(reimported.ruleByName('start')!.type?.resolve('dart'))
-          .equals('int');
+      check(reimported.ruleByName('start')!.type).equals('int');
     });
 
     test('preserves optionalWith, epsilonWith, neg, keyword where, and polymorphic token types', () {
@@ -280,14 +374,10 @@ class EdgeDefinition extends GrammarDefinition<String> {
           .equals(model.copyWith(diagnostics: const []));
 
       final exported = exportDartGrammar(reparsed);
-      // `optionalWith` preserves default value, `epsilonWith` uses `.constant`.
       check(exported).contains(r".optional().map(($v) => $v ?? '0')");
       check(exported).contains("epsilon().constant('none')");
-      // `neg()` preserves `Parser<String>` via `any().skip(before: ...)`.
       check(exported).contains("any().skip(before: string('end').not())");
-      // Keyword guard uses `.skip(before: ...)` so `.where` receives `String`.
       check(exported).contains('.skip(before: ');
-      // Polymorphic `tok<T>(Object input)` extracts `@type('T')`.
       check(exported).contains('Parser<Token<T>> tok<T>(Parser<T> input)');
     });
 
@@ -395,7 +485,7 @@ class EdgeDefinition extends GrammarDefinition<String> {
       (
         'Workbench PEG',
         ['lib/src/workbench/peg/peg_grammar.dart'],
-        'start <- digit+ eof',
+        'start = digit+ eof',
         0,
       ),
       (
@@ -466,7 +556,6 @@ class EdgeDefinition extends GrammarDefinition<String> {
               .length,
         ).isLessOrEqual(maxWarnings);
 
-        // PEG round-trip (matches what the browser editor executes)
         final peg = printPeg(model);
         final reparsed = parsePeg(peg, name: model.name);
         check(
@@ -482,7 +571,6 @@ class EdgeDefinition extends GrammarDefinition<String> {
         ).isEmpty;
         check(compiled.isSafeToRun).isTrue;
 
-        // Live execution against representative sample input
         final pg = runPlayground(
           compiled,
           sample,
@@ -496,10 +584,26 @@ class EdgeDefinition extends GrammarDefinition<String> {
           because: '$label failed to parse "$sample": ${pg.failureMessage}',
         ).isTrue;
 
-        // Export back to Dart 3 must parse cleanly with lib/dart.dart
         final exported = exportDartGrammar(reparsed);
         check(parseDart(exported).declarations).isNotEmpty;
       });
     }
+
+    test('imports range starting at caret with ignoreCase without negating the class', () {
+      const dartSrc = r'''
+class RangeCaretDef extends GrammarDefinition<Object?> {
+  @override
+  Parser<Object?> start() => range('^', 'z', ignoreCase: true);
+}
+''';
+      final model = importDartGrammar(dartSrc);
+      final compiled = compileGrammar(model);
+      check(compiled.diagnostics).isEmpty;
+      check(runPlayground(compiled, '^').succeeded).isTrue;
+      check(runPlayground(compiled, 'a').succeeded).isTrue;
+      check(runPlayground(compiled, 'A').succeeded).isTrue;
+      check(runPlayground(compiled, 'Z').succeeded).isTrue;
+      check(runPlayground(compiled, '0').succeeded).isFalse;
+    });
   });
 }

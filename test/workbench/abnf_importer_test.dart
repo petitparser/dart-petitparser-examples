@@ -12,33 +12,35 @@ void main() {
   });
 
   group('importAbnfGrammar', () {
-    test('imports RFC 3339 date-time with Core Rules injection and exports Dart 3', () {
-      const abnf = '''; RFC 3339 Date-Time
+    test(
+      'imports RFC 3339 date-time with Core Rules injection and exports Dart 3',
+      () {
+        const abnf = '''; RFC 3339 Date-Time
 date-time      = full-date "T" full-time
 full-date      = 4DIGIT "-" 2DIGIT "-" 2DIGIT
 full-time      = 2DIGIT ":" 2DIGIT ":" 2DIGIT [ "." 1*DIGIT ] time-offset
 time-offset    = "Z" / ("+" / "-") 2DIGIT ":" 2DIGIT
 ''';
-      final model = importAbnfGrammar(abnf, name: 'Rfc3339');
-      check(
-        model.diagnostics.any((d) => d.severity == DiagnosticSeverity.error),
-      ).isFalse;
-      check(model.ruleByName('date-time')).isNotNull();
-      check(model.ruleByName('DIGIT')).isNotNull();
+        final model = importAbnfGrammar(abnf, name: 'Rfc3339');
+        check(
+          model.diagnostics.any((d) => d.severity == DiagnosticSeverity.error),
+        ).isFalse;
+        check(model.ruleByName('date-time')).isNotNull();
+        check(model.ruleByName('DIGIT')).isNotNull();
 
-      final compiled = compileGrammar(model);
-      check(compiled.isSafeToRun).isTrue;
-      check(runPlayground(compiled, '2026-12-20T14:32:09.25Z').succeeded)
-          .isTrue;
-      check(runPlayground(compiled, '2026-12-20t14:32:09+01:00').succeeded)
-          .isTrue;
-      check(runPlayground(compiled, 'not-a-date').succeeded).isFalse;
+        final compiled = compileGrammar(model);
+        check(compiled.isSafeToRun).isTrue;
+        check(runPlayground(compiled, '2026-12-20T14:32:09.25Z').succeeded)
+            .isTrue;
+        check(runPlayground(compiled, '2026-12-20t14:32:09+01:00').succeeded)
+            .isTrue;
+        check(runPlayground(compiled, 'not-a-date').succeeded).isFalse;
 
-      // Exported Dart 3 must sanitize hyphenated rule names and parse cleanly.
-      final dartCode = exportDartGrammar(model);
-      check(dartCode).contains('date_time');
-      check(parseDart(dartCode).declarations).isNotEmpty;
-    });
+        final dartCode = exportDartGrammar(model);
+        check(dartCode).contains('date_time');
+        check(parseDart(dartCode).declarations).isNotEmpty;
+      },
+    );
 
     test('supports incremental =/, folded continuations, %x/%d/%b, %s/%i, and prose', () {
       const abnf = '''
@@ -68,6 +70,120 @@ note = <free-form prose>
       check(runPlayground(compiled, '1', ruleName: 'bin-bit').succeeded).isTrue;
     });
 
+    test('matches supplementary-plane Unicode ranges accurately without over-matching', () {
+      const abnf = '''
+narrow = %x10001-10005
+cross = %x103FE-10402
+spanning = %x103FF-10C01
+inverted = %x50-40
+''';
+      final model = importAbnfGrammar(abnf);
+      final compiled = compileGrammar(model);
+      check(compiled.isSafeToRun).isTrue;
+
+      // %x10001-10005 must NOT over-match U+10000 or U+10006.
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x10000),
+          ruleName: 'narrow',
+        ).succeeded,
+      ).isFalse;
+      for (var cp = 0x10001; cp <= 0x10005; cp++) {
+        check(
+          runPlayground(
+            compiled,
+            String.fromCharCode(cp),
+            ruleName: 'narrow',
+          ).succeeded,
+        ).isTrue;
+      }
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x10006),
+          ruleName: 'narrow',
+        ).succeeded,
+      ).isFalse;
+
+      // %x103FE-10402 spans adjacent high surrogates (0xD800 -> 0xD801).
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x103FD),
+          ruleName: 'cross',
+        ).succeeded,
+      ).isFalse;
+      for (var cp = 0x103FE; cp <= 0x10402; cp++) {
+        check(
+          runPlayground(
+            compiled,
+            String.fromCharCode(cp),
+            ruleName: 'cross',
+          ).succeeded,
+        ).isTrue;
+      }
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x10403),
+          ruleName: 'cross',
+        ).succeeded,
+      ).isFalse;
+
+      // %x103FF-10C01 spans leading partial, full middle, and trailing partial.
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x103FE),
+          ruleName: 'spanning',
+        ).succeeded,
+      ).isFalse;
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x103FF),
+          ruleName: 'spanning',
+        ).succeeded,
+      ).isTrue;
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x10800),
+          ruleName: 'spanning',
+        ).succeeded,
+      ).isTrue;
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x10C01),
+          ruleName: 'spanning',
+        ).succeeded,
+      ).isTrue;
+      check(
+        runPlayground(
+          compiled,
+          String.fromCharCode(0x10C02),
+          ruleName: 'spanning',
+        ).succeeded,
+      ).isFalse;
+
+      // Inverted range fails cleanly.
+      check(runPlayground(compiled, 'A', ruleName: 'inverted').succeeded)
+          .isFalse;
+
+      // Out-of-range Unicode numeric terminals fail cleanly without throwing.
+      final outOfRange = importAbnfGrammar('''
+bad-single = %x110000
+bad-concat = %x41.110000
+''');
+      final badCompiled = compileGrammar(outOfRange);
+      check(runPlayground(badCompiled, 'A', ruleName: 'bad-single').succeeded)
+          .isFalse;
+      check(runPlayground(badCompiled, 'A', ruleName: 'bad-concat').succeeded)
+          .isFalse;
+    });
+
     test('reports error on invalid ABNF syntax', () {
       final bad = importAbnfGrammar('=== invalid ===');
       check(bad.rules).isEmpty;
@@ -75,8 +191,6 @@ note = <free-form prose>
     });
 
     test('imports RFC-indented JSON ABNF (RFC 8259) with >0xFFFF Unicode ranges and exports Dart 3', () {
-      // Real RFC 8259 JSON string ABNF with standard 3-space RFC indentation
-      // and supplementary Unicode range %x5D-10FFFF.
       const rfcJson = '''
    string = quotation-mark *char quotation-mark
    char = unescaped /

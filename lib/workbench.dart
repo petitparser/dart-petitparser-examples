@@ -2,7 +2,8 @@
 /// (*Practical Dynamic Grammars for Dynamic Languages*, Renggli et al., 2010).
 ///
 /// Provides a canonical [GrammarModel] intermediate representation linking:
-/// - PEG/EBNF parsing ([parsePeg], [PegGrammarDefinition]) and printing
+/// - PEG/EBNF parsing ([parsePeg], [PegGrammarDefinition]), lexing ([lexPeg]),
+///   syntax highlighting ([highlightPegHtml]), and printing
 ///   ([printPeg], [printPegRule]),
 /// - Dart `GrammarDefinition` import ([importDartGrammar],
 ///   [importDartGrammarFiles], powered by `lib/dart.dart`) and code export to
@@ -30,7 +31,7 @@
 /// For example:
 ///
 /// ```dart
-/// final model = parsePeg('start <- digit+ eof');
+/// final model = parsePeg('start = digit+ eof');
 /// final compiled = compileGrammar(model);
 /// final result = runPlayground(compiled, '1234');
 /// print(result.succeeded); // true
@@ -41,7 +42,6 @@
 /// @docImport 'src/workbench/compiler.dart';
 /// @docImport 'src/workbench/dart_exporter.dart';
 /// @docImport 'src/workbench/dart_importer.dart';
-/// @docImport 'src/workbench/dart_printer.dart';
 /// @docImport 'src/workbench/decompiler.dart';
 /// @docImport 'src/workbench/dependency_graph.dart';
 /// @docImport 'src/workbench/diagnostics.dart';
@@ -52,6 +52,7 @@
 /// @docImport 'src/workbench/optimizer.dart';
 /// @docImport 'src/workbench/peg/peg_grammar.dart';
 /// @docImport 'src/workbench/peg/peg_highlighter.dart';
+/// @docImport 'src/workbench/peg/peg_lexer.dart';
 /// @docImport 'src/workbench/peg/peg_printer.dart';
 /// @docImport 'src/workbench/railroad.dart';
 /// @docImport 'src/workbench/refactorings.dart';
@@ -67,7 +68,6 @@ export 'src/workbench/compiler.dart'
         WorkbenchPickParser;
 export 'src/workbench/dart_exporter.dart';
 export 'src/workbench/dart_importer.dart';
-export 'src/workbench/dart_printer.dart';
 export 'src/workbench/decompiler.dart';
 export 'src/workbench/dependency_graph.dart';
 export 'src/workbench/diagnostics.dart';
@@ -78,6 +78,7 @@ export 'src/workbench/model.dart';
 export 'src/workbench/optimizer.dart';
 export 'src/workbench/peg/peg_grammar.dart';
 export 'src/workbench/peg/peg_highlighter.dart';
+export 'src/workbench/peg/peg_lexer.dart';
 export 'src/workbench/peg/peg_printer.dart';
 export 'src/workbench/railroad.dart';
 export 'src/workbench/refactorings.dart';

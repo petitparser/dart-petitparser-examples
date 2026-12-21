@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:meta/meta.dart';
 import 'package:more/graph.dart';
 
+import 'escaping.dart';
 import 'model.dart';
 
 /// Layout strategy for rendering the grammar dependency graph.
@@ -411,14 +412,16 @@ String renderDependencyGraphSvg(
     if (v == selectedRule) classes.add('dg-node-selected');
 
     out
-      ..writeln('<g class="${classes.join(' ')}" data-rule="${_esc(v)}">')
+      ..writeln(
+        '<g class="${classes.join(' ')}" data-rule="${escapeHtmlAttr(v)}">',
+      )
       ..writeln(
         '<rect x="${_fmt(x)}" y="${_fmt(y)}" '
         'width="${_fmt(s.width)}" height="${_fmt(s.height)}" rx="5" ry="5"/>',
       )
       ..writeln(
         '<text x="${_fmt(x + s.width / 2)}" y="${_fmt(y + s.height / 2 + 4.2)}" '
-        'text-anchor="middle">${_esc(v)}</text>',
+        'text-anchor="middle">${escapeHtmlAttr(v)}</text>',
       )
       ..writeln('</g>');
   }
@@ -506,10 +509,3 @@ String exportDependencyMermaid(DependencyGraphModel depGraph) {
 }
 
 String _fmt(double v) => v.toStringAsFixed(1);
-
-String _esc(String text) => text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');

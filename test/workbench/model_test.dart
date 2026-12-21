@@ -3,174 +3,139 @@ import 'package:petitparser_examples/workbench.dart';
 import 'package:test/scaffolding.dart';
 
 void main() {
-  group('TargetCode', () {
-    test('resolves language-specific and default values', () {
-      const single = TargetCode.single('int.parse');
-      check(single.resolve('dart')).equals('int.parse');
-      check(single.resolve('dart', defaultLanguage: 'dart'))
-          .equals('int.parse');
-      check(single.resolve('java', defaultLanguage: 'dart')).isNull;
-      check(single.resolveName('java', defaultLanguage: 'dart'))
-          .equals('int.parse');
-
-      const multi = TargetCode(
-        defaultValue: 'int.parse',
-        byLanguage: {'java': 'Integer::parseInt', 'kotlin': 'String::toInt'},
-      );
-      check(multi.resolve('dart', defaultLanguage: 'dart')).equals('int.parse');
-      check(multi.resolve('java', defaultLanguage: 'dart'))
-          .equals('Integer::parseInt');
-      check(multi.resolve('kotlin', defaultLanguage: 'dart'))
-          .equals('String::toInt');
-      check(multi.resolve('python', defaultLanguage: 'dart')).isNull;
-      check(multi.resolveName('python', defaultLanguage: 'dart'))
-          .equals('int.parse');
-      check(multi.primaryValue).equals('int.parse');
-
-      const langOnly = TargetCode(byLanguage: {'java': 'Foo'});
-      check(langOnly.primaryValue).equals('Foo');
-      check(langOnly.resolve('dart')).isNull;
-      check(langOnly.resolve('java')).equals('Foo');
-      check(langOnly.resolveName('dart')).equals('Foo');
-    });
-
-    test('round-trips JSON serialization', () {
-      const single = TargetCode.single('num');
-      check(TargetCode.fromJson(single.toJson())).equals(single);
-
-      const multi = TargetCode(
-        defaultValue: 'num',
-        byLanguage: {'java': 'Number', 'kotlin': 'Number'},
-      );
-      check(TargetCode.fromJson(multi.toJson())).equals(multi);
-
-      const empty = TargetCode();
-      check(empty.isEmpty).isTrue;
-      check(empty.isNotEmpty).isFalse;
-      check(TargetCode.fromJson(empty.toJson())).equals(empty);
-    });
-  });
-
   group('GrammarModel', () {
-    test('effectiveStartRule, resolveClassName, and resolveStartType', () {
+    test('effectiveStartRule, matchesLanguage, resolveClassName, and resolveStartType', () {
       const a = GrammarRule(
         name: 'alpha',
-        type: TargetCode(defaultValue: 'int', byLanguage: {'kotlin': 'Int'}),
+        type: 'int',
         expression: BuiltinCharExpr(BuiltinChar.digit),
       );
       const s = GrammarRule(
         name: 'start',
-        type: TargetCode.single('num'),
+        type: 'num',
         expression: RefExpr('alpha'),
       );
-      check(const GrammarModel(rules: []).effectiveStartRule).isNull;
-      check(const GrammarModel(rules: [a]).effectiveStartRule).equals('alpha');
-      check(const GrammarModel(rules: [a, s]).effectiveStartRule)
+      check(GrammarModel(rules: const []).effectiveStartRule).isNull;
+      check(GrammarModel(rules: const [a]).effectiveStartRule).equals('alpha');
+      check(GrammarModel(rules: const [a, s]).effectiveStartRule)
           .equals('start');
       check(
-        const GrammarModel(
-          rules: [a, s],
+        GrammarModel(
+          rules: const [a, s],
           startRule: 'alpha',
         ).effectiveStartRule,
       ).equals('alpha');
       check(
-        const GrammarModel(
-          rules: [a, s],
+        GrammarModel(
+          rules: const [a, s],
           startRule: 'missing',
         ).effectiveStartRule,
       ).equals('start');
 
-      const named = GrammarModel(
+      final named = GrammarModel(
         name: 'Fallback',
-        definitionName: TargetCode(
-          defaultValue: 'CalcDefinition',
-          byLanguage: {'java': 'CalcGrammar'},
-        ),
-        defaultLanguage: 'dart',
-        rules: [a, s],
+        definitionName: 'CalcDefinition',
+        language: 'dart',
+        rules: const [a, s],
       );
-      check(named.resolveClassName('dart')).equals('CalcDefinition');
-      check(named.resolveClassName('java')).equals('CalcGrammar');
-      check(named.resolveClassName('kotlin')).equals('CalcDefinition');
-      check(named.resolveClassName('dart', overrideClassName: 'Custom'))
+      check(named.matchesLanguage('dart')).isTrue;
+      check(named.matchesLanguage('DART')).isTrue;
+      check(named.matchesLanguage('java')).isFalse;
+      check(named.resolveClassName()).equals('CalcDefinition');
+      check(named.resolveClassName(overrideClassName: 'Custom'))
           .equals('Custom');
       check(named.resolveStartType('dart', 'Object?')).equals('num');
       check(named.resolveStartType('kotlin', 'Any?')).equals('Any?');
 
-      const alphaStart = GrammarModel(defaultLanguage: 'dart', rules: [a]);
-      check(alphaStart.resolveStartType('dart', 'Object?')).equals('int');
-      check(alphaStart.resolveStartType('kotlin', 'Any?')).equals('Int');
-      check(alphaStart.resolveStartType('java', 'Object')).equals('Object');
+      final agnostic = GrammarModel(rules: const [a]);
+      check(agnostic.matchesLanguage('dart')).isTrue;
+      check(agnostic.matchesLanguage('kotlin')).isTrue;
+      check(agnostic.resolveStartType('dart', 'Object?')).equals('int');
+      check(agnostic.resolveStartType('kotlin', 'Any?')).equals('int');
     });
 
-    test('equality, copyWith, and toString', () {
-      const diag = ImportDiagnostic(
-        DiagnosticSeverity.warning,
-        'placeholder',
-        ruleName: 'r',
-      );
-      check(diag.toString()).equals('[warning] r: placeholder');
-      check(const ImportDiagnostic(DiagnosticSeverity.info, 'hi').toString())
-          .equals('[info] hi');
+    test(
+      'equality, copyWith (including clearing nullable fields), and toString',
+      () {
+        const diag = ImportDiagnostic(
+          DiagnosticSeverity.warning,
+          'placeholder',
+          ruleName: 'r',
+        );
+        check(diag.toString()).equals('[warning] r: placeholder');
+        check(const ImportDiagnostic(DiagnosticSeverity.info, 'hi').toString())
+            .equals('[info] hi');
 
-      const rule = GrammarRule(
-        name: 'num',
-        parameters: [
-          GrammarParameter('sep', type: TargetCode.single('String')),
-        ],
-        type: TargetCode.single('List<String>'),
-        generic: TargetCode.single('T'),
-        expression: SeparatedExpr(
-          BuiltinCharExpr(BuiltinChar.digit),
-          RefExpr('sep'),
-        ),
-        docComment: 'numbers',
-      );
-      const model = GrammarModel(
-        name: 'Test',
-        definitionName: TargetCode.single('TestDefinition'),
-        defaultLanguage: 'dart',
-        headers: [TargetCode.single("import 'dart:math';")],
-        members: [TargetCode.single('final int x = 1;')],
-        docComment: 'Top doc',
-        rules: [rule],
-        diagnostics: [diag],
-      );
-      check(model.ruleByName('num')).equals(rule);
-      check(model.ruleByName('absent')).isNull;
-      check(model.copyWith(name: 'Other').name).equals('Other');
-      check(model.toString()).contains('1 rules');
-      check(rule.toString()).contains("num(@type('String') sep)");
-      check(rule.parameterNames).deepEquals(['sep']);
-      check(model).equals(
-        const GrammarModel(
+        const rule = GrammarRule(
+          name: 'num',
+          parameters: [GrammarParameter('sep', type: 'String')],
+          type: 'List<String>',
+          generic: 'T',
+          expression: SeparatedExpr(
+            BuiltinCharExpr(BuiltinChar.digit),
+            RefExpr('sep'),
+          ),
+          docComment: 'numbers',
+        );
+        final model = GrammarModel(
           name: 'Test',
-          definitionName: TargetCode.single('TestDefinition'),
-          defaultLanguage: 'dart',
-          headers: [TargetCode.single("import 'dart:math';")],
-          members: [TargetCode.single('final int x = 1;')],
+          definitionName: 'TestDefinition',
+          language: 'dart',
+          headers: const ["import 'dart:math';"],
+          members: const ['final int x = 1;'],
           docComment: 'Top doc',
-          rules: [rule],
-          diagnostics: [diag],
-        ),
-      );
-      check(model.hashCode).equals(
-        const GrammarModel(
+          startRule: 'num',
+          rules: const [rule],
+          diagnostics: const [diag],
+        );
+        check(model.ruleByName('num')).equals(rule);
+        check(model.ruleByName('absent')).isNull;
+        check(model.copyWith(name: 'Other').name).equals('Other');
+
+        // Explicit null clears nullable fields on GrammarModel and GrammarRule.
+        final clearedModel = model.copyWith(
+          definitionName: null,
+          language: null,
+          docComment: null,
+          startRule: null,
+        );
+        check(clearedModel.definitionName).isNull;
+        check(clearedModel.language).isNull;
+        check(clearedModel.docComment).isNull;
+        check(clearedModel.startRule).isNull;
+
+        final clearedRule = rule.copyWith(
+          docComment: null,
+          type: null,
+          generic: null,
+        );
+        check(clearedRule.docComment).isNull;
+        check(clearedRule.type).isNull;
+        check(clearedRule.generic).isNull;
+
+        check(model.toString()).contains('1 rules');
+        check(rule.toString()).contains('num(sep: String)');
+        check(rule.parameterNames).deepEquals(['sep']);
+
+        final copy = GrammarModel(
           name: 'Test',
-          definitionName: TargetCode.single('TestDefinition'),
-          defaultLanguage: 'dart',
-          headers: [TargetCode.single("import 'dart:math';")],
-          members: [TargetCode.single('final int x = 1;')],
+          definitionName: 'TestDefinition',
+          language: 'dart',
+          headers: const ["import 'dart:math';"],
+          members: const ['final int x = 1;'],
           docComment: 'Top doc',
-          rules: [rule],
-          diagnostics: [diag],
-        ).hashCode,
-      );
-    });
+          startRule: 'num',
+          rules: const [rule],
+          diagnostics: const [diag],
+        );
+        check(model).equals(copy);
+        check(model.hashCode).equals(copy.hashCode);
+      },
+    );
   });
 
-  group('GrammarExpr nodes', () {
-    test('equality and childExpressions', () {
+  group('GrammarExpr nodes & mapChildren / transformExpr', () {
+    test('equality, childExpressions, and toString', () {
       const ref = RefExpr('a', arguments: [BuiltinCharExpr(BuiltinChar.word)]);
       check(ref).equals(
         const RefExpr('a', arguments: [BuiltinCharExpr(BuiltinChar.word)]),
@@ -201,6 +166,17 @@ void main() {
       check(rep.childExpressions).length.equals(2);
       check(rep.toString()).contains('{1,3}');
 
+      const strRep = RepeatExpr(
+        BuiltinCharExpr(BuiltinChar.digit),
+        1,
+        null,
+        asString: true,
+        message: 'digits',
+      );
+      check(strRep.asString).isTrue;
+      check(strRep.message).equals('digits');
+      check(strRep.toString()).contains('.plusString');
+
       const opt = OptionalExpr(lit);
       check(opt.toString()).contains('?');
 
@@ -217,65 +193,104 @@ void main() {
 
       const pick = PickExpr(seq, -1);
       check(pick.childExpressions).length.equals(1);
-      check(pick.toString()).contains('@pick(-1)');
+      check(pick.toString()).contains('.pick(-1)');
 
       const perm = PermuteExpr(seq, [1, 0]);
       check(perm.childExpressions).length.equals(1);
-      check(perm.toString()).contains('@permute(1, 0)');
+      check(perm.toString()).contains('.permute(1, 0)');
 
       const cmt = CommentExpr(lit, 'note');
       check(cmt.childExpressions).length.equals(1);
       check(cmt.toString()).contains('/* note */');
 
-      const act = ActionExpr(
-        lit,
-        ActionKind.map,
-        TargetCode.single('(x) => x'),
-        arity: 2,
-      );
+      const act = ActionExpr(lit, ActionKind.map, '(x) => x', arity: 2);
       check(act.childExpressions).length.equals(1);
-      check(act.toString()).contains('@map');
+      check(act.toString()).contains('.map');
 
       const whereAct = ActionExpr(
         lit,
         ActionKind.where,
-        TargetCode.single('(x) => x.isNotEmpty'),
+        '(x) => x.isNotEmpty',
         message: 'non-empty',
       );
-      check(whereAct.toString()).contains('@where');
+      check(whereAct.toString()).contains('.where');
+    });
+
+    test('transformExpr rewrites nested children across all node kinds', () {
+      const tree = ActionExpr(
+        ModifierExpr(
+          PickExpr(
+            PermuteExpr(
+              CommentExpr(
+                SequenceExpr([
+                  ChoiceExpr([
+                    OptionalExpr(LookaheadExpr(RefExpr('old'), positive: true)),
+                    RepeatExpr(
+                      RefExpr('old'),
+                      1,
+                      null,
+                      mode: RepeatMode.lazy,
+                      limit: RefExpr('old'),
+                    ),
+                    SeparatedExpr(RefExpr('old'), RefExpr('old'), min: 1),
+                    RefExpr('call', arguments: [RefExpr('old')]),
+                  ]),
+                ]),
+                'c',
+              ),
+              [0],
+            ),
+            0,
+          ),
+          GrammarModifier.skip,
+          before: RefExpr('old'),
+          after: RefExpr('old'),
+        ),
+        ActionKind.map,
+        '(x) => x',
+      );
+
+      final rewritten = transformExpr(tree, (e) {
+        if (e is RefExpr && e.name == 'old') {
+          return RefExpr('fresh', arguments: e.arguments);
+        }
+        return e;
+      });
+
+      bool containsRef(GrammarExpr e, String target) {
+        if (e is RefExpr && e.name == target) return true;
+        return e.childExpressions.any((c) => containsRef(c, target));
+      }
+
+      check(containsRef(rewritten, 'old')).isFalse;
+      check(containsRef(rewritten, 'fresh')).isTrue;
     });
   });
 
-  group('JSON IR serialization', () {
+  group('JSON IR serialization (version 1)', () {
     test(
       'round-trips every GrammarExpr subtype and model metadata losslessly',
       () {
-        const model = GrammarModel(
+        final model = GrammarModel(
           name: 'FullIR',
-          definitionName: TargetCode(
-            defaultValue: 'FullIRDefinition',
-            byLanguage: {'java': 'FullIRGrammar'},
-          ),
-          defaultLanguage: 'dart',
-          headers: [
-            TargetCode.single("import 'dart:math';"),
-            TargetCode(byLanguage: {'java': 'package demo;'}),
-          ],
-          members: [TargetCode.single('int helper() => 1;')],
+          definitionName: 'FullIRDefinition',
+          language: 'dart',
+          headers: const ["import 'dart:math';"],
+          members: const ['int helper() => 1;'],
           docComment: 'Full IR doc',
           startRule: 'start',
-          diagnostics: [
+          diagnostics: const [
             ImportDiagnostic(
               DiagnosticSeverity.info,
               'info note',
               ruleName: 'start',
             ),
           ],
-          rules: [
+          rules: const [
             GrammarRule(
               name: 'start',
-              type: TargetCode.single('Object?'),
-              generic: TargetCode.single('T'),
+              type: 'Object?',
+              generic: 'T',
               docComment: 'Entry rule',
               expression: SequenceExpr([
                 RefExpr(
@@ -294,13 +309,18 @@ void main() {
                     mode: RepeatMode.lazy,
                     limit: StringLiteralExpr(';'),
                   ),
+                  RepeatExpr(
+                    BuiltinCharExpr(BuiltinChar.digit),
+                    1,
+                    null,
+                    asString: true,
+                    message: 'digits expected',
+                  ),
                   SeparatedExpr(
                     BuiltinCharExpr(BuiltinChar.word),
                     StringLiteralExpr(','),
                     min: 1,
                     max: 4,
-                    includeSeparators: false,
-                    optionalSeparatorAtEnd: true,
                   ),
                 ]),
                 OptionalExpr(
@@ -326,10 +346,7 @@ void main() {
                   ActionExpr(
                     BuiltinCharExpr(BuiltinChar.letter),
                     ActionKind.map,
-                    TargetCode(
-                      defaultValue: 'int.parse',
-                      byLanguage: {'java': 'Integer::parseInt'},
-                    ),
+                    'int.parse',
                     arity: 1,
                   ),
                   GrammarModifier.skip,
@@ -341,23 +358,22 @@ void main() {
                 ActionExpr(
                   BuiltinCharExpr(BuiltinChar.word),
                   ActionKind.where,
-                  TargetCode.single('(w) => w != "if"'),
+                  '(w) => w != "if"',
                   message: 'reserved',
                 ),
               ]),
             ),
             GrammarRule(
               name: 'wrap',
-              parameters: [
-                GrammarParameter('p', type: TargetCode.single('String')),
-              ],
-              type: TargetCode.single('String'),
+              parameters: [GrammarParameter('p', type: 'String')],
+              type: 'String',
               expression: RefExpr('p'),
             ),
           ],
         );
 
         final encoded = encodeGrammarJson(model);
+        check(encoded).contains('"version": 1');
         final decoded = decodeGrammarJson(encoded);
         check(decoded).equals(model);
 
@@ -366,14 +382,21 @@ void main() {
       },
     );
 
-    test('throws FormatException on invalid JSON IR', () {
-      check(() => decodeGrammarJson('[]')).throws<FormatException>();
-      check(() => decodeGrammarJson('{}')).throws<FormatException>();
-      check(
-        () => decodeGrammarJson(
-          '{"rules": [{"name": "a", "expression": {"type": "bogus"}}]}',
-        ),
-      ).throws<FormatException>();
-    });
+    test(
+      'validates version == 1 and throws FormatException on invalid JSON IR',
+      () {
+        check(() => decodeGrammarJson('[]')).throws<FormatException>();
+        check(() => decodeGrammarJson('{}')).throws<FormatException>();
+        check(() => decodeGrammarJson('{"version": 2, "rules": []}'))
+            .throws<FormatException>();
+        check(() => decodeGrammarJson('{"version": 0, "rules": []}'))
+            .throws<FormatException>();
+        check(
+          () => decodeGrammarJson(
+            '{"version": 1, "rules": [{"name": "a", "expression": {"type": "bogus"}}]}',
+          ),
+        ).throws<FormatException>();
+      },
+    );
   });
 }

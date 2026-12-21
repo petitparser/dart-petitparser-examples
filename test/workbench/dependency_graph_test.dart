@@ -6,10 +6,10 @@ void main() {
   group('Dependency graph', () {
     test('detects cycles, unreachable, and undefined rules', () {
       final model = parsePeg('''
-        start <- expr missing
-        expr <- expr '+' term / term
-        term <- digit+
-        dead <- 'unused'
+        start = expr missing
+        expr = expr '+' term / term
+        term = digit+
+        dead = 'unused'
       ''');
       final dg = buildDependencyGraph(model);
       check(dg.startRule).equals('start');
@@ -40,7 +40,7 @@ void main() {
     });
 
     test('renders empty graph cleanly', () {
-      final dg = buildDependencyGraph(const GrammarModel(rules: []));
+      final dg = buildDependencyGraph(GrammarModel(rules: const []));
       check(renderDependencyGraphSvg(dg)).contains('No rules to display');
     });
 
@@ -48,10 +48,10 @@ void main() {
       'connects multi-layer routed edges to source and target node borders',
       () {
         final model = parsePeg('''
-        a <- b d
-        b <- c
-        c <- d
-        d <- a 'x'
+        a = b d
+        b = c
+        c = d
+        d = a 'x'
       ''');
         final dg = buildDependencyGraph(model);
         final svg = renderDependencyGraphSvg(

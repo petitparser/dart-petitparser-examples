@@ -17,6 +17,7 @@ import 'src/dart/grammar.dart';
 
 export 'src/dart/ast.dart';
 export 'src/dart/grammar.dart';
+export 'src/dart/printer.dart';
 
 final _defaultParser = DartGrammarDefinition().build();
 

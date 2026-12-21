@@ -2,17 +2,23 @@ import 'package:petitparser/petitparser.dart';
 import 'package:petitparser/reflection.dart';
 
 import 'compiler.dart';
+import 'escaping.dart';
 import 'model.dart';
 
-final List<(CharacterPredicate, BuiltinChar)> _canonicalPredicates = [
-  ((any() as SingleCharacterParser).predicate, BuiltinChar.any),
-  ((digit() as SingleCharacterParser).predicate, BuiltinChar.digit),
-  ((letter() as SingleCharacterParser).predicate, BuiltinChar.letter),
-  ((word() as SingleCharacterParser).predicate, BuiltinChar.word),
-  ((whitespace() as SingleCharacterParser).predicate, BuiltinChar.whitespace),
-  ((uppercase() as SingleCharacterParser).predicate, BuiltinChar.uppercase),
-  ((lowercase() as SingleCharacterParser).predicate, BuiltinChar.lowercase),
+final List<(CharacterPredicate, BuiltinChar, String)> _canonicalPredicates = [
+  for (final (parser, kind) in [
+    (any() as SingleCharacterParser, BuiltinChar.any),
+    (digit() as SingleCharacterParser, BuiltinChar.digit),
+    (letter() as SingleCharacterParser, BuiltinChar.letter),
+    (word() as SingleCharacterParser, BuiltinChar.word),
+    (whitespace() as SingleCharacterParser, BuiltinChar.whitespace),
+    (uppercase() as SingleCharacterParser, BuiltinChar.uppercase),
+    (lowercase() as SingleCharacterParser, BuiltinChar.lowercase),
+  ])
+    (parser.predicate, kind, parser.message),
 ];
+
+final _invalidRuleNameChars = RegExp(r'[^A-Za-z0-9_-]');
 
 /// Decompiles any live PetitParser [root] graph into a finite [GrammarModel].
 ///
@@ -217,11 +223,19 @@ final class _ParserDecompiler {
     }
 
     if (node is RepeatingCharacterParser) {
-      final charExpr = _predicateToExpr(node.predicate);
+      final (charExpr, defaultMsg) = _predicateToExprWithDefaultMessage(
+        node.predicate,
+      );
       final max = node.max == unbounded ? null : node.max;
-      return ModifierExpr(
-        RepeatExpr(charExpr, node.min, max),
-        GrammarModifier.flatten,
+      final customMsg = defaultMsg != null && node.message == defaultMsg
+          ? null
+          : node.message;
+      return RepeatExpr(
+        charExpr,
+        node.min,
+        max,
+        asString: true,
+        message: customMsg,
       );
     }
 
@@ -293,16 +307,13 @@ final class _ParserDecompiler {
 
     if (node is TrimmingParser) {
       final inner = convertNode(node.delegate);
+      final wsPred = (whitespace() as SingleCharacterParser).predicate;
       final leftIsWs =
           node.left is SingleCharacterParser &&
-          (node.left as SingleCharacterParser).predicate.isEqualTo(
-            (whitespace() as SingleCharacterParser).predicate,
-          );
+          (node.left as SingleCharacterParser).predicate.isEqualTo(wsPred);
       final rightIsWs =
           node.right is SingleCharacterParser &&
-          (node.right as SingleCharacterParser).predicate.isEqualTo(
-            (whitespace() as SingleCharacterParser).predicate,
-          );
+          (node.right as SingleCharacterParser).predicate.isEqualTo(wsPred);
       if (leftIsWs && rightIsWs) {
         return ModifierExpr(inner, GrammarModifier.trim);
       }
@@ -404,104 +415,106 @@ final class _ParserDecompiler {
   }
 }
 
-GrammarExpr _predicateToExpr(CharacterPredicate predicate) {
-  for (final (canonical, kind) in _canonicalPredicates) {
+GrammarExpr _predicateToExpr(CharacterPredicate predicate) =>
+    _predicateToExprWithDefaultMessage(predicate).$1;
+
+(GrammarExpr, String?) _predicateToExprWithDefaultMessage(
+  CharacterPredicate predicate,
+) {
+  for (final (canonical, kind, defaultMsg) in _canonicalPredicates) {
     if (predicate.isEqualTo(canonical)) {
-      return BuiltinCharExpr(kind);
+      return (BuiltinCharExpr(kind), defaultMsg);
     }
   }
 
-  // Reconstruct via Latin-1 scan + high-BMP probes using only public API.
-  final matched = <int>[];
-  final excluded = <int>[];
-  for (var code = 0; code <= 0xFF; code++) {
-    if (predicate.test(code)) {
-      matched.add(code);
-    } else {
-      excluded.add(code);
-    }
-  }
-  final matchesHigh =
-      predicate.test(0x100) || predicate.test(0x1000) || predicate.test(0xFFFD);
+  // Stream ranges across the full BMP (0x0000..0xFFFF) so arbitrary Unicode
+  // character classes such as `[\u0300-\u036f]` or `[\u0100-\u04ff\u0600-\ufffd]`
+  // are reconstructed faithfully without heuristic probes.
+  final matchedRanges = <(int, int)>[];
+  final excludedRanges = <(int, int)>[];
+  var matchedCount = 0;
+  var excludedCount = 0;
 
-  if (!matchesHigh && matched.length == 1) {
-    return StringLiteralExpr(String.fromCharCode(matched.first));
-  }
-  if (matchesHigh && excluded.isNotEmpty) {
-    // Check if the predicate actually matches all codes above 0xFF (negated
-    // class) vs only a specific high-BMP range.
-    if (predicate.test(0x100) &&
-        predicate.test(0x1000) &&
-        predicate.test(0xFFFD)) {
-      return CharClassExpr('^${_rangesToPattern(excluded)}');
-    }
-  }
-  if (matched.isNotEmpty && !matchesHigh) {
-    return CharClassExpr(_rangesToPattern(matched));
-  }
-  if (matchesHigh) {
-    // Scan full BMP to faithfully reconstruct Unicode ranges such as
-    // `[\u0020-\uffff]` or `[\ud800-\udbff]`.
-    final allMatched = List<int>.of(matched);
-    final allExcluded = List<int>.of(excluded);
-    for (var code = 0x100; code <= 0xFFFF; code++) {
-      if (predicate.test(code)) {
-        allMatched.add(code);
+  var inMatch = predicate.test(0);
+  var runStart = 0;
+  for (var code = 1; code <= 0xFFFF; code++) {
+    final m = predicate.test(code);
+    if (m != inMatch) {
+      if (inMatch) {
+        matchedRanges.add((runStart, code - 1));
+        matchedCount += code - runStart;
       } else {
-        allExcluded.add(code);
+        excludedRanges.add((runStart, code - 1));
+        excludedCount += code - runStart;
       }
-    }
-    if (allExcluded.isNotEmpty && allExcluded.length < allMatched.length) {
-      return CharClassExpr('^${_rangesToPattern(allExcluded)}');
-    }
-    if (allMatched.isNotEmpty) {
-      return CharClassExpr(_rangesToPattern(allMatched));
+      inMatch = m;
+      runStart = code;
     }
   }
-  return const BuiltinCharExpr(BuiltinChar.any);
+  if (inMatch) {
+    matchedRanges.add((runStart, 0xFFFF));
+    matchedCount += 0xFFFF - runStart + 1;
+  } else {
+    excludedRanges.add((runStart, 0xFFFF));
+    excludedCount += 0xFFFF - runStart + 1;
+  }
+
+  if (matchedCount == 0) {
+    return (const FailureExpr('empty character class'), null);
+  }
+  if (excludedCount == 0) {
+    return (
+      const BuiltinCharExpr(BuiltinChar.any),
+      (any() as SingleCharacterParser).message,
+    );
+  }
+  if (matchedCount == 1) {
+    final ch = String.fromCharCode(matchedRanges.first.$1);
+    return (StringLiteralExpr(ch), (char(ch) as SingleCharacterParser).message);
+  }
+  if (excludedCount < matchedCount) {
+    final pat = '^${_rangesToPattern(excludedRanges)}';
+    String? defaultMsg;
+    try {
+      final p = patternParser(pat);
+      if (p is SingleCharacterParser) defaultMsg = p.message;
+    } on FormatException {
+      defaultMsg = null;
+    }
+    return (CharClassExpr(pat), defaultMsg);
+  }
+  final pat = _rangesToPattern(matchedRanges);
+  String? defaultMsg;
+  try {
+    final p = patternParser(pat);
+    if (p is SingleCharacterParser) defaultMsg = p.message;
+  } on FormatException {
+    defaultMsg = null;
+  }
+  return (CharClassExpr(pat), defaultMsg);
 }
 
-String _rangesToPattern(List<int> codes) {
+String _rangesToPattern(List<(int, int)> ranges) {
   final buffer = StringBuffer();
-  var i = 0;
-  while (i < codes.length) {
-    final start = codes[i];
-    var end = start;
-    while (i + 1 < codes.length && codes[i + 1] == end + 1) {
-      i++;
-      end = codes[i];
-    }
+  for (final (start, end) in ranges) {
     if (end - start >= 2) {
-      buffer.write(_escapeClassCode(start));
-      buffer.write('-');
-      buffer.write(_escapeClassCode(end));
+      buffer
+        ..write(escapeCharClassCode(start))
+        ..write('-')
+        ..write(escapeCharClassCode(end));
     } else if (end - start == 1) {
-      buffer.write(_escapeClassCode(start));
-      buffer.write(_escapeClassCode(end));
+      buffer
+        ..write(escapeCharClassCode(start))
+        ..write(escapeCharClassCode(end));
     } else {
-      buffer.write(_escapeClassCode(start));
+      buffer.write(escapeCharClassCode(start));
     }
-    i++;
   }
   return buffer.toString();
 }
 
-String _escapeClassCode(int code) => switch (code) {
-  0x0A => r'\n',
-  0x0D => r'\r',
-  0x09 => r'\t',
-  0x5C => r'\\',
-  0x5D => r'\]',
-  0x2D => r'\-',
-  0x5E => r'\^',
-  _ when code < 0x20 || (code >= 0x7F && code <= 0xFF) =>
-    '\\x${code.toRadixString(16).padLeft(2, '0')}',
-  _ when code > 0xFF => '\\u${code.toRadixString(16).padLeft(4, '0')}',
-  _ => String.fromCharCode(code),
-};
-
 String _sanitizeRuleName(String raw) {
-  final cleaned = raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  final cleaned = raw.replaceAll(_invalidRuleNameChars, '_');
   if (cleaned.isEmpty) return 'rule';
   final first = cleaned.codeUnitAt(0);
   if ((first >= 0x30 && first <= 0x39) || first == 0x2D) {

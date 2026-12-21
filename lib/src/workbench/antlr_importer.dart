@@ -1,5 +1,7 @@
 import 'package:petitparser/petitparser.dart';
+import 'package:petitparser/reflection.dart' show optimize;
 
+import 'escaping.dart';
 import 'model.dart';
 
 /// Imports an ANTLR4 (`.g4`) grammar subset into a [GrammarModel].
@@ -36,7 +38,9 @@ GrammarModel importAntlrGrammar(String source, {String name = 'AntlrGrammar'}) {
       : model;
 }
 
-final Parser<GrammarModel> _antlrParser = AntlrGrammarDefinition().build();
+final Parser<GrammarModel> _antlrParser = optimize(
+  AntlrGrammarDefinition().build(),
+);
 
 final class _ParsedAntlrFile {
   const new({this.grammarName, required this.items});
@@ -91,8 +95,6 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
 
   Parser<T> tok<T>(Parser<T> p) => p.skip(after: ref0(hidden));
 
-  Parser<String> tokString(Parser<String> p) => p.skip(after: ref0(hidden));
-
   Parser<String> kw(String word) =>
       string(word).skip(after: wordChar().not()).skip(after: ref0(hidden));
 
@@ -101,8 +103,8 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
   Parser<String> grammarHeader() => seq4(
     [ref1(kw, 'lexer'), ref1(kw, 'parser')].toChoiceParser().optional(),
     ref1(kw, 'grammar'),
-    ref1(tokString, ref0(identifier)),
-    ref1(tok, char(';')),
+    tok(ref0(identifier)),
+    tok(char(';')),
   ).map4((_, _, name, _) => name);
 
   Parser<_AntlrItem> _topLevelItem() => [
@@ -133,14 +135,14 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
   Parser<_AntlrItem> _namedAction() => seq4(
     char('@'),
     seq2(ref0(identifier), string('::')).optional(),
-    ref1(tokString, ref0(identifier)),
+    tok(ref0(identifier)),
     ref0(balancedBraces),
   ).map4((_, _, name, _) => _AntlrSkippedDirective('@$name'));
 
   Parser<_AntlrItem> _modeDeclaration() => seq3(
     ref1(kw, 'mode'),
-    ref1(tokString, ref0(identifier)),
-    ref1(tok, char(';')),
+    tok(ref0(identifier)),
+    tok(char(';')),
   ).map3((_, name, _) => _AntlrSkippedDirective('mode $name'));
 
   /// Parser or lexer rule:
@@ -148,11 +150,11 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
   Parser<_AntlrItem> _ruleSpec() =>
       seq6(
         ref1(kw, 'fragment').optional(),
-        ref1(tokString, ref0(identifier)),
+        tok(ref0(identifier)),
         ref0(rulePrequel).star(),
-        ref1(tok, char(':')),
+        tok(char(':')),
         ref0(altList),
-        ref1(tok, char(';')),
+        tok(char(';')),
       ).map6((frag, name, _, _, body, _) {
         final (expr, lexerCmd) = body;
         return _AntlrRuleItem(
@@ -301,7 +303,7 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
         ].toChoiceParser(),
       ).map2((_, inner) {
         if (inner is StringLiteralExpr && inner.value.length == 1) {
-          return CharClassExpr('^${_escapeAntlrClass(inner.value)}');
+          return CharClassExpr('^${escapeCharClassString(inner.value)}');
         }
         if (inner is CharClassExpr && !inner.pattern.startsWith('^')) {
           return CharClassExpr('^${inner.pattern}');
@@ -316,12 +318,12 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
   Parser<GrammarExpr> charRange() =>
       seq3(
         ref0(rawStringLiteral),
-        ref1(tok, string('..')),
-        ref1(tokString, ref0(rawStringLiteral)),
+        tok(string('..')),
+        tok(ref0(rawStringLiteral)),
       ).map3((start, _, end) {
         if (start.length == 1 && end.length == 1) {
           return CharClassExpr(
-            '${_escapeAntlrClass(start)}-${_escapeAntlrClass(end)}',
+            '${escapeCharClassString(start)}-${escapeCharClassString(end)}',
           );
         }
         return StringLiteralExpr(start);
@@ -337,8 +339,7 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
   ///
   /// In ANTLR4, `^` inside `[...]` is a literal character (negation uses
   /// `~[...]`), so a leading `^` is escaped to `\^` for PEG/PetitParser.
-  Parser<GrammarExpr> lexerCharSet() => ref1(
-    tokString,
+  Parser<GrammarExpr> lexerCharSet() => tok(
     ref0(charSetItem)
         .plusString(message: 'character set expected')
         .skip(before: char('['), after: char(']')),
@@ -348,7 +349,7 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
       [seq2(char(r'\'), any()).flatten(), noneOf(']')].toChoiceParser();
 
   Parser<GrammarExpr> stringLiteral() =>
-      ref1(tokString, ref0(rawStringLiteral)).map(StringLiteralExpr.new);
+      tok(ref0(rawStringLiteral)).map(StringLiteralExpr.new);
 
   Parser<String> rawStringLiteral() =>
       ref0(stringChar)
@@ -387,7 +388,7 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
       ref0(lowerIdentifier),
       ref0(balancedBrackets).optional(),
     ).skip(after: ref0(hidden)).map2((name, _) => RefExpr(name)),
-    ref1(tokString, ref0(upperIdentifier)).map(
+    tok(ref0(upperIdentifier)).map(
       (name) => name == 'EOF'
           ? const BuiltinCharExpr(BuiltinChar.eof)
           : RefExpr(name),
@@ -530,14 +531,3 @@ GrammarModel _buildAntlrModel(
     diagnostics: diagnostics,
   );
 }
-
-String _escapeAntlrClass(String ch) => switch (ch) {
-  '\n' => r'\n',
-  '\r' => r'\r',
-  '\t' => r'\t',
-  r'\' => r'\\',
-  ']' => r'\]',
-  '-' => r'\-',
-  '^' => r'\^',
-  _ => ch,
-};

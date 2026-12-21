@@ -8,9 +8,9 @@ void main() {
   group('exportKotlinGrammar', () {
     test('exports idiomatic Kotlin PetitParser GrammarDefinition', () {
       const peg = '''
-start <- expr eof
-expr <- term (('+' / '-') term)*
-term <- digit+@flatten@trim
+start = expr eof
+expr = term (('+' / '-') term)*
+term = digit+.flatten().trim()
 ''';
       final model = parsePeg(peg, name: 'Arith');
       final code = exportKotlinGrammar(model);
@@ -39,10 +39,10 @@ term <- digit+@flatten@trim
     });
 
     test('synthesizes start, handles keywords, escapes, and all AST nodes', () {
-      const model = GrammarModel(
+      final model = GrammarModel(
         name: '123-bad',
         docComment: 'Top-level KDoc',
-        rules: [
+        rules: const [
           GrammarRule(
             name: 'when',
             docComment: 'Sample rule',
@@ -73,6 +73,13 @@ term <- digit+@flatten@trim
               RepeatExpr(BuiltinCharExpr(BuiltinChar.digit), 2, 2),
               RepeatExpr(BuiltinCharExpr(BuiltinChar.digit), 2, 4),
               RepeatExpr(BuiltinCharExpr(BuiltinChar.digit), 2, null),
+              RepeatExpr(
+                BuiltinCharExpr(BuiltinChar.digit),
+                1,
+                null,
+                asString: true,
+                message: 'digits',
+              ),
               RepeatExpr(
                 BuiltinCharExpr(BuiltinChar.any),
                 0,
@@ -183,6 +190,7 @@ term <- digit+@flatten@trim
       check(code).contains('.times(2)');
       check(code).contains('.repeat(2, 4)');
       check(code).contains('.repeat(2, Int.MAX_VALUE)');
+      check(code).contains('digit().plus().flatten("digits")');
       check(code).contains('.starLazy(string("*/"))');
       check(code).contains(".plusGreedy(char('!'))");
       check(code).contains(".plusSeparated(char(','))");
@@ -202,28 +210,17 @@ term <- digit+@flatten@trim
       check(code).contains('.label("lbl")');
     });
 
-    test('emits Kotlin types, actions, headers, members and isolates foreign-language code', () {
-      const model = GrammarModel(
+    test('emits Kotlin types, actions, headers, members and comments out foreign-language code', () {
+      final ktModel = GrammarModel(
         name: 'ParamDemo',
-        definitionName: TargetCode(
-          defaultValue: 'ParamDart',
-          byLanguage: {'kotlin': 'ParamKt'},
-        ),
-        defaultLanguage: 'dart',
-        headers: [
-          TargetCode.single("import 'dart:math';"),
-          TargetCode(
-            byLanguage: {'kotlin': 'package demo\nimport kotlin.math.abs'},
-          ),
-        ],
-        members: [
-          TargetCode.single('final int dartOnly = 1;'),
-          TargetCode(byLanguage: {'kotlin': 'val scale = 2'}),
-        ],
-        rules: [
+        definitionName: 'ParamKt',
+        language: 'kotlin',
+        headers: const ['package demo\nimport kotlin.math.abs'],
+        members: const ['val scale = 2'],
+        rules: const [
           GrammarRule(
             name: 'start',
-            type: TargetCode(byLanguage: {'kotlin': 'Int'}),
+            type: 'Int',
             expression: RefExpr(
               'fun',
               arguments: [BuiltinCharExpr(BuiltinChar.digit)],
@@ -231,14 +228,9 @@ term <- digit+@flatten@trim
           ),
           GrammarRule(
             name: 'fun',
-            generic: TargetCode(byLanguage: {'kotlin': 'T'}),
-            type: TargetCode(byLanguage: {'kotlin': 'T'}),
-            parameters: [
-              GrammarParameter(
-                'val',
-                type: TargetCode(byLanguage: {'kotlin': 'T'}),
-              ),
-            ],
+            generic: 'T',
+            type: 'T',
+            parameters: [GrammarParameter('val', type: 'T')],
             expression: ActionExpr(
               SequenceExpr([
                 StringLiteralExpr('('),
@@ -246,24 +238,13 @@ term <- digit+@flatten@trim
                 StringLiteralExpr(')'),
               ]),
               ActionKind.map,
-              TargetCode(
-                defaultValue: '(v) => v',
-                byLanguage: {'kotlin': '{ (_, v, _) -> v }'},
-              ),
-            ),
-          ),
-          GrammarRule(
-            name: 'dartOnlyRule',
-            expression: ActionExpr(
-              BuiltinCharExpr(BuiltinChar.digit),
-              ActionKind.map,
-              TargetCode.single('int.parse'),
+              '{ (_, v, _) -> v }',
             ),
           ),
         ],
       );
 
-      final withActions = exportKotlinGrammar(model, includeActions: true);
+      final withActions = exportKotlinGrammar(ktModel, includeActions: true);
       check(withActions).contains('package demo');
       check(withActions).contains('import kotlin.math.abs');
       check(withActions).contains('class ParamKt : GrammarDefinition<Int>()');
@@ -274,13 +255,9 @@ term <- digit+@flatten@trim
       check(withActions).contains(
         "fun <T> funRule(valRule: Parser<T>): Parser<T> = seq(char('('), valRule, char(')')).map { (_, v, _) -> v }",
       );
-      // Dart-only headers, members, and actions must not leak into Kotlin.
-      check(withActions.contains('dart:math')).isFalse;
-      check(withActions.contains('dartOnly = 1')).isFalse;
-      check(withActions.contains('int.parse')).isFalse;
 
       final withoutActions = exportKotlinGrammar(
-        model,
+        ktModel,
         includeImports: false,
         includeActions: false,
       );
@@ -289,9 +266,36 @@ term <- digit+@flatten@trim
           .contains('class ParamKt : GrammarDefinition<Any?>()');
       check(withoutActions.contains('.map')).isFalse;
       check(withoutActions.contains('val scale = 2')).isFalse;
+
+      // Foreign Dart model emits Dart headers/members/actions as clean comments.
+      final dartModel = GrammarModel(
+        name: 'DartSource',
+        language: 'dart',
+        headers: const ["import 'dart:math';"],
+        members: const ['final int dartOnly = 1;'],
+        rules: const [
+          GrammarRule(
+            name: 'start',
+            type: 'int',
+            expression: ActionExpr(
+              BuiltinCharExpr(BuiltinChar.digit),
+              ActionKind.map,
+              'int.parse',
+            ),
+          ),
+        ],
+      );
+      final commentedKt = exportKotlinGrammar(dartModel);
+      check(commentedKt).contains('GrammarDefinition<Any?>()');
+      check(commentedKt).contains('// dart header:');
+      check(commentedKt).contains("// import 'dart:math';");
+      check(commentedKt).contains('// dart member:');
+      check(commentedKt).contains('// final int dartOnly = 1;');
+      check(commentedKt).contains('/* dart .map { int.parse } */');
+      check(commentedKt.contains('.map(int.parse)')).isFalse;
     });
 
-    test('exports optimized Smalltalk grammar cleanly without leaking Dart actions', () {
+    test('exports optimized Smalltalk grammar cleanly with Dart actions commented', () {
       final src = File('lib/src/smalltalk/parser.dart').readAsStringSync();
       final model = importDartGrammar(src);
       final compiled = compileGrammar(model);
@@ -299,14 +303,25 @@ term <- digit+@flatten@trim
       final kotlin = opt.exportKotlin();
       check(kotlin).contains(': GrammarDefinition<Any?>()');
       check(kotlin).contains('override fun start(): Parser<Any?>');
-      check(kotlin.contains('=>')).isFalse;
+      check(kotlin).contains('/* dart ');
+      // Live `.map(` must not be emitted outside block comments for Dart code.
+      final withoutComments = kotlin.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '');
+      check(withoutComments.contains('.map(')).isFalse;
+
+      final pureRecognizer = exportKotlinGrammar(
+        opt.optimizedModel,
+        includeActions: false,
+      );
+      check(pureRecognizer.contains('/* dart')).isFalse;
+      check(pureRecognizer.contains('// dart')).isFalse;
+      check(pureRecognizer.contains('.map(')).isFalse;
     });
 
     test('handles recursive start, underscore params, >9 args, KDoc, and Kotlin actions', () {
-      const model = GrammarModel(
+      final model = GrammarModel(
         name: 'Edge',
-        defaultLanguage: 'kotlin',
-        rules: [
+        language: 'kotlin',
+        rules: const [
           GrammarRule(
             name: 'helper',
             parameters: [GrammarParameter('_'), GrammarParameter('__')],
@@ -314,7 +329,7 @@ term <- digit+@flatten@trim
             expression: ActionExpr(
               SequenceExpr([RefExpr('_'), RefExpr('__')]),
               ActionKind.map,
-              TargetCode.single('::pair'),
+              '::pair',
             ),
           ),
           GrammarRule(
@@ -372,16 +387,15 @@ term <- digit+@flatten@trim
     });
 
     test(
-      'emits filter for @where with and without message for lambdas and refs',
+      'emits filter for .where with and without message for lambdas and refs',
       () {
         const peg = r'''
-@name('FilterDemo')
-@lang('kotlin')
-start <- a / b / c / d
-a <- digit@where('{ it > \'0\' }')
-b <- digit@where('{ it > \'5\' }', message: 'big digit')
-c <- digit@where('::isBig')
-d <- digit@where('::isBig', message: 'big ref')
+grammar FilterDemo(kotlin)
+start = a / b / c / d
+a = digit.where { { it > '0' } }
+b = digit.where({ { it > '5' } }, message: 'big digit')
+c = digit.where { ::isBig }
+d = digit.where({ ::isBig }, message: 'big ref')
 ''';
         final code = exportKotlinGrammar(parsePeg(peg));
         check(code)
@@ -395,19 +409,17 @@ d <- digit@where('::isBig', message: 'big ref')
     );
 
     test(
-      'handles @pick and @permute through modifiers and untyped/typed refs',
+      'handles .pick and .permute through modifiers and untyped/typed refs',
       () {
         const peg = '''
-@name('PickKt')
-@lang('kotlin')
-start <- trimmedSeq / untypedPick / typedPick / trimmedPerm
-trimmedSeq <- ('<' digit '>')@trim@pick(1)
-untypedDigits <- digit+
-untypedPick <- untypedDigits@pick(0)
-@type('List<Char>')
-typedDigits <- digit+
-typedPick <- typedDigits@pick(0)
-trimmedPerm <- (letter digit)@trim@permute(1, 0)
+grammar PickKt(kotlin)
+start = trimmedSeq / untypedPick / typedPick / trimmedPerm
+trimmedSeq = ('<' digit '>').trim().pick(1)
+untypedDigits = digit+
+untypedPick = untypedDigits.pick(0)
+typedDigits: List<Char> = digit+
+typedPick = typedDigits.pick(0)
+trimmedPerm = (letter digit).trim().permute(1, 0)
 ''';
         final code = exportKotlinGrammar(parsePeg(peg));
         check(code)
@@ -420,10 +432,10 @@ trimmedPerm <- (letter digit)@trim@permute(1, 0)
     );
 
     test('neutralizes nested block comment delimiters /* and */ in KDoc and inline comments', () {
-      const model = GrammarModel(
+      final model = GrammarModel(
         name: 'NestedDoc',
         docComment: 'Supports /* nested */ comments',
-        rules: [
+        rules: const [
           GrammarRule(
             name: 'start',
             docComment: 'Rule /* doc */',
@@ -440,28 +452,24 @@ trimmedPerm <- (letter digit)@trim@permute(1, 0)
     test(
       'propagates listSequence through castList, choices, and skipped actions',
       () {
-        const peg = r'''
-@name('ListPropKt')
-start <- castSeq / choicePick / foreignPick
-castSeq <- ('a' 'b')@castList(kotlin: 'Char')
-choicePick <- ('a' 'b' / 'c' 'd')@pick(1)
-foreignPick <- (('e' 'f')@map(dart: '(a, b) => [a, b]'))@pick(0)
+        const peg = '''
+grammar ListPropKt(kotlin)
+start = castSeq / choicePick
+castSeq = ('a' 'b').castList<Char>()
+choicePick = ('a' 'b' / 'c' 'd').pick(1)
 ''';
-        final model = parsePeg(peg);
-        final code = exportKotlinGrammar(model);
+        final code = exportKotlinGrammar(parsePeg(peg));
         check(code).contains(
           "val castSeq: Parser<Any?> by def { seqOf(char('a'), char('b')).castList<Char>() }",
         );
         check(code).contains(
           "val choicePick: Parser<Any?> by def { or(seqOf(char('a'), char('b')), seqOf(char('c'), char('d'))).pick(1) }",
         );
-        check(code).contains(
-          "val foreignPick: Parser<Any?> by def { seqOf(char('e'), char('f')).pick(0) }",
-        );
 
         final noActions = exportKotlinGrammar(
           parsePeg(r'''
-start <- (('a' 'b')@map(kotlin: '{ a, b -> "$a$b" }'))@pick(0)
+grammar NoAct(kotlin)
+start = (('a' 'b').map { { a, b -> "$a$b" } }).pick(0)
 '''),
           includeActions: false,
         );
@@ -471,14 +479,13 @@ start <- (('a' 'b')@map(kotlin: '{ a, b -> "$a$b" }'))@pick(0)
 
     test('emits seqMap for multi-parameter Kotlin lambdas on sequences and preserves destructuring', () {
       const peg = r'''
-@name('SeqMapDemo')
-@lang('kotlin')
-start <- pair / triple / destructured / typed / refArity
-pair <- ('a' 'b')@map('{ a, b -> "$a$b" }')
-triple <- ('x' 'y' 'z')@map('{ a, b, c -> "$a$b$c" }')
-destructured <- ('1' '2')@map('{ (a, b) -> "$a$b" }')
-typed <- ('p' 'q')@map('{ a: Char, b: Char -> "$a$b" }')
-refArity <- ('u' 'v')@map('::joinChars', arity: 2)
+grammar SeqMapDemo(kotlin)
+start = pair / triple / destructured / typed / refArity
+pair = ('a' 'b').map { { a, b -> "$a$b" } }
+triple = ('x' 'y' 'z').map { { a, b, c -> "$a$b$c" } }
+destructured = ('1' '2').map { { (a, b) -> "$a$b" } }
+typed = ('p' 'q').map { { a: Char, b: Char -> "$a$b" } }
+refArity = ('u' 'v').map({ ::joinChars }, arity: 2)
 ''';
       final code = exportKotlinGrammar(parsePeg(peg));
       check(code)
@@ -497,17 +504,17 @@ refArity <- ('u' 'v')@map('::joinChars', arity: 2)
     });
 
     test('handles header comments, underscore class names, and explicit non-start entry rule', () {
-      const headerPeg = r'''
-@name('___')
-@header(kotlin: """
-// file comment
-package demo
-/* import note */
-import kotlin.text.Regex // trailing comment
-// data class doc
-data class KtBox(val v: Any?)
-""")
-start <- digit+@flatten
+      const headerPeg = '''
+grammar ___(kotlin)
+header {
+  // file comment
+  package demo
+  /* import note */
+  import kotlin.text.Regex // trailing comment
+  // data class doc
+  data class KtBox(val v: Any?)
+}
+start = digit+.flatten()
 ''';
       final headerCode = exportKotlinGrammar(parsePeg(headerPeg));
       check(headerCode).startsWith('package demo\n');
@@ -517,22 +524,23 @@ start <- digit+@flatten
       check(headerCode)
           .contains('// data class doc\ndata class KtBox(val v: Any?)');
 
-      const diffStartModel = GrammarModel(
+      final diffStartModel = GrammarModel(
         name: 'DiffStart',
+        language: 'kotlin',
         startRule: 'entry',
-        rules: [
+        rules: const [
           GrammarRule(
             name: 'entry',
-            type: TargetCode(byLanguage: {'kotlin': 'Int'}),
+            type: 'Int',
             expression: ActionExpr(
               RefExpr('start'),
               ActionKind.map,
-              TargetCode(byLanguage: {'kotlin': '{ it.code }'}),
+              '{ it.code }',
             ),
           ),
           GrammarRule(
             name: 'start',
-            type: TargetCode(byLanguage: {'kotlin': 'Char'}),
+            type: 'Char',
             expression: StringLiteralExpr('S'),
           ),
         ],

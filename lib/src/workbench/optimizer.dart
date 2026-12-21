@@ -79,7 +79,6 @@ final class OptimizationResult {
     required this.optimizedParser,
     required this.beforeNodeCount,
     required this.afterNodeCount,
-    required this.fullyInlinedNodeCount,
     required this.changes,
     required this.ruleDiffs,
   });
@@ -98,10 +97,6 @@ final class OptimizationResult {
 
   /// Number of reachable parser nodes in [optimizedParser].
   final int afterNodeCount;
-
-  /// Number of reachable parser nodes after full `optimize()` including label
-  /// removal (`RemoveDelegate`).
-  final int fullyInlinedNodeCount;
 
   /// Individual node rewrites reported by `optimize()`.
   final List<OptimizationChange> changes;
@@ -196,15 +191,14 @@ final List<OptimizeRule> _labelPreservingRules = () {
 ///
 /// When [removeLabels] is `false` (default), rule [LabeledParser] boundaries
 /// are preserved so every original rule name maps cleanly in the side-by-side
-/// PEG/railroad diff and exported Dart 3 code. When `true`, all default
-/// `allOptimizerRules` (including delegate/label removal) are applied.
+/// PEG/railroad diff and exported Dart 3 code. Parameterized rules from
+/// [compiled]'s model are preserved in [OptimizationResult.optimizedModel].
 OptimizationResult optimizeGrammar(
   CompiledGrammar compiled, {
   bool removeLabels = false,
 }) {
   final cloned = transformParser(compiled.parser, <P>(p) => p);
-  final beforeNodes = allParser(cloned).toList();
-  final beforeNodeCount = beforeNodes.length;
+  final beforeNodeCount = allParser(cloned).length;
 
   // Map each node in `cloned` to its nearest enclosing rule label for
   // attributing `optimize()` rewrites.
@@ -258,17 +252,6 @@ OptimizationResult optimizeGrammar(
 
   final afterNodeCount = allParser(optimized).length;
 
-  // Also measure full optimization node count (with RemoveDelegate) on a
-  // separate clone so users can see the fully inlined graph size.
-  final int fullyInlinedNodeCount;
-  if (removeLabels) {
-    fullyInlinedNodeCount = afterNodeCount;
-  } else {
-    final fullClone = transformParser(compiled.parser, <P>(p) => p);
-    final fullyOptimized = optimize(fullClone);
-    fullyInlinedNodeCount = allParser(fullyOptimized).length;
-  }
-
   final originalOrder = [for (final r in compiled.model.rules) r.name];
   final beforeMap = {for (final r in compiled.model.rules) r.name: r};
   final rawOptimizedModel = decompileParser(
@@ -280,11 +263,9 @@ OptimizationResult optimizeGrammar(
     rawOptimizedModel,
     compiled.model,
     beforeMap,
+    includeParameterized: true,
   );
 
-  // Build rule-by-rule diffs comparing canonical decompiled-before vs
-  // decompiled-after (using source PEG for before when available, and checking
-  // structural equality cleanly).
   final afterMap = {for (final r in optimizedModel.rules) r.name: r};
   final seen = <String>{};
   final orderedNames = <String>[
@@ -294,9 +275,9 @@ OptimizationResult optimizeGrammar(
       if (seen.add(r.name)) r.name,
   ];
 
-  // Also decompile the unoptimized cloned-before parser (before optimize()) so
-  // we can detect true semantic/structural simplifications rather than cosmetic
-  // differences from parameterized rule expansion.
+  // Decompile the unoptimized before-parser so we detect true semantic and
+  // structural simplifications rather than cosmetic differences from macro
+  // expansion.
   final canonicalBefore = _restoreModelMetadata(
     decompileParser(
       compiled.parser,
@@ -305,22 +286,29 @@ OptimizationResult optimizeGrammar(
     ),
     compiled.model,
     beforeMap,
+    includeParameterized: false,
   );
   final canonicalBeforeMap = {for (final r in canonicalBefore.rules) r.name: r};
 
   final ruleDiffs = <RuleOptimizationDiff>[];
   for (final name in orderedNames) {
-    final beforeRule = canonicalBeforeMap[name] ?? beforeMap[name];
-    final afterRule = afterMap[name];
-    // Skip parameterized macro rules that are not standalone compiled rules.
-    if (canonicalBeforeMap[name] == null &&
-        beforeMap[name]?.parameters.isNotEmpty == true &&
-        afterRule == null) {
+    // Skip parameterized macro rules in diffs (they are preserved verbatim).
+    if (beforeMap[name]?.parameters.isNotEmpty == true) {
       continue;
     }
-    final beforePeg = beforeRule == null ? '' : printPegRule(beforeRule);
-    final afterPeg = afterRule == null ? '' : printPegRule(afterRule);
-    final changed = beforePeg != afterPeg;
+    final beforeRule = canonicalBeforeMap[name] ?? beforeMap[name];
+    final afterRule = afterMap[name];
+    final changed = beforeRule != afterRule;
+    final String beforePeg;
+    final String afterPeg;
+    if (!changed) {
+      final peg = beforeRule == null ? '' : printPegRule(beforeRule);
+      beforePeg = peg;
+      afterPeg = peg;
+    } else {
+      beforePeg = beforeRule == null ? '' : printPegRule(beforeRule);
+      afterPeg = afterRule == null ? '' : printPegRule(afterRule);
+    }
     final ruleReasons = <String>[];
     for (final change in changes) {
       if (change.ruleName == name && !ruleReasons.contains(change.reason)) {
@@ -357,7 +345,6 @@ OptimizationResult optimizeGrammar(
     optimizedParser: optimized,
     beforeNodeCount: beforeNodeCount,
     afterNodeCount: afterNodeCount,
-    fullyInlinedNodeCount: fullyInlinedNodeCount,
     changes: changes,
     ruleDiffs: ruleDiffs,
   );
@@ -454,10 +441,10 @@ String? _describeOptimization(Parser source, Parser target) {
   if (source is FlattenParser &&
       source.delegate is FlattenParser &&
       target is FlattenParser) {
-    return 'Collapsed nested @flatten wrappers';
+    return 'Collapsed nested .flatten() wrappers';
   }
   if (source is FlattenParser) {
-    return 'Removed redundant @flatten on a parser that already returns a String';
+    return 'Removed redundant .flatten() on a parser that already returns a String';
   }
   if (source is ChoiceParser && target is SingleCharacterParser) {
     return 'Merged character choice alternatives into a single character class';
@@ -473,17 +460,14 @@ String? _describeOptimization(Parser source, Parser target) {
   if (source is ChoiceParser) {
     return 'Collapsed single-branch choice';
   }
-  if (source is SequenceParser && target is StringParser) {
-    return 'Merged consecutive literals into a single string literal';
-  }
   if (source is OptionalParser) {
     return 'Removed redundant ? optional wrapper on a nullable expression';
   }
   if (source is SkipParser) {
-    return 'Removed no-op @skip wrapper';
+    return 'Removed no-op .skip() wrapper';
   }
   if (source is TrimmingParser && target is TrimmingParser) {
-    return 'Collapsed duplicate nested @trim wrappers';
+    return 'Collapsed duplicate nested .trim() wrappers';
   }
   if (source.isEqualTo(target)) {
     return 'Deduplicated identical sub-expression into a shared rule';
@@ -494,24 +478,43 @@ String? _describeOptimization(Parser source, Parser target) {
 GrammarModel _restoreModelMetadata(
   GrammarModel decompiled,
   GrammarModel original,
-  Map<String, GrammarRule> originalRules,
-) => GrammarModel(
-  name: original.name,
-  definitionName: original.definitionName,
-  defaultLanguage: original.defaultLanguage,
-  headers: original.headers,
-  members: original.members,
-  docComment: original.docComment,
-  startRule: decompiled.startRule,
-  rules: [
-    for (final rule in decompiled.rules)
-      if (originalRules[rule.name] case final orig?)
-        rule.copyWith(
-          docComment: orig.docComment,
-          type: orig.type,
-          generic: orig.generic,
-        )
-      else
-        rule,
-  ],
-);
+  Map<String, GrammarRule> originalRules, {
+  required bool includeParameterized,
+}) {
+  final restoredByName = <String, GrammarRule>{};
+  final syntheticRules = <GrammarRule>[];
+  for (final rule in decompiled.rules) {
+    if (originalRules[rule.name] case final orig?) {
+      restoredByName[rule.name] = rule.copyWith(
+        docComment: orig.docComment,
+        type: orig.type,
+        generic: orig.generic,
+      );
+    } else {
+      syntheticRules.add(rule);
+    }
+  }
+
+  final mergedRules = <GrammarRule>[];
+  final seen = <String>{};
+  for (final orig in original.rules) {
+    if (!seen.add(orig.name)) continue;
+    if (restoredByName[orig.name] case final restored?) {
+      mergedRules.add(restored);
+    } else if (includeParameterized && orig.parameters.isNotEmpty) {
+      mergedRules.add(orig);
+    }
+  }
+  mergedRules.addAll(syntheticRules);
+
+  return GrammarModel(
+    name: original.name,
+    definitionName: original.definitionName,
+    language: original.language,
+    headers: original.headers,
+    members: original.members,
+    docComment: original.docComment,
+    startRule: decompiled.startRule,
+    rules: mergedRules,
+  );
+}

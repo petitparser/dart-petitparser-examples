@@ -321,7 +321,7 @@ A revival of the original PetitParser Browser (*Practical Dynamic Grammars for D
 import 'package:petitparser_examples/workbench.dart';
 
 void main() {
-  final model = parsePeg('start <- digit+ eof');
+  final model = parsePeg('start = digit+ eof');
   final compiled = compileGrammar(model);
   final result = runPlayground(compiled, '1234');
   print(result.succeeded); // true

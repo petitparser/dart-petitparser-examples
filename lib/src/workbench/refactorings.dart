@@ -1,20 +1,6 @@
 import 'dependency_graph.dart';
 import 'model.dart';
-
-const _reservedProductionNames = <String>{
-  'any',
-  'digit',
-  'letter',
-  'word',
-  'whitespace',
-  'uppercase',
-  'lowercase',
-  'newline',
-  'eof',
-  'epsilon',
-  'position',
-  'failure',
-};
+import 'peg/peg_lexer.dart';
 
 final _productionNamePattern = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_-]*$');
 
@@ -29,7 +15,7 @@ String? validateProductionName(String name) {
     return 'Production name "$name" must start with a letter or "_" and contain '
         'only letters, digits, "_", or "-".';
   }
-  if (_reservedProductionNames.contains(name)) {
+  if (pegBuiltinNames.contains(name)) {
     return '"$name" is a reserved built-in terminal name.';
   }
   return null;
@@ -84,8 +70,9 @@ GrammarModel renameProduction(
 /// Renames production [oldName] to [newName] directly in PEG [source] while
 /// preserving all comments, formatting, and whitespace.
 ///
-/// Skips comments, string literals, character classes, and `@modifier` names,
-/// and respects formal parameter shadowing on parameterized rules.
+/// Powered by [lexPeg], so comments, string literals, character classes, code
+/// blocks, type annotations, dot-chained members, named argument labels, and
+/// shadowed formal parameters are never mistakenly renamed.
 /// Throws [ArgumentError] if [newName] is invalid.
 String renameProductionInPeg(String source, String oldName, String newName) {
   final validationError = validateProductionName(newName);
@@ -94,155 +81,71 @@ String renameProductionInPeg(String source, String oldName, String newName) {
   }
   if (oldName == newName) return source;
 
+  final tokens = lexPeg(source);
+  final oldShadowsBuiltin =
+      pegBuiltinNames.contains(oldName) &&
+      tokens.any(
+        (t) => t.kind == PegTokenKind.ruleDef && t.text(source) == oldName,
+      );
   final out = StringBuffer();
-  final len = source.length;
-  var i = 0;
+  var currentRule = '';
   var currentShadowed = <String>{};
+  var isDelegatingBuiltinRule = false;
 
-  while (i < len) {
-    final ch = source.codeUnitAt(i);
-
-    // Line comments: // ... or # ...
-    if (ch == 0x23 /* # */ ||
-        (ch == 0x2F /* / */ &&
-            i + 1 < len &&
-            source.codeUnitAt(i + 1) == 0x2F)) {
-      final start = i;
-      while (i < len &&
-          source.codeUnitAt(i) != 0x0A &&
-          source.codeUnitAt(i) != 0x0D) {
-        i++;
+  for (var i = 0; i < tokens.length; i++) {
+    final token = tokens[i];
+    final text = token.text(source);
+    if (token.kind == PegTokenKind.ruleDef) {
+      currentRule = text;
+      currentShadowed = <String>{};
+      var assignIndex = -1;
+      for (var j = i + 1; j < tokens.length; j++) {
+        final next = tokens[j];
+        if (next.kind == PegTokenKind.assign) {
+          assignIndex = j;
+          break;
+        }
+        if (next.kind == PegTokenKind.param) {
+          currentShadowed.add(next.text(source));
+        }
       }
-      out.write(source.substring(start, i));
-      continue;
-    }
-
-    // Block comments: /* ... */
-    if (ch == 0x2F /* / */ && i + 1 < len && source.codeUnitAt(i + 1) == 0x2A) {
-      final start = i;
-      i += 2;
-      while (i + 1 < len &&
-          !(source.codeUnitAt(i) == 0x2A && source.codeUnitAt(i + 1) == 0x2F)) {
-        i++;
-      }
-      i = i + 1 < len ? i + 2 : len;
-      out.write(source.substring(start, i));
-      continue;
-    }
-
-    // Triple-quoted string literals: '''...''' or """..."""
-    if ((ch == 0x27 /* ' */ || ch == 0x22 /* " */ ) &&
-        i + 2 < len &&
-        source.codeUnitAt(i + 1) == ch &&
-        source.codeUnitAt(i + 2) == ch) {
-      final start = i;
-      final quote = ch;
-      i += 3;
-      while (i < len) {
-        final c = source.codeUnitAt(i);
-        if (c == 0x5C /* \ */ && i + 1 < len) {
-          i += 2;
-        } else if (c == quote &&
-            i + 2 < len &&
-            source.codeUnitAt(i + 1) == quote &&
-            source.codeUnitAt(i + 2) == quote) {
-          i += 3;
-          if (i < len && source.codeUnitAt(i) == 0x69 /* i */ ) {
-            i++;
+      isDelegatingBuiltinRule = false;
+      if (oldShadowsBuiltin &&
+          currentRule == oldName &&
+          currentShadowed.isEmpty &&
+          assignIndex >= 0) {
+        // Detect a standalone delegating rule `newline = newline` so renaming
+        // `newline` -> `eol` keeps the body as the built-in `newline`.
+        final bodyTokens = <PegToken>[];
+        for (var j = assignIndex + 1; j < tokens.length; j++) {
+          final next = tokens[j];
+          if (next.kind == PegTokenKind.ruleDef) break;
+          if (next.kind == PegTokenKind.whitespace ||
+              next.kind == PegTokenKind.comment) {
+            continue;
           }
-          break;
-        } else {
-          i++;
-        }
-      }
-      out.write(source.substring(start, i));
-      continue;
-    }
-
-    // String literals: '...' or "..."
-    if (ch == 0x27 /* ' */ || ch == 0x22 /* " */ ) {
-      final start = i;
-      final quote = ch;
-      i++;
-      while (i < len) {
-        final c = source.codeUnitAt(i++);
-        if (c == 0x5C /* \ */ && i < len) {
-          i++;
-        } else if (c == quote) {
-          if (i < len && source.codeUnitAt(i) == 0x69 /* i */ ) {
-            i++;
+          if (next.kind == PegTokenKind.operator && next.text(source) == ';') {
+            break;
           }
-          break;
+          bodyTokens.add(next);
+          if (bodyTokens.length > 1) break;
         }
+        isDelegatingBuiltinRule =
+            bodyTokens.length == 1 &&
+            bodyTokens.first.kind == PegTokenKind.builtin &&
+            bodyTokens.first.text(source) == oldName;
       }
-      out.write(source.substring(start, i));
-      continue;
+      out.write(text == oldName ? newName : text);
+    } else if ((token.kind == PegTokenKind.ref ||
+            (oldShadowsBuiltin &&
+                token.kind == PegTokenKind.builtin &&
+                !isDelegatingBuiltinRule)) &&
+        text == oldName &&
+        !currentShadowed.contains(oldName)) {
+      out.write(newName);
+    } else {
+      out.write(text);
     }
-
-    // Character classes: [...]
-    if (ch == 0x5B /* [ */ ) {
-      final start = i;
-      i++;
-      while (i < len) {
-        final c = source.codeUnitAt(i++);
-        if (c == 0x5C /* \ */ && i < len) {
-          i++;
-        } else if (c == 0x5D /* ] */ ) {
-          break;
-        }
-      }
-      out.write(source.substring(start, i));
-      continue;
-    }
-
-    // Modifiers: @trim, @flatten, ...
-    if (ch == 0x40 /* @ */ ) {
-      final start = i;
-      i++;
-      while (i < len && _isWord(source.codeUnitAt(i))) {
-        i++;
-      }
-      out.write(source.substring(start, i));
-      continue;
-    }
-
-    // Identifiers (rule definitions, parameter lists, or references)
-    if (_isIdentStart(ch)) {
-      final start = i;
-      i++;
-      while (i < len && _isIdentPart(source.codeUnitAt(i))) {
-        i++;
-      }
-      final word = source.substring(start, i);
-
-      // Check for rule definition header: name [ (p1, p2) ] (<- | ::= | =)
-      final header = _matchRuleHeader(source, i);
-      if (header != null) {
-        currentShadowed = header.params;
-        out.write(word == oldName ? newName : word);
-        // Copy optional parameter list and assign operator verbatim so
-        // formal parameters are never mistakenly renamed.
-        out.write(source.substring(i, header.endIndex));
-        i = header.endIndex;
-        continue;
-      }
-
-      // Skip named modifier argument labels such as `before:` / `after:`.
-      if (_isNamedArgLabel(source, i)) {
-        out.write(word);
-        continue;
-      }
-
-      if (word == oldName && !currentShadowed.contains(oldName)) {
-        out.write(newName);
-      } else {
-        out.write(word);
-      }
-      continue;
-    }
-
-    out.writeCharCode(ch);
-    i++;
   }
 
   return out.toString();
@@ -331,99 +234,15 @@ GrammarExpr _renameExprRefs(
   required String oldName,
   required String newName,
   required Set<String> shadowed,
-}) {
-  GrammarExpr walk(GrammarExpr e) => _renameExprRefs(
-    e,
-    oldName: oldName,
-    newName: newName,
-    shadowed: shadowed,
-  );
-
-  return switch (expr) {
-    RefExpr(:final name, :final arguments) => RefExpr(
-      name == oldName && !shadowed.contains(name) ? newName : name,
-      arguments: [for (final a in arguments) walk(a)],
-    ),
-    StringLiteralExpr() ||
-    CharClassExpr() ||
-    BuiltinCharExpr() ||
-    FailureExpr() => expr,
-    SequenceExpr(:final children) => SequenceExpr([
-      for (final c in children) walk(c),
-    ]),
-    ChoiceExpr(:final children) => ChoiceExpr([
-      for (final c in children) walk(c),
-    ]),
-    RepeatExpr(
-      :final child,
-      :final min,
-      :final max,
-      :final mode,
-      :final limit,
-    ) =>
-      RepeatExpr(
-        walk(child),
-        min,
-        max,
-        mode: mode,
-        limit: limit == null ? null : walk(limit),
-      ),
-    SeparatedExpr(
-      :final element,
-      :final separator,
-      :final min,
-      :final max,
-      :final includeSeparators,
-      :final optionalSeparatorAtEnd,
-    ) =>
-      SeparatedExpr(
-        walk(element),
-        walk(separator),
-        min: min,
-        max: max,
-        includeSeparators: includeSeparators,
-        optionalSeparatorAtEnd: optionalSeparatorAtEnd,
-      ),
-    OptionalExpr(:final child) => OptionalExpr(walk(child)),
-    LookaheadExpr(:final child, :final positive) => LookaheadExpr(
-      walk(child),
-      positive: positive,
-    ),
-    ModifierExpr(
-      :final child,
-      :final kind,
-      :final before,
-      :final after,
-      :final label,
-      :final message,
-    ) =>
-      ModifierExpr(
-        walk(child),
-        kind,
-        before: before == null ? null : walk(before),
-        after: after == null ? null : walk(after),
-        label: label,
-        message: message,
-      ),
-    PickExpr(:final child, :final index) => PickExpr(walk(child), index),
-    PermuteExpr(:final child, :final indexes) => PermuteExpr(
-      walk(child),
-      indexes,
-    ),
-    CommentExpr(:final child, :final comment) => CommentExpr(
-      walk(child),
-      comment,
-    ),
-    ActionExpr(
-      :final child,
-      :final kind,
-      :final code,
-      :final arity,
-      :final message,
-    ) =>
-      ActionExpr(walk(child), kind, code, arity: arity, message: message),
-  };
-}
+}) => transformExpr(
+  expr,
+  (node) => switch (node) {
+    RefExpr(:final name, :final arguments)
+        when name == oldName && !shadowed.contains(name) =>
+      RefExpr(newName, arguments: arguments),
+    _ => node,
+  },
+);
 
 GrammarExpr _inlineExprRefs(
   GrammarExpr expr, {
@@ -431,277 +250,18 @@ GrammarExpr _inlineExprRefs(
   required GrammarExpr replacement,
   required Set<String> shadowed,
 }) {
-  GrammarExpr walk(GrammarExpr e) => _inlineExprRefs(
-    e,
-    targetName: targetName,
-    replacement: replacement,
-    shadowed: shadowed,
+  if (expr is RefExpr &&
+      expr.name == targetName &&
+      expr.arguments.isEmpty &&
+      !shadowed.contains(expr.name)) {
+    return replacement;
+  }
+  return expr.mapChildren(
+    (child) => _inlineExprRefs(
+      child,
+      targetName: targetName,
+      replacement: replacement,
+      shadowed: shadowed,
+    ),
   );
-
-  return switch (expr) {
-    RefExpr(:final name, :final arguments)
-        when name == targetName &&
-            arguments.isEmpty &&
-            !shadowed.contains(name) =>
-      replacement,
-    RefExpr(:final name, :final arguments) => RefExpr(
-      name,
-      arguments: [for (final a in arguments) walk(a)],
-    ),
-    StringLiteralExpr() ||
-    CharClassExpr() ||
-    BuiltinCharExpr() ||
-    FailureExpr() => expr,
-    SequenceExpr(:final children) => SequenceExpr([
-      for (final c in children) walk(c),
-    ]),
-    ChoiceExpr(:final children) => ChoiceExpr([
-      for (final c in children) walk(c),
-    ]),
-    RepeatExpr(
-      :final child,
-      :final min,
-      :final max,
-      :final mode,
-      :final limit,
-    ) =>
-      RepeatExpr(
-        walk(child),
-        min,
-        max,
-        mode: mode,
-        limit: limit == null ? null : walk(limit),
-      ),
-    SeparatedExpr(
-      :final element,
-      :final separator,
-      :final min,
-      :final max,
-      :final includeSeparators,
-      :final optionalSeparatorAtEnd,
-    ) =>
-      SeparatedExpr(
-        walk(element),
-        walk(separator),
-        min: min,
-        max: max,
-        includeSeparators: includeSeparators,
-        optionalSeparatorAtEnd: optionalSeparatorAtEnd,
-      ),
-    OptionalExpr(:final child) => OptionalExpr(walk(child)),
-    LookaheadExpr(:final child, :final positive) => LookaheadExpr(
-      walk(child),
-      positive: positive,
-    ),
-    ModifierExpr(
-      :final child,
-      :final kind,
-      :final before,
-      :final after,
-      :final label,
-      :final message,
-    ) =>
-      ModifierExpr(
-        walk(child),
-        kind,
-        before: before == null ? null : walk(before),
-        after: after == null ? null : walk(after),
-        label: label,
-        message: message,
-      ),
-    PickExpr(:final child, :final index) => PickExpr(walk(child), index),
-    PermuteExpr(:final child, :final indexes) => PermuteExpr(
-      walk(child),
-      indexes,
-    ),
-    CommentExpr(:final child, :final comment) => CommentExpr(
-      walk(child),
-      comment,
-    ),
-    ActionExpr(
-      :final child,
-      :final kind,
-      :final code,
-      :final arity,
-      :final message,
-    ) =>
-      ActionExpr(walk(child), kind, code, arity: arity, message: message),
-  };
-}
-
-bool _isIdentStart(int c) =>
-    (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || c == 0x5F;
-
-bool _isWord(int c) => _isIdentStart(c) || (c >= 0x30 && c <= 0x39);
-
-bool _isIdentPart(int c) => _isWord(c) || c == 0x2D;
-
-bool _isNamedArgLabel(String source, int index) {
-  final len = source.length;
-  var i = index;
-  while (i < len &&
-      (source.codeUnitAt(i) == 0x20 || source.codeUnitAt(i) == 0x09)) {
-    i++;
-  }
-  if (i >= len || source.codeUnitAt(i) != 0x3A /* : */ ) return false;
-  // Do not confuse `::=` with a named argument colon.
-  return !(i + 1 < len && source.codeUnitAt(i + 1) == 0x3A);
-}
-
-({Set<String> params, int endIndex})? _matchRuleHeader(
-  String source,
-  int index,
-) {
-  final len = source.length;
-  var i = index;
-  while (i < len &&
-      (source.codeUnitAt(i) == 0x20 || source.codeUnitAt(i) == 0x09)) {
-    i++;
-  }
-  final params = <String>{};
-  if (i < len && source.codeUnitAt(i) == 0x28 /* ( */ ) {
-    final paramStart = i + 1;
-    var depth = 1;
-    i++;
-    while (i < len && depth > 0) {
-      final c = source.codeUnitAt(i);
-      if (c == 0x23 ||
-          (c == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2F)) {
-        while (i < len &&
-            source.codeUnitAt(i) != 0x0A &&
-            source.codeUnitAt(i) != 0x0D) {
-          i++;
-        }
-      } else if (c == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2A) {
-        i += 2;
-        while (i + 1 < len &&
-            !(source.codeUnitAt(i) == 0x2A &&
-                source.codeUnitAt(i + 1) == 0x2F)) {
-          i++;
-        }
-        i = i + 1 < len ? i + 2 : len;
-      } else if (c == 0x27 || c == 0x22) {
-        i = _skipPegString(source, i);
-      } else if (c == 0x28) {
-        depth++;
-        i++;
-      } else if (c == 0x29) {
-        depth--;
-        i++;
-      } else {
-        i++;
-      }
-    }
-    if (depth != 0) return null;
-    final rawParams = source.substring(paramStart, i - 1);
-    for (final part in _splitTopLevelParams(rawParams)) {
-      final paramName = _extractParamIdentifier(part);
-      if (paramName != null) {
-        params.add(paramName);
-      }
-    }
-    while (i < len &&
-        (source.codeUnitAt(i) == 0x20 || source.codeUnitAt(i) == 0x09)) {
-      i++;
-    }
-  }
-  if (i + 1 < len &&
-      source.codeUnitAt(i) == 0x3C &&
-      source.codeUnitAt(i + 1) == 0x2D) {
-    return (params: params, endIndex: i + 2);
-  }
-  if (i + 2 < len &&
-      source.codeUnitAt(i) == 0x3A &&
-      source.codeUnitAt(i + 1) == 0x3A &&
-      source.codeUnitAt(i + 2) == 0x3D) {
-    return (params: params, endIndex: i + 3);
-  }
-  if (i < len && source.codeUnitAt(i) == 0x3D) {
-    return (params: params, endIndex: i + 1);
-  }
-  return null;
-}
-
-List<String> _splitTopLevelParams(String raw) {
-  final parts = <String>[];
-  var start = 0;
-  var depth = 0;
-  var i = 0;
-  while (i < raw.length) {
-    final c = raw.codeUnitAt(i);
-    if (c == 0x23 ||
-        (c == 0x2F && i + 1 < raw.length && raw.codeUnitAt(i + 1) == 0x2F)) {
-      while (i < raw.length &&
-          raw.codeUnitAt(i) != 0x0A &&
-          raw.codeUnitAt(i) != 0x0D) {
-        i++;
-      }
-    } else if (c == 0x2F &&
-        i + 1 < raw.length &&
-        raw.codeUnitAt(i + 1) == 0x2A) {
-      i += 2;
-      while (i + 1 < raw.length &&
-          !(raw.codeUnitAt(i) == 0x2A && raw.codeUnitAt(i + 1) == 0x2F)) {
-        i++;
-      }
-      i = i + 1 < raw.length ? i + 2 : raw.length;
-    } else if (c == 0x27 || c == 0x22) {
-      i = _skipPegString(raw, i);
-    } else if (c == 0x28) {
-      depth++;
-      i++;
-    } else if (c == 0x29) {
-      if (depth > 0) depth--;
-      i++;
-    } else if (c == 0x2C && depth == 0) {
-      parts.add(raw.substring(start, i));
-      i++;
-      start = i;
-    } else {
-      i++;
-    }
-  }
-  parts.add(raw.substring(start));
-  return parts;
-}
-
-int _skipPegString(String source, int start) {
-  final len = source.length;
-  final quote = source.codeUnitAt(start);
-  final isTriple =
-      start + 2 < len &&
-      source.codeUnitAt(start + 1) == quote &&
-      source.codeUnitAt(start + 2) == quote;
-  var i = start + (isTriple ? 3 : 1);
-  while (i < len) {
-    final c = source.codeUnitAt(i);
-    if (c == 0x5C && i + 1 < len) {
-      i += 2;
-    } else if (isTriple) {
-      if (c == quote &&
-          i + 2 < len &&
-          source.codeUnitAt(i + 1) == quote &&
-          source.codeUnitAt(i + 2) == quote) {
-        return i + 3;
-      }
-      i++;
-    } else {
-      i++;
-      if (c == quote) return i;
-    }
-  }
-  return len;
-}
-
-String? _extractParamIdentifier(String rawParam) {
-  final trimmed = rawParam.trim();
-  if (trimmed.isEmpty) return null;
-  // Parameter may be prefixed with `@type(...)` before the identifier name.
-  var i = trimmed.length - 1;
-  while (i >= 0 && _isIdentPart(trimmed.codeUnitAt(i))) {
-    i--;
-  }
-  final name = trimmed.substring(i + 1);
-  if (name.isEmpty || !_isIdentStart(name.codeUnitAt(0))) return null;
-  return name;
 }

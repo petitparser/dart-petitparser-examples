@@ -8,9 +8,9 @@ void main() {
   group('exportJavaGrammar', () {
     test('exports idiomatic Java PetitParser GrammarDefinition', () {
       const peg = '''
-start <- expr eof
-expr <- term (('+' / '-') term)*
-term <- digit+@flatten@trim
+start = expr eof
+expr = term (('+' / '-') term)*
+term = digit+.flatten().trim()
 ''';
       final model = parsePeg(peg, name: 'Arith');
       final code = exportJavaGrammar(model);
@@ -37,10 +37,10 @@ term <- digit+@flatten@trim
     });
 
     test('synthesizes start, handles all AST constructs and escapes', () {
-      const model = GrammarModel(
+      final model = GrammarModel(
         name: '123-bad',
         docComment: 'Top-level Javadoc',
-        rules: [
+        rules: const [
           GrammarRule(
             name: 'item',
             docComment: 'Sample rule',
@@ -67,6 +67,13 @@ term <- digit+@flatten@trim
               RepeatExpr(BuiltinCharExpr(BuiltinChar.digit), 2, 2),
               RepeatExpr(BuiltinCharExpr(BuiltinChar.digit), 2, 4),
               RepeatExpr(BuiltinCharExpr(BuiltinChar.digit), 2, null),
+              RepeatExpr(
+                BuiltinCharExpr(BuiltinChar.digit),
+                1,
+                null,
+                asString: true,
+                message: 'digits',
+              ),
               RepeatExpr(
                 BuiltinCharExpr(BuiltinChar.any),
                 0,
@@ -177,6 +184,7 @@ term <- digit+@flatten@trim
       check(code).contains('.times(2)');
       check(code).contains('.repeat(2, 4)');
       check(code).contains('.repeat(2, RepeatingParser.UNBOUNDED)');
+      check(code).contains('CharacterParser.digit().plus().flatten("digits")');
       check(code).contains('.starLazy(StringParser.of("*/"))');
       check(code).contains(".plusGreedy(CharacterParser.of('!'))");
       check(code).contains(".plusSeparated(CharacterParser.of(','))");
@@ -197,96 +205,88 @@ term <- digit+@flatten@trim
       check(code).contains('.labeled("lbl")');
     });
 
-    test(
-      'emits Java actions/headers/members and isolates foreign-language code',
-      () {
-        const model = GrammarModel(
-          name: 'ParamDemo',
-          definitionName: TargetCode(
-            defaultValue: 'ParamDart',
-            byLanguage: {'java': 'ParamJava'},
+    test('emits Java actions/headers/members natively and comments out foreign-language code', () {
+      final javaModel = GrammarModel(
+        name: 'ParamDemo',
+        definitionName: 'ParamJava',
+        language: 'java',
+        headers: const ['package com.example;\nimport java.util.List;'],
+        members: const [
+          'private static int parse(String s) { return Integer.parseInt(s); }',
+        ],
+        rules: const [
+          GrammarRule(
+            name: 'start',
+            expression: RefExpr(
+              'class',
+              arguments: [BuiltinCharExpr(BuiltinChar.digit)],
+            ),
           ),
-          defaultLanguage: 'dart',
-          headers: [
-            TargetCode.single("import 'dart:math';"),
-            TargetCode(
-              byLanguage: {
-                'java': 'package com.example;\nimport java.util.List;',
-              },
+          GrammarRule(
+            name: 'class',
+            parameters: [GrammarParameter('default')],
+            generic: '<T>',
+            expression: ActionExpr(
+              SequenceExpr([
+                StringLiteralExpr('('),
+                RefExpr('default'),
+                StringLiteralExpr(')'),
+              ]),
+              ActionKind.map,
+              'list -> list.get(1)',
             ),
-          ],
-          members: [
-            TargetCode.single('final int dartOnly = 1;'),
-            TargetCode(
-              byLanguage: {
-                'java': 'private static int parse(String s) { return Integer.parseInt(s); }',
-              },
-            ),
-          ],
-          rules: [
-            GrammarRule(
-              name: 'start',
-              expression: RefExpr(
-                'class',
-                arguments: [BuiltinCharExpr(BuiltinChar.digit)],
-              ),
-            ),
-            GrammarRule(
-              name: 'class',
-              parameters: [GrammarParameter('default')],
-              generic: TargetCode(byLanguage: {'java': '<T>'}),
-              expression: ActionExpr(
-                SequenceExpr([
-                  StringLiteralExpr('('),
-                  RefExpr('default'),
-                  StringLiteralExpr(')'),
-                ]),
-                ActionKind.map,
-                TargetCode(
-                  defaultValue: '(v) => v[1]',
-                  byLanguage: {'java': 'list -> list.get(1)'},
-                ),
-              ),
-            ),
-            GrammarRule(
-              name: 'dartOnlyRule',
-              expression: ActionExpr(
-                BuiltinCharExpr(BuiltinChar.digit),
-                ActionKind.map,
-                TargetCode.single('int.parse'),
-              ),
-            ),
-          ],
-        );
+          ),
+        ],
+      );
 
-        final withActions = exportJavaGrammar(model, includeActions: true);
-        check(withActions).contains('package com.example;');
-        check(withActions).contains('import java.util.List;');
-        check(withActions)
-            .contains('public class ParamJava extends GrammarDefinition');
-        check(withActions).contains('private static int parse(String s)');
-        check(withActions)
-            .contains('def("start", classRule(CharacterParser.digit()));');
-        check(withActions).contains('.map(list -> list.get(1))');
-        check(withActions)
-            .contains('protected <T> Parser classRule(Parser defaultRule) {');
-        // Dart-only headers, members, and actions must not leak into Java.
-        check(withActions.contains('dart:math')).isFalse;
-        check(withActions.contains('dartOnly = 1')).isFalse;
-        check(withActions.contains('int.parse')).isFalse;
+      final withActions = exportJavaGrammar(javaModel, includeActions: true);
+      check(withActions).contains('package com.example;');
+      check(withActions).contains('import java.util.List;');
+      check(withActions)
+          .contains('public class ParamJava extends GrammarDefinition');
+      check(withActions).contains('private static int parse(String s)');
+      check(withActions)
+          .contains('def("start", classRule(CharacterParser.digit()));');
+      check(withActions).contains('.map(list -> list.get(1))');
+      check(withActions)
+          .contains('protected <T> Parser classRule(Parser defaultRule) {');
 
-        final withoutActions = exportJavaGrammar(
-          model,
-          includeImports: false,
-          includeActions: false,
-        );
-        check(withoutActions.contains('import ')).isFalse;
-        check(withoutActions.contains('.map(')).isFalse;
-        check(withoutActions.contains('private static int parse')).isFalse;
-      },
-    );
+      final withoutActions = exportJavaGrammar(
+        javaModel,
+        includeImports: false,
+        includeActions: false,
+      );
+      check(withoutActions.contains('import ')).isFalse;
+      check(withoutActions.contains('.map(')).isFalse;
+      check(withoutActions.contains('private static int parse')).isFalse;
 
-    test('exports optimized Smalltalk grammar cleanly without leaking Dart actions', () {
+      // Foreign Dart model emits Dart headers/members/actions as clean comments.
+      final dartModel = GrammarModel(
+        name: 'DartSource',
+        language: 'dart',
+        headers: const ["import 'dart:math';"],
+        members: const ['final int dartOnly = 1;'],
+        rules: const [
+          GrammarRule(
+            name: 'start',
+            expression: ActionExpr(
+              BuiltinCharExpr(BuiltinChar.digit),
+              ActionKind.map,
+              'int.parse',
+            ),
+          ),
+        ],
+      );
+      final commentedJava = exportJavaGrammar(dartModel);
+      check(commentedJava).contains('// dart header:');
+      check(commentedJava).contains("// import 'dart:math';");
+      check(commentedJava).contains('// dart member:');
+      check(commentedJava).contains('// final int dartOnly = 1;');
+      check(commentedJava).contains('/* dart .map { int.parse } */');
+      check(commentedJava.contains('.map(int.parse)')).isFalse;
+    });
+
+    test('exports optimized Smalltalk grammar cleanly with Dart actions commented', () {
       final src = File('lib/src/smalltalk/parser.dart').readAsStringSync();
       final model = importDartGrammar(src);
       final compiled = compileGrammar(model);
@@ -294,23 +294,30 @@ term <- digit+@flatten@trim
       final java = opt.exportJava();
       check(java).contains('extends GrammarDefinition');
       check(java).contains('def("start"');
-      check(java.contains('=>')).isFalse;
+      check(java).contains('/* dart ');
+      // Live `.map(` must not be emitted outside block comments for Dart code.
+      final withoutComments = java.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '');
+      check(withoutComments.contains('.map(')).isFalse;
+
+      final pureRecognizer = exportJavaGrammar(
+        opt.optimizedModel,
+        includeActions: false,
+      );
+      check(pureRecognizer.contains('/* dart')).isFalse;
+      check(pureRecognizer.contains('// dart')).isFalse;
+      check(pureRecognizer.contains('.map(')).isFalse;
     });
 
     test('sanitizes Javadoc terminators and Java 9 _', () {
-      const model = GrammarModel(
+      final model = GrammarModel(
         name: 'Edge',
-        defaultLanguage: 'java',
-        rules: [
+        language: 'java',
+        rules: const [
           GrammarRule(
             name: 'helper',
             parameters: [GrammarParameter('_')],
             docComment: 'Contains */ terminator',
-            expression: ActionExpr(
-              RefExpr('_'),
-              ActionKind.map,
-              TargetCode.single('v -> v'),
-            ),
+            expression: ActionExpr(RefExpr('_'), ActionKind.map, 'v -> v'),
           ),
           GrammarRule(
             name: 'start',
@@ -328,11 +335,11 @@ term <- digit+@flatten@trim
       'uses Parser.or / ChoiceParser for 3+ choices to avoid static shadowing',
       () {
         const peg = '''
-@name('Choices')
-start <- c2 / c3 / c10
-c2 <- 'a' / 'b'
-c3 <- 'a' / 'b' / 'c'
-c10 <- '0' / '1' / '2' / '3' / '4' / '5' / '6' / '7' / '8' / '9'
+grammar Choices
+start = c2 / c3 / c10
+c2 = 'a' / 'b'
+c3 = 'a' / 'b' / 'c'
+c10 = '0' / '1' / '2' / '3' / '4' / '5' / '6' / '7' / '8' / '9'
 ''';
         final code = exportJavaGrammar(parsePeg(peg));
         check(
@@ -348,13 +355,13 @@ c10 <- '0' / '1' / '2' / '3' / '4' / '5' / '6' / '7' / '8' / '9'
       },
     );
 
-    test('uses SequenceParser for @pick and @permute on sequences including through modifiers', () {
+    test('uses SequenceParser for .pick and .permute on sequences including through modifiers', () {
       const peg = '''
-@name('PickPermute')
-start <- picked / trimmedPicked / permuted
-picked <- ('(' digit ')')@pick(1)
-trimmedPicked <- ('<' digit '>')@trim@pick(1)
-permuted <- (letter digit)@trim@permute(1, 0)
+grammar PickPermute
+start = picked / trimmedPicked / permuted
+picked = ('(' digit ')').pick(1)
+trimmedPicked = ('<' digit '>').trim().pick(1)
+permuted = (letter digit).trim().permute(1, 0)
 ''';
       final code = exportJavaGrammar(parsePeg(peg));
       check(
@@ -373,19 +380,17 @@ permuted <- (letter digit)@trim@permute(1, 0)
 
     test('emits native cast, castList, constant, where, and callCC APIs', () {
       const peg = r'''
-@name('Actions')
-@lang('java')
-start <- castSimple / castGeneric / castChars / castListGeneric / constVal / wherePlain / whereMsg / cc / wrap(digit)
-castSimple <- letter+@flatten@cast('String')
-castGeneric <- letter+@cast('List<Character>')
-castChars <- letter+@castList('Character')
-castListGeneric <- letter+@castList('List<Character>')
-constVal <- 'true'@constant('Boolean.TRUE')
-wherePlain <- digit@where('(Character c) -> c > \'0\'')
-whereMsg <- digit@where('(Character c) -> c > \'5\'', message: 'big digit')
-cc <- letter+@callCC('(cont, ctx) -> cont.apply(ctx)')
-@generic('T')
-wrap(p) <- p@cast('T')
+grammar Actions(java)
+start = castSimple / castGeneric / castChars / castListGeneric / constVal / wherePlain / whereMsg / cc / wrap(digit)
+castSimple = letter+.flatten().cast<String>()
+castGeneric = letter+.cast<List<Character>>()
+castChars = letter+.castList<Character>()
+castListGeneric = letter+.castList<List<Character>>()
+constVal = 'true'.constant { Boolean.TRUE }
+wherePlain = digit.where { (Character c) -> c > '0' }
+whereMsg = digit.where({ (Character c) -> c > '5' }, message: 'big digit')
+cc = letter+.callCC { (cont, ctx) -> cont.apply(ctx) }
+wrap<T>(p) = p.cast<T>()
 ''';
       final code = exportJavaGrammar(parsePeg(peg));
       check(code).contains('.cast(String.class)');
@@ -400,10 +405,10 @@ wrap(p) <- p@cast('T')
     });
 
     test('escapes odd backslashes before u in Java comments', () {
-      const model = GrammarModel(
+      final model = GrammarModel(
         name: 'UnicodeDoc',
         docComment: r'Supports \uXXXX and \\uYYYY escapes',
-        rules: [
+        rules: const [
           GrammarRule(
             name: 'start',
             docComment: r'Line doc with \uXXXX',
@@ -421,11 +426,10 @@ wrap(p) <- p@cast('T')
       'propagates listSequence through castList, choices, and skipped actions',
       () {
         const peg = r'''
-@name('ListProp')
-start <- castSeq / choicePick / foreignPick
-castSeq <- ('a' 'b')@castList(java: 'Character')
-choicePick <- ('a' 'b' / 'c' 'd')@pick(1)
-foreignPick <- (('e' 'f')@map(dart: '(a, b) => [a, b]'))@pick(0)
+grammar ListProp(java)
+start = castSeq / choicePick
+castSeq = ('a' 'b').castList<Character>()
+choicePick = ('a' 'b' / 'c' 'd').pick(1)
 ''';
         final code = exportJavaGrammar(parsePeg(peg));
         check(code).contains(
@@ -434,24 +438,31 @@ foreignPick <- (('e' 'f')@map(dart: '(a, b) => [a, b]'))@pick(0)
         check(code).contains(
           "def(\"choicePick\", new SequenceParser(CharacterParser.of('a'), CharacterParser.of('b')).or(new SequenceParser(CharacterParser.of('c'), CharacterParser.of('d'))).pick(1));",
         );
-        check(code).contains(
-          "def(\"foreignPick\", new SequenceParser(CharacterParser.of('e'), CharacterParser.of('f')).pick(0));",
+
+        final foreignCode = exportJavaGrammar(
+          parsePeg('''
+grammar Foreign(dart)
+start = (('e' 'f').map { (a, b) => [a, b] }).pick(0)
+'''),
+        );
+        check(foreignCode).contains(
+          "new SequenceParser(CharacterParser.of('e'), CharacterParser.of('f')) /* dart .map { (a, b) => [a, b] } */.pick(0)",
         );
       },
     );
 
     test('handles header comments, underscore class names, and explicit non-start entry rule', () {
-      const headerPeg = r'''
-@name('_')
-@header(java: """
-// file comment
-package demo;
-/* import note */
-import java.util.List; // trailing comment
-// record doc
-record Box(Object v) {}
-""")
-start <- digit+@flatten
+      const headerPeg = '''
+grammar _(java)
+header {
+  // file comment
+  package demo;
+  /* import note */
+  import java.util.List; // trailing comment
+  // record doc
+  record Box(Object v) {}
+}
+start = digit+.flatten()
 ''';
       final headerCode = exportJavaGrammar(parsePeg(headerPeg));
       check(headerCode).startsWith('package demo;\n');
@@ -459,10 +470,10 @@ start <- digit+@flatten
       check(headerCode).contains('public class G_ extends GrammarDefinition {');
       check(headerCode).contains('// record doc\nrecord Box(Object v) {}');
 
-      const diffStartModel = GrammarModel(
+      final diffStartModel = GrammarModel(
         name: 'DiffStart',
         startRule: 'entry',
-        rules: [
+        rules: const [
           GrammarRule(name: 'entry', expression: RefExpr('start')),
           GrammarRule(name: 'start', expression: StringLiteralExpr('S')),
         ],

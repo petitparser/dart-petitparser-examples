@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
+import 'package:more/graph.dart';
 import 'package:petitparser/petitparser.dart';
 import 'package:petitparser/reflection.dart';
 
@@ -48,6 +49,55 @@ final class GeneratedExample {
 
 const _infDepth = 1 << 28;
 
+final class _PreparedGenerator {
+  const new({
+    required this.target,
+    required this.generator,
+    required this.guarded,
+    required this.guard,
+  });
+
+  final Parser<Object?> target;
+  final _ParserGenerator generator;
+  final Parser<Object?> guarded;
+  final _StepGuard guard;
+}
+
+_PreparedGenerator? _prepareGenerator(
+  CompiledGrammar compiled, {
+  String? ruleName,
+  required int maxDepth,
+  required int maxRepeat,
+  required int maxLookaheadRetries,
+  required int maxVerificationSteps,
+}) {
+  final target = _resolveTarget(compiled, ruleName);
+  if (target == null) return null;
+
+  final poolCache = <CharacterPredicate, List<int>>{};
+  final cyclicNodes = _computeCyclicNodes(target);
+  final minDepths = _computeMinDepths(target, cyclicNodes, poolCache);
+  if ((minDepths[target] ?? _infDepth) >= _infDepth) {
+    return null;
+  }
+
+  final generator = _ParserGenerator(
+    cyclicNodes: cyclicNodes,
+    minDepths: minDepths,
+    maxDepth: math.max(1, maxDepth),
+    maxRepeat: math.max(0, maxRepeat),
+    maxLookaheadRetries: math.max(1, maxLookaheadRetries),
+    poolCache: poolCache,
+  );
+  final (guarded, guard) = _buildVerifier(target, maxVerificationSteps);
+  return _PreparedGenerator(
+    target: target,
+    generator: generator,
+    guarded: guarded,
+    guard: guard,
+  );
+}
+
 /// Synthesizes a single valid sample string for [ruleName] (or
 /// [CompiledGrammar.startRule]) using seeded random generation.
 ///
@@ -64,32 +114,24 @@ GeneratedExample? generateExample(
   int maxLookaheadRetries = 16,
   int maxVerificationSteps = 50000,
 }) {
-  final target = _resolveTarget(compiled, ruleName);
-  if (target == null) return null;
-
-  final cyclicNodes = _computeCyclicNodes(target);
-  final minDepths = _computeMinDepths(target, cyclicNodes);
-  if ((minDepths[target] ?? _infDepth) >= _infDepth) {
-    return null;
-  }
-
-  final generator = _ParserGenerator(
-    cyclicNodes: cyclicNodes,
-    minDepths: minDepths,
-    maxDepth: math.max(1, maxDepth),
-    maxRepeat: math.max(0, maxRepeat),
-    maxLookaheadRetries: math.max(1, maxLookaheadRetries),
+  final prepared = _prepareGenerator(
+    compiled,
+    ruleName: ruleName,
+    maxDepth: maxDepth,
+    maxRepeat: maxRepeat,
+    maxLookaheadRetries: maxLookaheadRetries,
+    maxVerificationSteps: maxVerificationSteps,
   );
-  final (guarded, guard) = _buildVerifier(target, maxVerificationSteps);
+  if (prepared == null) return null;
 
   const maxCandidateAttempts = 8;
   GeneratedExample? fallback;
   for (var attempt = 1; attempt <= maxCandidateAttempts; attempt++) {
     final attemptSeed = seed + (attempt - 1) * 7919;
     final rng = math.Random(attemptSeed);
-    final candidate = generator.generate(target, rng);
+    final candidate = prepared.generator.generate(prepared.target, rng);
     if (candidate == null) continue;
-    final ok = _verifyWithGuard(guarded, guard, candidate);
+    final ok = _verifyWithGuard(prepared.guarded, prepared.guard, candidate);
     final example = GeneratedExample(
       text: candidate,
       verified: ok,
@@ -115,23 +157,15 @@ List<GeneratedExample> generateExamples(
   int maxVerificationSteps = 50000,
 }) {
   if (count <= 0) return const [];
-  final target = _resolveTarget(compiled, ruleName);
-  if (target == null) return const [];
-
-  final cyclicNodes = _computeCyclicNodes(target);
-  final minDepths = _computeMinDepths(target, cyclicNodes);
-  if ((minDepths[target] ?? _infDepth) >= _infDepth) {
-    return const [];
-  }
-
-  final generator = _ParserGenerator(
-    cyclicNodes: cyclicNodes,
-    minDepths: minDepths,
-    maxDepth: math.max(1, maxDepth),
-    maxRepeat: math.max(0, maxRepeat),
-    maxLookaheadRetries: math.max(1, maxLookaheadRetries),
+  final prepared = _prepareGenerator(
+    compiled,
+    ruleName: ruleName,
+    maxDepth: maxDepth,
+    maxRepeat: maxRepeat,
+    maxLookaheadRetries: maxLookaheadRetries,
+    maxVerificationSteps: maxVerificationSteps,
   );
-  final (guarded, guard) = _buildVerifier(target, maxVerificationSteps);
+  if (prepared == null) return const [];
 
   final verified = <GeneratedExample>[];
   final unverified = <GeneratedExample>[];
@@ -143,13 +177,13 @@ List<GeneratedExample> generateExamples(
   for (var trial = 0; trial < maxTrials && verified.length < count; trial++) {
     final trialSeed = seed + trial * 104729;
     final rng = math.Random(trialSeed);
-    final candidate = generator.generate(target, rng);
+    final candidate = prepared.generator.generate(prepared.target, rng);
     if (candidate == null || !seen.add(candidate)) {
       if (++staleTrials >= maxConsecutiveStale) break;
       continue;
     }
     staleTrials = 0;
-    final ok = _verifyWithGuard(guarded, guard, candidate);
+    final ok = _verifyWithGuard(prepared.guarded, prepared.guard, candidate);
     final example = GeneratedExample(
       text: candidate,
       verified: ok,
@@ -212,53 +246,20 @@ bool _verifyWithGuard(Parser<Object?> guarded, _StepGuard guard, String text) {
 }
 
 /// Computes the set of parser nodes that participate in a recursion cycle
-/// using Tarjan's strongly connected components algorithm.
+/// using `tarjanStronglyConnected` from `package:more/graph.dart`.
 Set<Parser> _computeCyclicNodes(Parser root) {
   final cyclic = Set<Parser>.identity();
-  final indexByNode = Map<Parser, int>.identity();
-  final lowlinkByNode = Map<Parser, int>.identity();
-  final onStack = Set<Parser>.identity();
-  final stack = <Parser>[];
-  var nextIndex = 0;
-
-  void strongConnect(Parser v) {
-    indexByNode[v] = nextIndex;
-    lowlinkByNode[v] = nextIndex;
-    nextIndex++;
-    stack.add(v);
-    onStack.add(v);
-
-    for (final w in v.children) {
-      if (!indexByNode.containsKey(w)) {
-        strongConnect(w);
-        final lowV = lowlinkByNode[v]!;
-        final lowW = lowlinkByNode[w]!;
-        if (lowW < lowV) lowlinkByNode[v] = lowW;
-      } else if (onStack.contains(w)) {
-        final lowV = lowlinkByNode[v]!;
-        final idxW = indexByNode[w]!;
-        if (idxW < lowV) lowlinkByNode[v] = idxW;
-      }
-    }
-
-    if (lowlinkByNode[v] == indexByNode[v]) {
-      final component = <Parser>[];
-      while (true) {
-        final w = stack.removeLast();
-        onStack.remove(w);
-        component.add(w);
-        if (identical(w, v)) break;
-      }
-      if (component.length > 1 ||
-          component.first.children.any((c) => identical(c, v))) {
-        cyclic.addAll(component);
-      }
-    }
-  }
-
-  for (final node in allParser(root)) {
-    if (!indexByNode.containsKey(node)) {
-      strongConnect(node);
+  for (final component in tarjanStronglyConnected<Parser>(
+    allParser(root),
+    successorsOf: (p) => p.children,
+    vertexStrategy: StorageStrategy<Parser>.identity(),
+  )) {
+    if (component.length > 1 ||
+        (component.length == 1 &&
+            component.first.children.any(
+              (c) => identical(c, component.first),
+            ))) {
+      cyclic.addAll(component);
     }
   }
   return cyclic;
@@ -266,7 +267,11 @@ Set<Parser> _computeCyclicNodes(Parser root) {
 
 /// Computes minimum recursion depth required for each parser node to produce a
 /// finite terminal string via bottom-up fixed-point relaxation.
-Map<Parser, int> _computeMinDepths(Parser root, Set<Parser> cyclicNodes) {
+Map<Parser, int> _computeMinDepths(
+  Parser root,
+  Set<Parser> cyclicNodes,
+  Map<CharacterPredicate, List<int>> poolCache,
+) {
   final nodes = allParser(root).toList();
   final depths = Map<Parser, int>.identity();
   for (final node in nodes) {
@@ -276,7 +281,7 @@ Map<Parser, int> _computeMinDepths(Parser root, Set<Parser> cyclicNodes) {
   for (var iter = 0; iter <= nodes.length + 1; iter++) {
     var changed = false;
     for (final node in nodes) {
-      final next = _nodeMinDepth(node, depths, cyclicNodes);
+      final next = _nodeMinDepth(node, depths, cyclicNodes, poolCache);
       if (next < (depths[node] ?? _infDepth)) {
         depths[node] = next;
         changed = true;
@@ -291,8 +296,13 @@ int _nodeMinDepth(
   Parser node,
   Map<Parser, int> depths,
   Set<Parser> cyclicNodes,
+  Map<CharacterPredicate, List<int>> poolCache,
 ) {
   int d(Parser child) => depths[child] ?? _infDepth;
+  List<int> poolFor(CharacterPredicate predicate) => poolCache.putIfAbsent(
+    predicate,
+    () => _samplePoolForPredicate(predicate),
+  );
 
   if (node is FailureParser) return _infDepth;
   if (node is StringParser ||
@@ -303,11 +313,11 @@ int _nodeMinDepth(
     return 0;
   }
   if (node is SingleCharacterParser) {
-    return _samplePoolForPredicate(node.predicate).isEmpty ? _infDepth : 0;
+    return poolFor(node.predicate).isEmpty ? _infDepth : 0;
   }
   if (node is RepeatingCharacterParser) {
     if (node.min == 0) return 0;
-    return _samplePoolForPredicate(node.predicate).isEmpty ? _infDepth : 0;
+    return poolFor(node.predicate).isEmpty ? _infDepth : 0;
   }
   if (node is OptionalParser) return 0;
   if (node is NotParser) return 0;
@@ -382,6 +392,7 @@ final class _ParserGenerator {
     required this.maxDepth,
     required this.maxRepeat,
     required this.maxLookaheadRetries,
+    required this._poolCache,
   });
 
   final Set<Parser> cyclicNodes;
@@ -389,7 +400,7 @@ final class _ParserGenerator {
   final int maxDepth;
   final int maxRepeat;
   final int maxLookaheadRetries;
-  final Map<CharacterPredicate, List<int>> _poolCache = {};
+  final Map<CharacterPredicate, List<int>> _poolCache;
 
   static const _hardCallLimit = 8000;
   int _calls = 0;
@@ -507,8 +518,6 @@ final class _ParserGenerator {
     if (node is TrimmingParser) {
       final inner = _gen(node.delegate, rng, depth);
       if (inner == null) return null;
-      // Keep generated strings clean; occasionally add a single space if
-      // whitespace is accepted by the trimmer.
       final padLeft = depth == 0 && rng.nextInt(5) == 0 && node.left.accept(' ')
           ? ' '
           : '';
@@ -628,7 +637,6 @@ final class _ParserGenerator {
       candidates = withinBudget.isNotEmpty ? withinBudget : viable;
     }
 
-    // Try a randomly chosen candidate first, then fall back to others.
     final startIdx = rng.nextInt(candidates.length);
     for (var offset = 0; offset < candidates.length; offset++) {
       final choice = candidates[(startIdx + offset) % candidates.length];
@@ -644,8 +652,6 @@ final class _ParserGenerator {
     while (i < children.length) {
       final current = children[i];
 
-      // Pattern 1: `!forbidden singleChar` via direct character-predicate
-      // subtraction.
       if (current is NotParser && i + 1 < children.length) {
         final next = _unwrapTransparent(children[i + 1]);
         final forbiddenPred = _extractSingleCharPredicate(current.delegate);
@@ -657,8 +663,6 @@ final class _ParserGenerator {
           continue;
         }
 
-        // Pattern 2: General negative lookahead `!neg rest` via
-        // generate-and-verify with bounded retries.
         final remaining = children.sublist(i + 1);
         String? tail;
         for (var retry = 0; retry < maxLookaheadRetries; retry++) {
@@ -674,8 +678,6 @@ final class _ParserGenerator {
         return out.toString();
       }
 
-      // Pattern 3: Positive lookahead `&pos rest` via generate-and-verify
-      // with bounded retries.
       if (current is AndParser && i + 1 < children.length) {
         final remaining = children.sublist(i + 1);
         String? tail;
@@ -688,8 +690,6 @@ final class _ParserGenerator {
           }
         }
         if (tail == null) {
-          // Fallback: generate from the positive predicate and verify that the
-          // remaining sequence consumes the entire candidate.
           final remainingParser = remaining.length == 1
               ? remaining.first
               : remaining.toSequenceParser();
@@ -816,7 +816,6 @@ List<int> _samplePoolForPredicate(CharacterPredicate predicate) =>
     _samplePoolForTest(predicate.test);
 
 List<int> _samplePoolForTest(bool Function(int code) test) {
-  // Prefer readable alphanumeric + common ASCII punctuation over control chars.
   final friendly = <int>[];
   for (var code = 0x30; code <= 0x39; code++) {
     if (test(code)) friendly.add(code);
@@ -847,7 +846,6 @@ List<int> _samplePoolForTest(bool Function(int code) test) {
   if (test(0x7F)) control.add(0x7F);
   if (control.isNotEmpty) return control;
 
-  // Latin-1 Supplement printable characters, then C1 controls.
   final latin1 = <int>[];
   for (var code = 0xA0; code <= 0xFF; code++) {
     if (test(code)) latin1.add(code);
@@ -858,7 +856,6 @@ List<int> _samplePoolForTest(bool Function(int code) test) {
   }
   if (latin1.isNotEmpty) return latin1;
 
-  // Probe BMP Unicode ranges (collect up to 32 sample code units).
   final unicode = <int>[];
   for (var code = 0x0100; code <= 0xFFFF && unicode.length < 32; code++) {
     if (test(code)) unicode.add(code);

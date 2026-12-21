@@ -1,5 +1,7 @@
 import 'package:petitparser/petitparser.dart';
+import 'package:petitparser/reflection.dart' show optimize;
 
+import 'escaping.dart';
 import 'model.dart';
 
 /// Imports an RFC 5234 (and RFC 7405) ABNF grammar into a [GrammarModel].
@@ -58,7 +60,11 @@ String _dedentAbnf(String source) {
   ].join('\n');
 }
 
-final Parser<GrammarModel> _abnfParser = AbnfGrammarDefinition().build();
+final Parser<GrammarModel> _abnfParser = optimize(
+  AbnfGrammarDefinition().build(),
+);
+
+final _asciiLetterRegex = RegExp('[A-Za-z]');
 
 final class _RawAbnfRule {
   const new({
@@ -237,7 +243,7 @@ class AbnfGrammarDefinition extends GrammarDefinition<GrammarModel> {
             .starString()
             .skip(before: char('"'), after: char('"')),
       ).map2((explicitIgnoreCase, text) {
-        final hasLetters = RegExp('[A-Za-z]').hasMatch(text);
+        final hasLetters = _asciiLetterRegex.hasMatch(text);
         final ignoreCase = (explicitIgnoreCase ?? true) && hasLetters;
         return StringLiteralExpr(text, ignoreCase: ignoreCase);
       });
@@ -278,7 +284,14 @@ class AbnfGrammarDefinition extends GrammarDefinition<GrammarModel> {
         return _buildAbnfRangeExpr(first, tail.end);
       }
       if (tail is _NumTailConcat) {
-        return StringLiteralExpr(String.fromCharCodes([first, ...tail.codes]));
+        final codes = [first, ...tail.codes];
+        if (codes.any((c) => c < 0 || c > 0x10FFFF)) {
+          return FailureExpr('invalid ABNF code point in ${codes.join('.')}');
+        }
+        return StringLiteralExpr(String.fromCharCodes(codes));
+      }
+      if (first < 0 || first > 0x10FFFF) {
+        return FailureExpr('invalid ABNF code point $first');
       }
       return StringLiteralExpr(String.fromCharCode(first));
     });
@@ -370,62 +383,32 @@ GrammarModel _buildAbnfModel(
 
   // Resolve case-insensitive references and flag prose placeholders.
   final referencedUnknown = <String>{};
-  GrammarExpr resolveRefs(GrammarExpr expr, String currentRule) {
-    switch (expr) {
-      case RefExpr(:final name):
-        if (name.startsWith(_ProsePlaceholder.prefix)) {
-          final prose = name.substring(_ProsePlaceholder.prefix.length);
-          diagnostics.add(
-            ImportDiagnostic(
-              DiagnosticSeverity.warning,
-              'ABNF prose value "<$prose>" cannot be compiled; substituted any().',
-              ruleName: currentRule,
-            ),
-          );
-          return const BuiltinCharExpr(BuiltinChar.any);
-        }
-        final lower = name.toLowerCase();
-        final declared = canonicalNames[lower];
-        if (declared != null) return RefExpr(declared);
-        final coreUpper = name.toUpperCase();
-        if (_abnfCoreRules.containsKey(coreUpper)) {
-          referencedUnknown.add(coreUpper);
-          return RefExpr(coreUpper);
-        }
-        return expr;
-      case SequenceExpr(:final children):
-        return SequenceExpr([
-          for (final c in children) resolveRefs(c, currentRule),
-        ]);
-      case ChoiceExpr(:final children):
-        return ChoiceExpr([
-          for (final c in children) resolveRefs(c, currentRule),
-        ]);
-      case RepeatExpr(
-        :final child,
-        :final min,
-        :final max,
-        :final mode,
-        :final limit,
-      ):
-        return RepeatExpr(
-          resolveRefs(child, currentRule),
-          min,
-          max,
-          mode: mode,
-          limit: limit == null ? null : resolveRefs(limit, currentRule),
-        );
-      case OptionalExpr(:final child):
-        return OptionalExpr(resolveRefs(child, currentRule));
-      case LookaheadExpr(:final child, :final positive):
-        return LookaheadExpr(
-          resolveRefs(child, currentRule),
-          positive: positive,
-        );
-      default:
-        return expr;
+  GrammarExpr resolveRefs(
+    GrammarExpr expr,
+    String currentRule,
+  ) => transformExpr(expr, (node) {
+    if (node is! RefExpr) return node;
+    final refName = node.name;
+    if (refName.startsWith(_ProsePlaceholder.prefix)) {
+      final prose = refName.substring(_ProsePlaceholder.prefix.length);
+      diagnostics.add(
+        ImportDiagnostic(
+          DiagnosticSeverity.warning,
+          'ABNF prose value "<$prose>" cannot be compiled; substituted any().',
+          ruleName: currentRule,
+        ),
+      );
+      return const BuiltinCharExpr(BuiltinChar.any);
     }
-  }
+    final declared = canonicalNames[refName.toLowerCase()];
+    if (declared != null) return RefExpr(declared);
+    final coreUpper = refName.toUpperCase();
+    if (_abnfCoreRules.containsKey(coreUpper)) {
+      referencedUnknown.add(coreUpper);
+      return RefExpr(coreUpper);
+    }
+    return node;
+  });
 
   final rules = <GrammarRule>[
     for (final ruleName in ruleOrder)
@@ -512,56 +495,71 @@ const Map<String, GrammarExpr> _abnfCoreRules = {
   'WSP': CharClassExpr(r' \t'),
 };
 
+GrammarExpr _unitRange(int lo, int hi) => lo == hi
+    ? StringLiteralExpr(String.fromCharCode(lo))
+    : CharClassExpr('${escapeCharClassCode(lo)}-${escapeCharClassCode(hi)}');
+
 GrammarExpr _buildAbnfRangeExpr(int start, int end) {
+  if (start > end) {
+    return FailureExpr('invalid ABNF range $start-$end');
+  }
   if (end <= 0xFFFF) {
     return CharClassExpr(
-      '${_escapeAbnfClassCode(start)}-${_escapeAbnfClassCode(end)}',
+      '${escapeCharClassCode(start)}-${escapeCharClassCode(end)}',
     );
   }
   final alts = <GrammarExpr>[];
   if (start <= 0xD7FF) {
-    alts.add(
-      CharClassExpr(
-        '${_escapeAbnfClassCode(start)}-${_escapeAbnfClassCode(0xD7FF)}',
-      ),
-    );
+    alts.add(_unitRange(start, 0xD7FF));
   }
   if (start <= 0xFFFF) {
     final highBmpStart = start > 0xE000 ? start : 0xE000;
-    alts.add(
-      CharClassExpr(
-        '${_escapeAbnfClassCode(highBmpStart)}-${_escapeAbnfClassCode(0xFFFF)}',
-      ),
-    );
+    alts.add(_unitRange(highBmpStart, 0xFFFF));
   }
   final suppStart = start > 0x10000 ? start : 0x10000;
   final suppEnd = end > 0x10FFFF ? 0x10FFFF : end;
   if (suppStart <= suppEnd) {
-    final startHi = 0xD800 + ((suppStart - 0x10000) >> 10);
-    final endHi = 0xD800 + ((suppEnd - 0x10000) >> 10);
-    final hiClass = startHi == endHi
-        ? StringLiteralExpr(String.fromCharCode(startHi))
-        : CharClassExpr(
-            '${_escapeAbnfClassCode(startHi)}-${_escapeAbnfClassCode(endHi)}',
-          );
-    alts.add(SequenceExpr([hiClass, const CharClassExpr(r'\udc00-\udfff')]));
+    final startOffset = suppStart - 0x10000;
+    final endOffset = suppEnd - 0x10000;
+    final startHi = 0xD800 + (startOffset >> 10);
+    final startLo = 0xDC00 + (startOffset & 0x3FF);
+    final endHi = 0xD800 + (endOffset >> 10);
+    final endLo = 0xDC00 + (endOffset & 0x3FF);
+    if (startHi == endHi) {
+      alts.add(
+        SequenceExpr([
+          _unitRange(startHi, startHi),
+          _unitRange(startLo, endLo),
+        ]),
+      );
+    } else {
+      final midStartHi = startLo == 0xDC00 ? startHi : startHi + 1;
+      final midEndHi = endLo == 0xDFFF ? endHi : endHi - 1;
+      if (startLo > 0xDC00) {
+        alts.add(
+          SequenceExpr([
+            _unitRange(startHi, startHi),
+            _unitRange(startLo, 0xDFFF),
+          ]),
+        );
+      }
+      if (midStartHi <= midEndHi) {
+        alts.add(
+          SequenceExpr([
+            _unitRange(midStartHi, midEndHi),
+            const CharClassExpr(r'\udc00-\udfff'),
+          ]),
+        );
+      }
+      if (endLo < 0xDFFF) {
+        alts.add(
+          SequenceExpr([_unitRange(endHi, endHi), _unitRange(0xDC00, endLo)]),
+        );
+      }
+    }
   }
   if (alts.isEmpty) {
     return FailureExpr('invalid ABNF range $start-$end');
   }
   return alts.length == 1 ? alts.first : ChoiceExpr(alts);
 }
-
-String _escapeAbnfClassCode(int code) => switch (code) {
-  0x0A => r'\n',
-  0x0D => r'\r',
-  0x09 => r'\t',
-  0x5C => r'\\',
-  0x5D => r'\]',
-  0x2D => r'\-',
-  0x5E => r'\^',
-  _ when code < 0x20 || (code >= 0x7F && code <= 0xFF) =>
-    '\\x${code.toRadixString(16).padLeft(2, '0')}',
-  _ when code > 0xFF => '\\u${code.toRadixString(16).padLeft(4, '0')}',
-  _ => String.fromCharCode(code),
-};

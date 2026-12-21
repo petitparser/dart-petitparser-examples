@@ -4,21 +4,74 @@ import 'package:test/scaffolding.dart';
 
 void main() {
   group('Railroad SVG rendering', () {
-    test('renders single rule with clickable non-terminals', () {
-      final model = parsePeg('''
-        expr <- (term % '+')@trim
-        term <- ('(' expr ')' / digit+@flatten)
+    test(
+      'renders single rule with clickable non-terminals and optional styles',
+      () {
+        final model = parsePeg('''
+        expr = (term % '+').trim()
+        term = ('(' expr ')' / digit+.flatten())
       ''');
-      final svg = renderRuleRailroadSvg(model.rules.first);
+        final withStyle = renderRuleRailroadSvg(model.rules.first);
+        check(withStyle).contains('<svg');
+        check(withStyle).contains('<style>');
+        check(withStyle).contains('data-rule="term"');
+        check(withStyle).contains('.trim');
+        check(withStyle).contains('</svg>');
+
+        final withoutStyle = renderRuleRailroadSvg(
+          model.rules.first,
+          includeStyles: false,
+        );
+        check(withoutStyle.contains('<style>')).isFalse;
+        check(railroadSvgStyles).contains('.rr-track');
+      },
+    );
+
+    test('renders all AST node kinds and badges accurately', () {
+      final model = parsePeg(r'''
+        start =
+            wrap(digit)
+          / 'hello'i
+          / [a-z<>&"]
+          / digit{2,4}
+          / digit.plusString()
+          / any*.lazy('*/')
+          / any+.greedy('!')
+          / (digit %+ ',')
+          / (digit %{0,3} ';')
+          / 'x'?
+          / &letter !digit
+          / ('(' digit ')').pick(1)
+          / (letter digit).permute(1, 0)
+          / 'a'.skip('(', ')').token().end().label('tag')
+          / /* note */ digit+.flatten().map { int.parse }
+          / failure('bad <err>')
+          / epsilon position eof
+        wrap(inner) = '[' inner ']'
+      ''');
+      final svg = renderGrammarRailroadSvg(model, selectedRule: 'start');
       check(svg).contains('<svg');
-      check(svg).contains('data-rule="term"');
+      check(svg).contains('data-rule="wrap"');
+      check(svg).contains('&quot;hello&quot;i');
+      check(svg).contains('[a-z&lt;&gt;&amp;&quot;]');
+      check(svg).contains('2..4');
+      check(svg).contains('lazy 0..∞');
+      check(svg).contains('greedy 1..∞');
+      check(svg).contains('.pick(1)');
+      check(svg).contains('.permute(1, 0)');
+      check(svg).contains('.skip');
+      check(svg).contains('.token');
+      check(svg).contains('.end');
+      check(svg).contains('tag');
+      check(svg).contains('fail: bad &lt;err&gt;');
+      check(svg).contains('position');
       check(svg).contains('</svg>');
     });
 
     test('renders full grammar and empty grammar', () {
       final model = parsePeg('''
-        start <- &letter word* !digit failure('x') epsilon
-        other <- 'a' / 'b'
+        start = &letter word* !digit failure('x') epsilon
+        other = 'a' / 'b'
       ''');
       final svg = renderGrammarRailroadSvg(model, selectedRule: 'other');
       check(svg).contains('<svg');
@@ -30,7 +83,7 @@ void main() {
       check(svg).contains('rr-rule-bg');
       check(svg).contains('</svg>');
 
-      final emptySvg = renderGrammarRailroadSvg(const GrammarModel(rules: []));
+      final emptySvg = renderGrammarRailroadSvg(GrammarModel(rules: const []));
       check(emptySvg).contains('No rules defined');
     });
   });
