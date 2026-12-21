@@ -9,6 +9,7 @@ import 'package:petitparser_examples/src/workbench/escaping.dart';
 import 'package:web/web.dart';
 
 import 'helpers.dart';
+import 'icons.dart';
 
 /// Manages lazy rendering and delegated events for the 6 Playground subtabs
 /// (`result`, `trace`, `diagnose`, `profile`, `backtrack`, `progress`).
@@ -159,10 +160,17 @@ final class PlaygroundViews {
   void _handleResultClick(MouseEvent event) {
     final target = event.target as Element?;
     if (target == null) return;
-    if (target.closest('#result-view-toggle') != null) {
-      _astTreeMode = !_astTreeMode;
-      final result = _result;
-      if (result != null) _renderResult(result, _input, _effectiveRule);
+    final viewBtn = target.closest('[data-result-view]');
+    if (viewBtn != null) {
+      final mode = viewBtn.getAttribute('data-result-view');
+      final wantTree = mode == 'tree';
+      if (_astTreeMode != wantTree) {
+        _astTreeMode = wantTree;
+        final result = _result;
+        if (result != null) {
+          _applyResultViewMode(result);
+        }
+      }
       return;
     }
     if (target.closest('#result-expand-all') != null) {
@@ -238,7 +246,6 @@ final class PlaygroundViews {
           ':scope > .wb-trace-row > .wb-trace-toggle',
         );
         if (btn != null) {
-          btn.textContent = '▾';
           btn.setAttribute('aria-expanded', 'true');
         }
       }
@@ -255,7 +262,6 @@ final class PlaygroundViews {
           ':scope > .wb-trace-row > .wb-trace-toggle',
         );
         if (btn != null) {
-          btn.textContent = '▸';
           btn.setAttribute('aria-expanded', 'false');
         }
       }
@@ -268,7 +274,6 @@ final class PlaygroundViews {
       final li = toggle.closest('.wb-trace-node');
       if (li == null) return;
       final collapsed = li.classList.toggle('collapsed');
-      toggle.textContent = collapsed ? '▸' : '▾';
       toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
       return;
     }
@@ -445,7 +450,9 @@ final class PlaygroundViews {
         final buf = StringBuffer()
           ..write('<details class="wb-ast-node"$openAttr>')
           ..write(
-            '<summary class="wb-ast-summary">$idxHtml'
+            '<summary class="wb-ast-summary">'
+            '<span class="wb-tree-chevron" aria-hidden="true">$treeChevronSvg</span>'
+            '$idxHtml'
             '<span class="wb-ast-type">$kind (${items.length})</span>'
             '</summary>',
           )
@@ -482,18 +489,44 @@ final class PlaygroundViews {
           : '';
       final isTreeCapable =
           result.value is List || result.value is SeparatedList;
+      final hasExpandableNodes = switch (result.value) {
+        final List list => list.isNotEmpty,
+        final SeparatedList list => list.elements.isNotEmpty,
+        _ => false,
+      };
+      final expandDisabledAttr = hasExpandableNodes ? '' : ' disabled';
+      final treeActionsHtml =
+          '<span class="wb-result-tree-actions"${_astTreeMode ? '' : ' hidden'}>'
+          '<button type="button" class="wb-icon-action wb-icon-sm" '
+          'id="result-expand-all" title="Expand all" aria-label="Expand all"'
+          '$expandDisabledAttr>$expandAllIconSvg</button>'
+          '<button type="button" class="wb-icon-action wb-icon-sm" '
+          'id="result-collapse-all" title="Collapse all" aria-label="Collapse all"'
+          '$expandDisabledAttr>$collapseAllIconSvg</button>'
+          '<span class="wb-toolbar-sep" aria-hidden="true"></span>'
+          '</span>';
       final toolbarHtml = isTreeCapable
           ? '<span class="wb-result-toolbar">'
-                '${_astTreeMode ? '<button type="button" class="button button-outline button-sm" id="result-expand-all">Expand</button><button type="button" class="button button-outline button-sm" id="result-collapse-all">Collapse</button>' : ''}'
-                '<button type="button" class="button button-outline button-sm" id="result-view-toggle">'
-                '${_astTreeMode ? 'Raw' : 'Tree'}</button>'
+                '$treeActionsHtml'
+                '<span class="wb-icon-segmented" role="group" aria-label="Result view">'
+                '<button type="button" class="wb-icon-action wb-icon-sm" '
+                'id="result-view-tree" data-result-view="tree" '
+                'aria-pressed="${_astTreeMode ? 'true' : 'false'}" '
+                'title="Tree view" aria-label="Tree view">'
+                '$treeViewIconSvg</button>'
+                '<button type="button" class="wb-icon-action wb-icon-sm" '
+                'id="result-view-raw" data-result-view="raw" '
+                'aria-pressed="${_astTreeMode ? 'false' : 'true'}" '
+                'title="Raw view" aria-label="Raw view">'
+                '$rawViewIconSvg</button>'
+                '</span>'
                 '</span>'
           : '';
       final bodyHtml = isTreeCapable && _astTreeMode
           ? _formatResultTreeHtml(result.value)
           : '<pre>${_formatResultValueHtml(result.value)}</pre>';
       pgResult.innerHTML =
-          '<div class="wb-pg-header">'
+          '<div class="wb-pg-toolbar wb-pg-header">'
                   '<span class="wb-trace-ok"><strong>Success</strong></span>'
                   '<button type="button" class="wb-rule-link" '
                   'data-rule="${escapeHtmlAttr(effectiveRule)}">'
@@ -504,7 +537,7 @@ final class PlaygroundViews {
                   '$trailing'
                   '$toolbarHtml'
                   '</div>'
-                  '$bodyHtml'
+                  '<div class="wb-pg-scroll">$bodyHtml</div>'
               .toJS;
     } else {
       final loc = result.failureLocation;
@@ -538,7 +571,7 @@ final class PlaygroundViews {
         );
       }
       pgResult.innerHTML =
-          '<div class="wb-pg-header">'
+          '<div class="wb-pg-toolbar wb-pg-header">'
                   '<span class="wb-trace-fail"><strong>$kindLabel</strong></span>'
                   '<button type="button" class="wb-rule-link" '
                   'data-rule="${escapeHtmlAttr(effectiveRule)}">'
@@ -546,9 +579,35 @@ final class PlaygroundViews {
                   '$locBtn'
                   '$actions'
                   '</div>'
-                  '<pre>${escapeHtmlText(result.failureMessage ?? '')}</pre>'
+                  '<div class="wb-pg-scroll"><pre>${escapeHtmlText(result.failureMessage ?? '')}</pre></div>'
               .toJS;
     }
+  }
+
+  /// Switches the Result pane between Tree and Raw views in place so the
+  /// toolbar buttons retain DOM identity, focus, and tab order.
+  void _applyResultViewMode(PlaygroundResult result) {
+    final scroll = pgResult.querySelector('.wb-pg-scroll');
+    final treeBtn = pgResult.querySelector('#result-view-tree');
+    final rawBtn = pgResult.querySelector('#result-view-raw');
+    if (scroll == null || treeBtn == null || rawBtn == null) {
+      _renderResult(result, _input, _effectiveRule);
+      syncRuleHighlight();
+      return;
+    }
+    treeBtn.setAttribute('aria-pressed', _astTreeMode ? 'true' : 'false');
+    rawBtn.setAttribute('aria-pressed', _astTreeMode ? 'false' : 'true');
+    final treeActions =
+        pgResult.querySelector('.wb-result-tree-actions') as HTMLElement?;
+    if (treeActions != null) {
+      treeActions.hidden = (!_astTreeMode).toJS;
+    }
+    scroll.innerHTML =
+        (_astTreeMode
+                ? _formatResultTreeHtml(result.value)
+                : '<pre>${_formatResultValueHtml(result.value)}</pre>')
+            .toJS;
+    scroll.scrollTop = 0;
   }
 
   void _handleTraceFilterInput(Event event) {
@@ -602,7 +661,6 @@ final class PlaygroundViews {
           ':scope > .wb-trace-row > .wb-trace-toggle',
         );
         if (toggle != null) {
-          toggle.textContent = '▾';
           toggle.setAttribute('aria-expanded', 'true');
         }
       }
@@ -628,25 +686,34 @@ final class PlaygroundViews {
   void _renderCollapsibleTrace(PlaygroundResult result) {
     _activeTraceRow = null;
     if (result.traceTree.isEmpty) {
-      pgTrace.innerHTML =
-          '<span class="wb-muted">No trace events captured.</span>'.toJS;
+      pgTrace.innerHTML = '<div class="wb-pg-scroll"><span class="wb-muted">No trace events captured.</span></div>'
+          .toJS;
       return;
     }
 
     final selected = selectedRuleGetter();
+    final hasBranches = result.traceTree.any((n) => n.children.isNotEmpty);
+    final branchDisabledAttr = hasBranches ? '' : ' disabled';
     final out = StringBuffer()
       ..writeln(
-        '<div class="wb-trace-toolbar">'
+        '<div class="wb-pg-toolbar wb-trace-toolbar">'
         '<input id="trace-filter-input" type="search" class="wb-trace-filter" '
         'placeholder="Filter trace…" value="${escapeHtmlAttr(_traceFilterQuery)}" '
         'aria-label="Filter trace events">'
         '<label class="checkbox-label wb-checkbox">'
         '<input id="trace-failures-only" type="checkbox"'
         '${_traceFailuresOnly ? ' checked' : ''}> Failures only</label>'
-        '<button type="button" class="button button-outline button-sm" id="trace-expand-all">Expand all</button>'
-        '<button type="button" class="button button-outline button-sm" id="trace-collapse-all">Collapse all</button>'
         '<span id="trace-count" class="wb-muted">${result.traceEntries.length} event(s)</span>'
-        '</div>',
+        '<span class="wb-trace-actions">'
+        '<button type="button" class="wb-icon-action wb-icon-sm" '
+        'id="trace-expand-all" title="Expand all" aria-label="Expand all"'
+        '$branchDisabledAttr>$expandAllIconSvg</button>'
+        '<button type="button" class="wb-icon-action wb-icon-sm" '
+        'id="trace-collapse-all" title="Collapse all" aria-label="Collapse all"'
+        '$branchDisabledAttr>$collapseAllIconSvg</button>'
+        '</span>'
+        '</div>'
+        '<div class="wb-pg-scroll wb-pg-scroll-tight">',
       )
       ..writeln('<ul class="wb-trace-tree">');
 
@@ -661,16 +728,18 @@ final class PlaygroundViews {
           ? ' data-rule="${escapeHtmlAttr(node.label)}"'
           : '';
       final toggleHtml = hasChildren
-          ? '<button type="button" class="wb-trace-toggle" aria-expanded="true" title="Toggle subtree">▾</button>'
+          ? '<button type="button" class="wb-trace-toggle" aria-expanded="true" title="Toggle subtree">'
+                '<span class="wb-tree-chevron" aria-hidden="true">$treeChevronSvg</span></button>'
           : '<span class="wb-trace-leaf-pad"></span>';
       out.writeln('<li class="wb-trace-node">');
       out.writeln(
         '<div class="wb-trace-row${isRuleMatch ? ' wb-trace-row-match' : ''}" '
         'data-start="${node.start}" data-stop="${node.stop}" '
         'data-ok="${node.succeeded ? '1' : '0'}"$ruleAttr>$toggleHtml'
+        '<span class="wb-trace-text">'
         '<span class="$cls">${node.succeeded ? '✓' : '✗'} ${escapeHtmlText(node.label)}</span> '
         '<span class="wb-trace-span">[${node.start}..${node.stop}]</span> '
-        '${escapeHtmlText(detail)}</div>',
+        '${escapeHtmlText(detail)}</span></div>',
       );
       if (hasChildren) {
         out.writeln('<ul class="wb-trace-children">');
@@ -691,6 +760,7 @@ final class PlaygroundViews {
         '<div class="wb-muted">Trace truncated to protect browser responsiveness.</div>',
       );
     }
+    out.writeln('</div>');
     pgTrace.innerHTML = out.toString().toJS;
     if (_traceFilterQuery.isNotEmpty || _traceFailuresOnly) {
       _applyTraceFilter();
@@ -704,16 +774,33 @@ final class PlaygroundViews {
   ) {
     if (result.succeeded) {
       pgDiagnose.innerHTML =
-          '<span class="wb-trace-ok">No failure — input parsed cleanly.</span>'
+          '<div class="wb-pg-toolbar">'
+                  '<span class="wb-trace-ok"><strong>No failure</strong></span>'
+                  '</div>'
+                  '<div class="wb-pg-scroll">'
+                  '<span class="wb-trace-ok">Input parsed cleanly.</span>'
+                  '</div>'
               .toJS;
     } else if (result.diagnoseEntries.isEmpty) {
       pgDiagnose.innerHTML =
-          '<span class="wb-muted">${escapeHtmlText(result.failureMessage ?? 'No detailed diagnostics available.')}</span>'
+          '<div class="wb-pg-toolbar">'
+                  '<span class="wb-trace-fail"><strong>Failure</strong></span>'
+                  '</div>'
+                  '<div class="wb-pg-scroll">'
+                  '<span class="wb-muted">${escapeHtmlText(result.failureMessage ?? 'No detailed diagnostics available.')}</span>'
+                  '</div>'
               .toJS;
     } else {
       final selected = selectedRuleGetter();
-      final out = StringBuffer();
       final pos = result.diagnoseEntries.first.position.clamp(0, input.length);
+      final out = StringBuffer()
+        ..write(
+          '<div class="wb-pg-toolbar">'
+          '<span><strong>${result.diagnoseEntries.length}</strong> failure(s) · '
+          'Farthest at offset <strong>$pos</strong></span>'
+          '</div>'
+          '<div class="wb-pg-scroll">',
+        );
       final before = escapeHtmlText(input.substring(0, pos));
       final after = escapeHtmlText(input.substring(pos));
       out.write(
@@ -744,14 +831,15 @@ final class PlaygroundViews {
           '</div>',
         );
       }
+      out.write('</div>');
       pgDiagnose.innerHTML = out.toString().toJS;
     }
   }
 
   void _renderProfile(PlaygroundResult result) {
     if (result.profileEntries.isEmpty) {
-      pgProfile.innerHTML =
-          '<span class="wb-muted">No profile data captured.</span>'.toJS;
+      pgProfile.innerHTML = '<div class="wb-pg-scroll"><span class="wb-muted">No profile data captured.</span></div>'
+          .toJS;
       return;
     }
     final sorted = List<ProfileEntry>.of(result.profileEntries);
@@ -772,7 +860,7 @@ final class PlaygroundViews {
 
     final out = StringBuffer()
       ..writeln(
-        '<div class="wb-diag-toolbar">'
+        '<div class="wb-pg-toolbar">'
         '<label class="wb-inline-label" for="prof-sort">Sort by</label>'
         '<select id="prof-sort" class="wb-select">'
         '<option value="time"${_profileSortBy == 'time' ? ' selected' : ''}>Elapsed (µs)</option>'
@@ -781,6 +869,7 @@ final class PlaygroundViews {
         '<label class="checkbox-label wb-checkbox"><input id="prof-badges" type="checkbox"${showProfileBadges ? ' checked' : ''}> '
         'Show hit badges in Productions</label>'
         '</div>'
+        '<div class="wb-pg-scroll wb-pg-scroll-flush">'
         '<table class="wb-diag-table table-interactive">'
         '<thead><tr>'
         '<th>Rule / Parser</th>'
@@ -817,7 +906,7 @@ final class PlaygroundViews {
         '</tr>',
       );
     }
-    out.writeln('</tbody></table>');
+    out.writeln('</tbody></table></div>');
     pgProfile.innerHTML = out.toString().toJS;
   }
 
@@ -849,11 +938,12 @@ final class PlaygroundViews {
         : '';
     final out = StringBuffer()
       ..writeln(
-        '<div class="wb-diag-toolbar">'
+        '<div class="wb-pg-toolbar">'
         '<span><strong>$totalDuplicates</strong> redundant activation(s) · '
         '${peakReparses > 0 ? 'Peak re-parses: <strong>$peakReparses</strong> at offset <strong>$hottestPos</strong>' : 'No redundant re-parses'}'
         '$groupedNote</span>'
-        '</div>',
+        '</div>'
+        '<div class="wb-pg-scroll">',
       );
 
     if (runs.isNotEmpty) {
@@ -913,13 +1003,14 @@ final class PlaygroundViews {
       out.writeln('</tbody></table>');
     }
 
+    out.writeln('</div>');
     pgBacktrack.innerHTML = out.toString().toJS;
   }
 
   void _renderProgress(PlaygroundResult result, int inputLength) {
     if (result.progressEntries.isEmpty) {
-      pgProgress.innerHTML =
-          '<span class="wb-muted">No progress events captured.</span>'.toJS;
+      pgProgress.innerHTML = '<div class="wb-pg-scroll"><span class="wb-muted">No progress events captured.</span></div>'
+          .toJS;
       return;
     }
     var backtracks = 0;
@@ -936,12 +1027,12 @@ final class PlaygroundViews {
       inputLength: inputLength,
     );
     pgProgress.innerHTML =
-        '<div class="wb-diag-toolbar">'
+        '<div class="wb-pg-toolbar">'
                 '<span><strong>${result.progressEntries.length}</strong> activations · '
                 'Peak pos: <strong>$peak/$inputLength</strong> · '
                 'Backtrack drops: <strong class="${backtracks > 0 ? 'wb-trace-fail' : 'wb-trace-ok'}">$backtracks</strong></span>'
                 '</div>'
-                '<div class="wb-progress-chart">$svg</div>'
+                '<div class="wb-pg-scroll"><div class="wb-progress-chart">$svg</div></div>'
             .toJS;
   }
 }

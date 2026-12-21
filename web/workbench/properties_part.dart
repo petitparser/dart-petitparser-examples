@@ -39,7 +39,7 @@ extension _WorkbenchProperties on _WorkbenchApp {
       _setPropsTabHidden('params', true);
       _setPropsTabHidden('cycle', true);
       if (_activePropsTab == 'params' || _activePropsTab == 'cycle') {
-        _activePropsTab = 'deps';
+        _activePropsTab = 'railroad';
       }
       _syncPropsTabButtons();
       _rulePropsBody.innerHTML =
@@ -228,7 +228,7 @@ extension _WorkbenchProperties on _WorkbenchApp {
     _setPropsTabHidden('cycle', cycleItems.isEmpty);
     if ((_activePropsTab == 'params' && !isParameterized) ||
         (_activePropsTab == 'cycle' && cycleItems.isEmpty)) {
-      _activePropsTab = 'deps';
+      _activePropsTab = 'railroad';
     }
     _syncPropsTabButtons();
 
@@ -309,11 +309,18 @@ extension _WorkbenchProperties on _WorkbenchApp {
 
     final out = StringBuffer();
     switch (_activePropsTab) {
+      case 'railroad':
+        out.writeln(
+          '<div class="wb-props-railroad">'
+          '${renderRuleRailroadSvg(rule)}'
+          '</div>',
+        );
+
       case 'deps':
         if (outgoing.isEmpty) {
           out.writeln(
             '<p class="wb-muted wb-rule-props-empty">'
-            'No direct production calls.</p>',
+            'No outgoing references to other productions.</p>',
           );
         } else {
           out.writeln(
@@ -361,7 +368,7 @@ extension _WorkbenchProperties on _WorkbenchApp {
         if (incoming.isEmpty) {
           out.writeln(
             '<p class="wb-muted wb-rule-props-empty">'
-            '${isStart ? 'Entry point — not called by other productions.' : 'Not called by any production.'}</p>',
+            '${isStart ? 'Entry point — no incoming references from other productions.' : 'No incoming references from any production.'}</p>',
           );
         } else {
           out.writeln(
@@ -539,37 +546,58 @@ extension _WorkbenchProperties on _WorkbenchApp {
             'rule is already optimal.</p>',
           );
         } else {
-          if (ruleDiff != null) {
-            final status = ruleDiff.beforeRule == null
-                ? 'deduplicated'
-                : ruleDiff.afterRule == null
-                ? 'inlined / removed'
-                : 'simplified';
-            final beforeText = ruleDiff.beforePeg.isEmpty
-                ? '—'
-                : ruleDiff.beforePeg.replaceAll('\n', ' ');
-            final afterText = ruleDiff.afterPeg.isEmpty
-                ? '—'
-                : ruleDiff.afterPeg.replaceAll('\n', ' ');
-            out.writeln(
-              '<div class="wb-props-opt-bar">'
-              '<span class="wb-pill wb-pill-ok">$status</span>'
-              '<span class="wb-props-opt-summary" '
-              'title="${escapeHtmlAttr('$beforeText → $afterText')}">'
-              '${escapeHtmlText('$beforeText → $afterText')}</span>'
-              '<button type="button" class="button button-outline button-sm" '
-              'data-opt-apply="${escapeHtmlAttr(name)}">'
-              'Apply to ${escapeHtmlText(name)}</button>'
-              '</div>',
-            );
-          }
+          out.writeln('<div class="wb-props-opt-wrap">');
+          final status = ruleDiff == null
+              ? 'optimizable'
+              : ruleDiff.beforeRule == null
+              ? 'deduplicated'
+              : ruleDiff.afterRule == null
+              ? 'inlined / removed'
+              : 'simplified';
+          final summaryText = ruleDiff == null
+              ? '${ruleChanges.length} optimization(s) in $name'
+              : '${ruleDiff.beforePeg.isEmpty ? '—' : ruleDiff.beforePeg.replaceAll('\n', ' ')} → '
+                    '${ruleDiff.afterPeg.isEmpty ? '—' : ruleDiff.afterPeg.replaceAll('\n', ' ')}';
+          final applyRuleBtn = ruleDiff != null
+              ? '<button type="button" class="wb-icon-action wb-icon-sm wb-icon-apply" '
+                    'data-opt-apply="${escapeHtmlAttr(name)}" '
+                    'title="Apply optimizations to ${escapeHtmlAttr(name)}" '
+                    'aria-label="Apply optimizations to ${escapeHtmlAttr(name)}">'
+                    '$applyIconSvg</button>'
+                    '<span class="wb-opt-actions-sep" aria-hidden="true"></span>'
+              : '';
           out.writeln(
+            '<div class="wb-props-opt-bar">'
+            '<span class="wb-pill wb-pill-ok">$status</span>'
+            '<span class="wb-props-opt-summary" '
+            'title="${escapeHtmlAttr(summaryText)}">'
+            '${escapeHtmlText(summaryText)}</span>'
+            '<span class="wb-props-opt-actions">'
+            '$applyRuleBtn'
+            '<button type="button" class="wb-icon-action wb-icon-sm wb-icon-apply-all" '
+            'data-opt-apply-all="1" '
+            'title="Apply All Optimizations" '
+            'aria-label="Apply All Optimizations">'
+            '$applyAllIconSvg</button>'
+            '</span>'
+            '</div>',
+          );
+          out.writeln(
+            '<div class="wb-pg-scroll wb-pg-scroll-flush">'
             '<table class="wb-props-table"><thead><tr>'
             '<th>Before</th><th>After</th><th>Optimization</th>'
+            '<th class="wb-props-action-col"></th>'
             '</tr></thead><tbody>',
           );
           if (ruleChanges.isNotEmpty) {
             for (final change in ruleChanges) {
+              final actionBtn = change.index >= 0
+                  ? '<button type="button" class="wb-icon-action wb-icon-sm wb-icon-apply" '
+                        'data-opt-change="${change.index}" '
+                        'title="Apply this optimization" '
+                        'aria-label="Apply this optimization">'
+                        '$applyIconSvg</button>'
+                  : '';
               out.writeln(
                 '<tr>'
                 '<td><code class="wb-props-opt-code">'
@@ -577,6 +605,7 @@ extension _WorkbenchProperties on _WorkbenchApp {
                 '<td><code class="wb-props-opt-code">'
                 '${escapeHtmlText(change.afterDescription)}</code></td>'
                 '<td class="wb-props-desc">${escapeHtmlText(change.reason)}</td>'
+                '<td class="wb-props-action-col">$actionBtn</td>'
                 '</tr>',
               );
             }
@@ -591,10 +620,16 @@ extension _WorkbenchProperties on _WorkbenchApp {
               '<td><code class="wb-props-opt-code">'
               '${escapeHtmlText(ruleDiff.afterPeg.isEmpty ? '—' : ruleDiff.afterPeg)}</code></td>'
               '<td class="wb-props-desc">${escapeHtmlText(reason)}</td>'
+              '<td class="wb-props-action-col">'
+              '<button type="button" class="wb-icon-action wb-icon-sm wb-icon-apply" '
+              'data-opt-apply="${escapeHtmlAttr(name)}" '
+              'title="Apply optimization to ${escapeHtmlAttr(name)}" '
+              'aria-label="Apply optimization to ${escapeHtmlAttr(name)}">'
+              '$applyIconSvg</button></td>'
               '</tr>',
             );
           }
-          out.writeln('</tbody></table>');
+          out.writeln('</tbody></table></div></div>');
         }
 
       case 'params':

@@ -199,5 +199,42 @@ b: String = (/* note */ 'x' 'y').map { (p, q) => p + q }
       check(printPegRule(partial.ruleByName('flat')!))
           .equals("flat = 'ok'.flatten()");
     });
+
+    test(
+      'assigns sequential indices and applies a single change in isolation',
+      () {
+        final model = parsePeg('''
+        start = multi other eof
+        multi = ('a' / 'b' / 'c') ('h' 'i').flatten('hi')
+        other = 'ok'.flatten()
+      ''');
+        final compiled = compileGrammar(model);
+        final opt = optimizeGrammar(compiled);
+
+        check(opt.changes.length).isGreaterOrEqual(3);
+        for (var i = 0; i < opt.changes.length; i++) {
+          check(opt.changes[i].index).equals(i);
+        }
+
+        final litChange = opt.changes.firstWhere(
+          (c) =>
+              c.ruleName == 'multi' &&
+              c.reason.contains('Merged consecutive literals'),
+        );
+        final updated = applyOptimizationChange(compiled, opt, litChange.index);
+
+        // Only the literal-merge rewrite inside `multi` should be applied.
+        final multiPeg = printPegRule(updated.ruleByName('multi')!);
+        check(multiPeg).contains("'hi'");
+        check(multiPeg).contains("'a' / 'b' / 'c'");
+        // `other` must remain untouched.
+        check(printPegRule(updated.ruleByName('other')!))
+            .equals("other = 'ok'.flatten()");
+
+        // Out-of-range index returns the original model unchanged.
+        check(applyOptimizationChange(compiled, opt, -1)).equals(model);
+        check(applyOptimizationChange(compiled, opt, 9999)).equals(model);
+      },
+    );
   });
 }

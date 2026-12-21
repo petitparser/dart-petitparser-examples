@@ -27,6 +27,7 @@ import 'package:web/web.dart';
 import 'canvas_controller.dart';
 import 'formats.dart';
 import 'helpers.dart';
+import 'icons.dart';
 import 'playground_views.dart';
 import 'presets.dart';
 import 'storage.dart';
@@ -45,9 +46,6 @@ final class _UndoSnapshot {
   const new({
     required this.grammar,
     required this.input,
-    required this.grammarName,
-    required this.savedName,
-    required this.sourceKind,
     required this.selectedRule,
     required this.selectionStart,
     required this.selectionEnd,
@@ -56,9 +54,6 @@ final class _UndoSnapshot {
 
   final String grammar;
   final String input;
-  final String grammarName;
-  final String? savedName;
-  final String sourceKind;
   final String? selectedRule;
   final int selectionStart;
   final int selectionEnd;
@@ -78,6 +73,9 @@ extension _SafeMouseCoords on MouseEvent {
 
 @JS('CSS.supports')
 external bool _cssSupports(String conditionText);
+
+@JS('document.execCommand')
+external bool _execCommand(String command);
 
 bool _supportsAnchorPositioning() {
   try {
@@ -136,8 +134,8 @@ final class _WorkbenchApp {
       document.getElementById('menu-file-panel') as HTMLElement;
   final _menuNewBtn =
       document.getElementById('menu-new-btn') as HTMLButtonElement;
-  final _menuSaveAsBtn =
-      document.getElementById('menu-save-as-btn') as HTMLButtonElement;
+  final _menuDuplicateBtn =
+      document.getElementById('menu-duplicate-btn') as HTMLButtonElement;
   final _menuOpenBtn =
       document.getElementById('menu-open-btn') as HTMLButtonElement;
   final _menuOpenPanel =
@@ -183,13 +181,6 @@ final class _WorkbenchApp {
   final _aboutBtn = document.getElementById('about-btn') as HTMLButtonElement;
   final _aboutDialog =
       document.getElementById('about-dialog') as HTMLDialogElement;
-  final _saveAsDialog =
-      document.getElementById('save-as-dialog') as HTMLDialogElement;
-  final _saveAsInput =
-      document.getElementById('save-as-input') as HTMLInputElement;
-  final _saveAsError = document.getElementById('save-as-error') as HTMLElement;
-  final _saveAsConfirmBtn =
-      document.getElementById('save-as-confirm-btn') as HTMLButtonElement;
   final _confirmDialog =
       document.getElementById('confirm-dialog') as HTMLDialogElement;
   final _confirmTitle =
@@ -392,9 +383,11 @@ final class _WorkbenchApp {
   int _dragDepth = 0;
   String _lastExamplesRule = '';
   List<String>? _importedFileContents;
+  bool _committingGrammarName = false;
+  bool _cancelNameEdit = false;
   String? _selectedRule;
   String? _lastRulePropsName;
-  String _activePropsTab = 'deps';
+  String _activePropsTab = 'railroad';
   String _currentGrammarName = 'Arithmetic';
   String? _savedName;
   String _sourceKind = 'example';
@@ -489,7 +482,7 @@ final class _WorkbenchApp {
     _wireTabs();
     _wirePaneControls();
     _wireDialogLightDismiss();
-    _wireConfirmAndSaveAsDialogs();
+    _wireConfirmDialog();
     _wireExtractDialog();
     _wireDragAndDropImport();
     _wireDelegatedContainers();
@@ -520,7 +513,7 @@ final class _WorkbenchApp {
     try {
       final model = parsePeg(source, name: name ?? _currentGrammarName);
       if (model.definitionName != null && _savedName == null) {
-        _currentGrammarName = model.name;
+        _syncDraftDisplayName(model.name);
       }
       _syntaxErrorLocation = null;
       _grammarError.hidden = true.toJS;
@@ -738,13 +731,63 @@ final class _WorkbenchApp {
     return true;
   }
 
-  Future<void> _copyText(String text, String toastMessage) async {
+  final _copyResetTimers = Expando<Timer>();
+
+  Future<void> _copyText(
+    String text,
+    String toastMessage, {
+    HTMLButtonElement? button,
+  }) async {
+    var copied = false;
     try {
       await window.navigator.clipboard.writeText(text).toDart;
-      _showToast(toastMessage);
+      copied = true;
     } on Object {
+      copied = _copyViaExecCommand(text);
+    }
+    if (copied) {
+      _showToast(toastMessage);
+      if (button != null) {
+        _flashCopiedButton(button);
+      }
+    } else {
       _showToast('Clipboard write blocked by browser');
     }
+  }
+
+  bool _copyViaExecCommand(String text) {
+    final host = document.querySelector('dialog[open]') ?? document.body;
+    if (host == null) return false;
+    final area = document.createElement('textarea') as HTMLTextAreaElement;
+    area.value = text;
+    area.readOnly = true;
+    area.style
+      ..position = 'fixed'
+      ..top = '-9999px'
+      ..left = '-9999px'
+      ..opacity = '0';
+    host.append(area);
+    try {
+      area.focus();
+      area.select();
+      return _execCommand('copy');
+    } on Object {
+      return false;
+    } finally {
+      area.remove();
+    }
+  }
+
+  void _flashCopiedButton(HTMLButtonElement button) {
+    _copyResetTimers[button]?.cancel();
+    button.setAttribute('data-copied', '');
+    button.innerHTML = applyIconSvg.toJS;
+    _copyResetTimers[button] = Timer(const Duration(milliseconds: 1500), () {
+      _copyResetTimers[button] = null;
+      if (!button.isConnected) return;
+      button.removeAttribute('data-copied');
+      button.innerHTML = copyIconSvg.toJS;
+    });
   }
 
   void _downloadText(String filename, String content, String mimeType) {

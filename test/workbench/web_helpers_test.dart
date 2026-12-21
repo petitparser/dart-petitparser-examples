@@ -196,4 +196,22 @@ void main() {
       check(parseTestCasesJson(null)).isEmpty;
     });
   });
+
+  group('duplicate naming', () {
+    test(
+      'generateUniqueCopyName avoids collisions and increments copy numbers',
+      () {
+        check(generateUniqueCopyName('Calc', const {})).equals('Calc Copy');
+        check(generateUniqueCopyName('Calc', const {'Calc Copy'}))
+            .equals('Calc Copy 2');
+        check(
+          generateUniqueCopyName('Calc Copy', const {
+            'Calc Copy',
+            'Calc Copy 2',
+          }),
+        ).equals('Calc Copy 3');
+        check(generateUniqueCopyName('  ', const {})).equals('Untitled Copy');
+      },
+    );
+  });
 }

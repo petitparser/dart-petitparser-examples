@@ -8,11 +8,16 @@ import 'model.dart';
 final class OptimizationChange {
   /// Creates an [OptimizationChange].
   const new({
+    this.index = -1,
     this.ruleName,
     required this.beforeDescription,
     required this.afterDescription,
     required this.reason,
   });
+
+  /// Zero-based index of this rewrite within [OptimizationResult.changes],
+  /// or `-1` if constructed outside `optimizeGrammar`.
+  final int index;
 
   /// Owning production rule name, if determinable.
   final String? ruleName;

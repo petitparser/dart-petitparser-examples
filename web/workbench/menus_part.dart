@@ -377,7 +377,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
 
     for (final plainItem in [
       _menuNewBtn,
-      _menuSaveAsBtn,
+      _menuDuplicateBtn,
       _menuImportBtn,
       _menuExportBtn,
     ]) {
@@ -420,9 +420,9 @@ extension _WorkbenchMenus on _WorkbenchApp {
       _grammarNameInput.focus();
     });
 
-    _menuSaveAsBtn.onClick.listen((_) {
+    _menuDuplicateBtn.onClick.listen((_) {
       _closeMenus();
-      _openSaveAsDialog();
+      _duplicateCurrentGrammar();
     });
 
     _editUndoBtn.onClick.listen((_) {
@@ -473,6 +473,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
         if (_savedName == name) {
           writeActiveSavedName(null);
           _setGrammarIdentity(null, displayName: name, sourceKind: 'unsaved');
+          _autoSave();
         }
         final hadFocus = document.activeElement == delBtn;
         _renderSavedList();
@@ -497,7 +498,6 @@ extension _WorkbenchMenus on _WorkbenchApp {
         _closeMenus();
         _exampleLoadToken++;
         _rrScopeManualOverride = false;
-        _pushHistoryBeforeEdit();
         clearDraft();
         writeActiveSavedName(name);
         _setGrammarIdentity(name);
@@ -506,7 +506,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
         _testCases = List<GrammarTestCase>.of(entry.testCases);
         _testResults = {};
         _compileFromEditor(name: name, autoScopeRailroad: true);
-        _pushHistorySnapshot();
+        _resetHistory();
         _showToast('Opened "$name"');
       }
     });
@@ -549,7 +549,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
     );
   }
 
-  void _wireConfirmAndSaveAsDialogs() {
+  void _wireConfirmDialog() {
     void resolveConfirm(bool accepted) {
       final completer = _confirmCompleter;
       _confirmCompleter = null;
@@ -571,19 +571,6 @@ extension _WorkbenchMenus on _WorkbenchApp {
         }
       }).toJS,
     );
-
-    _saveAsConfirmBtn.onClick.listen((_) {
-      unawaited(_submitSaveAs());
-    });
-    _saveAsInput.addEventListener(
-      'keydown',
-      ((Event raw) {
-        if ((raw as KeyboardEvent).key == 'Enter') {
-          raw.preventDefault();
-          unawaited(_submitSaveAs());
-        }
-      }).toJS,
-    );
   }
 
   Future<bool> _showConfirmDialog({
@@ -592,6 +579,8 @@ extension _WorkbenchMenus on _WorkbenchApp {
     String confirmLabel = 'Overwrite',
   }) {
     final prev = _confirmCompleter;
+    _confirmCompleter = null;
+    if (_confirmDialog.open) _confirmDialog.close();
     if (prev != null && !prev.isCompleted) prev.complete(false);
     final completer = Completer<bool>();
     _confirmCompleter = completer;
@@ -602,49 +591,60 @@ extension _WorkbenchMenus on _WorkbenchApp {
     return completer.future;
   }
 
-  void _openSaveAsDialog() {
-    _saveAsError.hidden = true.toJS;
-    _saveAsInput.value =
-        _savedName ??
-        (_currentGrammarName == 'Untitled' ? '' : _currentGrammarName);
-    _saveAsDialog.showModal();
-    _saveAsInput.focus();
-    _saveAsInput.select();
-  }
-
-  Future<void> _submitSaveAs() async {
-    final name = _saveAsInput.value.trim();
-    if (name.isEmpty) {
-      _saveAsError.hidden = false.toJS;
-      _saveAsError.textContent = 'Enter a grammar name.';
-      return;
-    }
-    _saveAsError.hidden = true.toJS;
+  void _duplicateCurrentGrammar() {
     final entries = readSavedEntries();
-    if (entries.containsKey(name) && _savedName != name) {
-      final ok = await _showConfirmDialog(
-        title: 'Overwrite Grammar',
-        message: 'Overwrite existing saved grammar "$name"?',
-      );
-      if (!ok) return;
-    }
-    entries[name] = SavedEntry(
+    final copyName = generateUniqueCopyName(
+      _currentGrammarName,
+      entries.keys.toSet(),
+    );
+    entries[copyName] = SavedEntry(
       grammar: _grammarEditor.value,
       input: _pgInput.value,
       updatedAt: DateTime.now().millisecondsSinceEpoch,
       testCases: _testCases,
     );
     if (!writeSavedEntries(entries)) {
-      _saveAsError.hidden = false.toJS;
-      _saveAsError.textContent = 'Could not save to Local Storage.';
+      _showToast('Could not save to Local Storage');
       return;
     }
     clearDraft();
-    writeActiveSavedName(name);
-    _setGrammarIdentity(name);
+    writeActiveSavedName(copyName);
+    _setGrammarIdentity(copyName);
     _renderSavedList();
-    if (_saveAsDialog.open) _saveAsDialog.close();
-    _showToast('Saved as "$name"');
+    _showToast('Duplicated as "$copyName"');
+    _grammarNameInput.focus();
+    _grammarNameInput.select();
+  }
+
+  void _focusGrammarNameForSave() {
+    _cancelNameEdit = false;
+    if (_savedName == null && _grammarNameInput.value.trim().isEmpty) {
+      _grammarNameInput.value = _currentGrammarName;
+      _syncNameInputSize();
+    }
+    _grammarNameInput.focus();
+    _grammarNameInput.select();
+  }
+
+  String _formatDraftPlaceholder(String effective, String sourceKind) {
+    if (effective == 'Untitled') return 'Untitled';
+    return switch (sourceKind) {
+      'example' => '$effective (example)',
+      _ => '$effective (unsaved)',
+    };
+  }
+
+  void _syncDraftDisplayName(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || _savedName != null) return;
+    _currentGrammarName = trimmed;
+    _grammarNameInput.placeholder = _formatDraftPlaceholder(
+      trimmed,
+      _sourceKind,
+    );
+    if (document.activeElement != _grammarNameInput) {
+      _syncNameInputSize();
+    }
   }
 
   void _setGrammarIdentity(
@@ -660,11 +660,10 @@ extension _WorkbenchMenus on _WorkbenchApp {
           : 'Untitled';
       _currentGrammarName = effective;
       _grammarNameInput.value = '';
-      _grammarNameInput.placeholder = switch (sourceKind) {
-        'example' when effective != 'Untitled' => '$effective (example)',
-        'unsaved' when effective != 'Untitled' => '$effective (unsaved)',
-        _ => 'Untitled',
-      };
+      _grammarNameInput.placeholder = _formatDraftPlaceholder(
+        effective,
+        sourceKind,
+      );
     } else {
       _sourceKind = 'saved';
       _currentGrammarName = savedName;
@@ -689,51 +688,68 @@ extension _WorkbenchMenus on _WorkbenchApp {
       _saveStatusBtn.classList.add('wb-save-pill-saved');
     } else {
       _saveStatusBtn.textContent = 'Draft';
-      _saveStatusBtn.title = 'Draft auto-saved locally — click to enter a name and save permanently';
+      _saveStatusBtn.title =
+          'Draft auto-saved locally — click to name and save permanently';
       _saveStatusBtn.classList.remove('wb-save-pill-saved');
     }
   }
 
-  Future<void> _commitGrammarName() async {
-    final newName = _grammarNameInput.value.trim();
-    if (newName.isEmpty) {
-      _grammarNameInput.value = _savedName ?? '';
-      _syncNameInputSize();
+  Future<void> _commitGrammarName({bool blurAfter = false}) async {
+    if (_committingGrammarName) return;
+    if (_cancelNameEdit) {
+      _cancelNameEdit = false;
       return;
     }
-    final oldSaved = _savedName;
-    if (oldSaved == newName) return;
-
-    final entries = readSavedEntries();
-    if (entries.containsKey(newName)) {
-      final ok = await _showConfirmDialog(
-        title: 'Overwrite Grammar',
-        message: 'Overwrite existing saved grammar "$newName"?',
-      );
-      if (!ok) {
-        _grammarNameInput.value = oldSaved ?? '';
+    _committingGrammarName = true;
+    try {
+      final newName = _grammarNameInput.value.trim();
+      if (newName.isEmpty) {
+        _grammarNameInput.value = _savedName ?? '';
         _syncNameInputSize();
+        if (blurAfter) _grammarNameInput.blur();
         return;
       }
+      final oldSaved = _savedName;
+      if (oldSaved == newName) {
+        if (blurAfter) _grammarNameInput.blur();
+        return;
+      }
+
+      final entries = readSavedEntries();
+      if (entries.containsKey(newName)) {
+        final ok = await _showConfirmDialog(
+          title: 'Overwrite Grammar',
+          message: 'Overwrite existing saved grammar "$newName"?',
+        );
+        if (!ok) {
+          _grammarNameInput.value = oldSaved ?? '';
+          _syncNameInputSize();
+          if (blurAfter) _grammarNameInput.blur();
+          return;
+        }
+      }
+      if (oldSaved != null) {
+        entries.remove(oldSaved);
+      }
+      entries[newName] = SavedEntry(
+        grammar: _grammarEditor.value,
+        input: _pgInput.value,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+        testCases: _testCases,
+      );
+      if (!writeSavedEntries(entries)) {
+        _showToast('Could not save to Local Storage');
+        return;
+      }
+      clearDraft();
+      writeActiveSavedName(newName);
+      _setGrammarIdentity(newName);
+      _renderSavedList();
+      if (blurAfter) _grammarNameInput.blur();
+      _showToast('Auto-saving as "$newName"');
+    } finally {
+      _committingGrammarName = false;
     }
-    if (oldSaved != null) {
-      entries.remove(oldSaved);
-    }
-    entries[newName] = SavedEntry(
-      grammar: _grammarEditor.value,
-      input: _pgInput.value,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
-      testCases: _testCases,
-    );
-    if (!writeSavedEntries(entries)) {
-      _showToast('Could not save to Local Storage');
-      return;
-    }
-    clearDraft();
-    writeActiveSavedName(newName);
-    _setGrammarIdentity(newName);
-    _renderSavedList();
-    _showToast('Auto-saving as "$newName"');
   }
 
   void _autoSave() {

@@ -25,9 +25,7 @@
             <div id="menu-file-panel" class="wb-menu-popover wb-menu-root-file" popover="auto">
               <div class="wb-menu-list" role="menu" aria-labelledby="menu-file-btn">
                 <button id="menu-new-btn" type="button" class="wb-menu-item" role="menuitem">New</button>
-                <button id="menu-save-as-btn" type="button" class="wb-menu-item" role="menuitem">
-                  <span>Save As…</span><kbd class="wb-menu-kbd" data-kbd-mac="⇧⌘S" data-kbd-win="Ctrl+Shift+S">⇧⌘S</kbd>
-                </button>
+                <button id="menu-duplicate-btn" type="button" class="wb-menu-item" role="menuitem">Duplicate</button>
                 <hr class="wb-menu-divider" aria-hidden="true">
                 <button id="menu-open-btn" type="button" class="wb-menu-item wb-submenu-trigger wb-anchor-open" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-submenu="menu-open-panel">
                   <span>Open</span><span class="wb-menu-chevron" aria-hidden="true">&#8250;</span>
@@ -201,9 +199,9 @@
               <span id="rr-scope-info" class="wb-muted"></span>
               <span class="wb-spacer"></span>
               <span class="wb-zoom-group" role="group" aria-label="Railroad zoom">
-                <button id="rr-zoom-out" type="button" class="button button-outline button-sm" title="Zoom out" aria-label="Zoom out railroad diagram">&minus;</button>
+                <button id="rr-zoom-out" type="button" class="button button-outline button-sm wb-zoom-step" title="Zoom out" aria-label="Zoom out railroad diagram">&minus;</button>
                 <button id="rr-zoom-reset" type="button" class="button button-outline button-sm wb-zoom-label" title="Reset zoom to 100%">100%</button>
-                <button id="rr-zoom-in" type="button" class="button button-outline button-sm" title="Zoom in" aria-label="Zoom in railroad diagram">+</button>
+                <button id="rr-zoom-in" type="button" class="button button-outline button-sm wb-zoom-step" title="Zoom in" aria-label="Zoom in railroad diagram">+</button>
                 <button id="rr-zoom-fit" type="button" class="button button-outline button-sm" title="Fit diagram in view">Fit</button>
               </span>
             </div>
@@ -230,12 +228,17 @@
               </span>
               <span class="wb-spacer"></span>
               <span class="wb-zoom-group" role="group" aria-label="Graph zoom">
-                <button id="dg-zoom-out" type="button" class="button button-outline button-sm" title="Zoom out" aria-label="Zoom out dependency graph">&minus;</button>
+                <button id="dg-zoom-out" type="button" class="button button-outline button-sm wb-zoom-step" title="Zoom out" aria-label="Zoom out dependency graph">&minus;</button>
                 <button id="dg-zoom-reset" type="button" class="button button-outline button-sm wb-zoom-label" title="Reset zoom to 100%">100%</button>
-                <button id="dg-zoom-in" type="button" class="button button-outline button-sm" title="Zoom in" aria-label="Zoom in dependency graph">+</button>
+                <button id="dg-zoom-in" type="button" class="button button-outline button-sm wb-zoom-step" title="Zoom in" aria-label="Zoom in dependency graph">+</button>
                 <button id="dg-zoom-fit" type="button" class="button button-outline button-sm" title="Fit graph in view">Fit</button>
               </span>
-              <button id="dg-copy-dot-btn" type="button" class="button button-outline button-sm">Copy DOT</button>
+              <button id="dg-copy-dot-btn" type="button" class="wb-icon-action" title="Copy Graphviz DOT" aria-label="Copy Graphviz DOT">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="6" width="8" height="8" rx="1.5"/>
+                  <path d="M4 10H3.5A1.5 1.5 0 0 1 2 8.5v-5A1.5 1.5 0 0 1 3.5 2h5A1.5 1.5 0 0 1 10 3.5V4"/>
+                </svg>
+              </button>
             </div>
             <div id="deps-output" class="wb-svg-canvas"></div>
           </div>
@@ -257,7 +260,14 @@
             <div class="wb-panel-controls">
               <span id="opt-stats" class="wb-muted">No optimization data</span>
               <span class="wb-spacer"></span>
-              <button id="opt-apply-btn" type="button" class="button button-sm">Apply All</button>
+              <button id="opt-apply-btn" type="button" class="wb-icon-action wb-icon-apply-all" title="Apply All Optimizations" aria-label="Apply All Optimizations">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1.75 4.75 3.6 6.6 7 3"/>
+                  <path d="M9.75 5H14.25"/>
+                  <path d="M1.75 11.25 3.6 13.1 7 9.5"/>
+                  <path d="M9.75 11.5H14.25"/>
+                </svg>
+              </button>
             </div>
             <div id="optimizer-output" class="wb-scroll-pad"></div>
           </div>
@@ -365,8 +375,9 @@
         <button id="close-bottom-btn" type="button" class="wb-icon-btn" title="Hide Properties" aria-label="Hide Properties">&times;</button>
       </div>
       <div class="tab-buttons wb-tab-bar wb-props-tabs" role="tablist" id="props-tabs">
-        <button type="button" class="tab-button active" data-prop-tab="deps" role="tab" aria-selected="true" tabindex="0">Calls <span id="props-count-deps" class="wb-pill">0</span></button>
-        <button type="button" class="tab-button" data-prop-tab="refs" role="tab" aria-selected="false" tabindex="-1">Callers <span id="props-count-refs" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button active" data-prop-tab="railroad" role="tab" aria-selected="true" tabindex="0">Railroad</button>
+        <button type="button" class="tab-button" data-prop-tab="refs" role="tab" aria-selected="false" tabindex="-1" title="Productions referencing this rule">Incoming <span id="props-count-refs" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="deps" role="tab" aria-selected="false" tabindex="-1" title="Productions referenced by this rule">Outgoing <span id="props-count-deps" class="wb-pill">0</span></button>
         <button type="button" class="tab-button" data-prop-tab="first" role="tab" aria-selected="false" tabindex="-1">First <span id="props-count-first" class="wb-pill">0</span></button>
         <button type="button" class="tab-button" data-prop-tab="follow" role="tab" aria-selected="false" tabindex="-1">Follow <span id="props-count-follow" class="wb-pill">0</span></button>
         <button type="button" class="tab-button" data-prop-tab="problems" role="tab" aria-selected="false" tabindex="-1">Problems <span id="props-count-problems" class="wb-pill">0</span></button>
@@ -449,7 +460,12 @@
       </div>
       <div class="wb-dialog-footer">
         <button id="export-download-btn" type="button" class="button button-outline button-sm">Download File</button>
-        <button id="export-copy-btn" type="button" class="button button-sm">Copy to Clipboard</button>
+        <button id="export-copy-btn" type="button" class="wb-icon-action wb-icon-primary" title="Copy to Clipboard" aria-label="Copy to Clipboard">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="6" y="6" width="8" height="8" rx="1.5"/>
+            <path d="M4 10H3.5A1.5 1.5 0 0 1 2 8.5v-5A1.5 1.5 0 0 1 3.5 2h5A1.5 1.5 0 0 1 10 3.5V4"/>
+          </svg>
+        </button>
       </div>
     </div>
   </dialog>
@@ -491,7 +507,7 @@
             <tr><td><code>.skip</code></td><td><code>.skip(b)</code>, <code>.skip(b, a)</code>, <code>before:/after:</code></td><td><code>val.skip('(', ')')</code></td></tr>
             <tr><td><code>.label</code></td><td><code>.label('name')</code>, <code>label:</code></td><td><code>digit+.label('int')</code></td></tr>
             <tr><td>Comments</td><td><code>// line</code>, <code>/* block */</code> (preserved on export)</td><td><code>// doc comment</code></td></tr>
-            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>Tab / Shift+Tab</code> indent/outdent · <code>⌘/Ctrl+S</code> Save · <code>⇧⌘F / Ctrl+Shift+F</code> Format · <code>⌘/Ctrl+K</code> Filter rules · <code>⌘/Ctrl+Click</code> jump to definition · <code>Double-click</code> rule or <code>F2</code> rename · <code>Edit → Extract Production…</code> · Drag &amp; drop grammar files to import · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
+            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>Tab / Shift+Tab</code> indent/outdent · <code>⌘/Ctrl+S</code> Save / Name grammar · <code>⇧⌘F / Ctrl+Shift+F</code> Format · <code>⌘/Ctrl+K</code> Filter rules · <code>⌘/Ctrl+Click</code> jump to definition · <code>Double-click</code> rule or <code>F2</code> rename · <code>Edit → Extract Production…</code> · Drag &amp; drop grammar files to import · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
           </tbody>
         </table>
       </div>
@@ -524,25 +540,6 @@
       </div>
       <div class="wb-dialog-footer">
         <button type="button" class="button button-sm" data-close="about-dialog">Close</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Save As Dialog -->
-  <dialog id="save-as-dialog" class="wb-dialog wb-dialog-sm" closedby="any" aria-labelledby="save-as-dialog-title">
-    <div class="wb-dialog-surface">
-      <div class="wb-dialog-header">
-        <h2 id="save-as-dialog-title">Save Grammar As</h2>
-        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="save-as-dialog" aria-label="Close">&times;</button>
-      </div>
-      <div class="wb-dialog-body">
-        <label class="wb-inline-label" for="save-as-input">Grammar name</label>
-        <input id="save-as-input" type="text" class="wb-save-as-input" placeholder="MyGrammar" autocomplete="off">
-        <div id="save-as-error" class="wb-error" hidden></div>
-      </div>
-      <div class="wb-dialog-footer">
-        <button type="button" class="button button-outline button-sm" data-close="save-as-dialog">Cancel</button>
-        <button id="save-as-confirm-btn" type="button" class="button button-sm">Save</button>
       </div>
     </div>
   </dialog>

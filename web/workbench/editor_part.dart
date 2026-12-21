@@ -249,9 +249,6 @@ extension _WorkbenchEditor on _WorkbenchApp {
   _UndoSnapshot _captureSnapshot() => _UndoSnapshot(
     grammar: _grammarEditor.value,
     input: _pgInput.value,
-    grammarName: _currentGrammarName,
-    savedName: _savedName,
-    sourceKind: _sourceKind,
     selectedRule: _selectedRule,
     selectionStart: _grammarEditor.selectionStart,
     selectionEnd: _grammarEditor.selectionEnd,
@@ -285,9 +282,7 @@ extension _WorkbenchEditor on _WorkbenchApp {
     final current = _captureSnapshot();
     if (_undoStack.isNotEmpty &&
         _undoStack.last.grammar == current.grammar &&
-        _undoStack.last.input == current.input &&
-        _undoStack.last.savedName == current.savedName &&
-        _undoStack.last.grammarName == current.grammarName) {
+        _undoStack.last.input == current.input) {
       return;
     }
     _undoStack.add(current);
@@ -321,18 +316,13 @@ extension _WorkbenchEditor on _WorkbenchApp {
     _compileTimer?.cancel();
     _pgTimer?.cancel();
     _undoCoalesceTimer?.cancel();
-    _setGrammarIdentity(
-      snap.savedName,
-      displayName: snap.grammarName,
-      sourceKind: snap.sourceKind,
-    );
     _grammarEditor.value = snap.grammar;
     _pgInput.value = snap.input;
     _testCases = List<GrammarTestCase>.of(snap.testCases);
     _testResults = {};
     _selectedRule = snap.selectedRule;
     _updateHighlightImmediate();
-    _compileFromEditor(name: snap.grammarName);
+    _compileFromEditor(name: _currentGrammarName);
     _autoSave();
     final maxLen = _grammarEditor.value.length;
     final start = snap.selectionStart.clamp(0, maxLen);

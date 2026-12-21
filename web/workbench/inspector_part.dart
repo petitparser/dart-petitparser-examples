@@ -190,6 +190,21 @@ extension _WorkbenchInspector on _WorkbenchApp {
       final target = event.target as Element?;
       if (target == null) return;
 
+      final applyAllBtn = target.closest('[data-opt-apply-all]');
+      if (applyAllBtn != null) {
+        unawaited(_applyAllOptimizationsAsync());
+        return;
+      }
+
+      final applyChangeBtn = target.closest('[data-opt-change]');
+      if (applyChangeBtn != null) {
+        final idx = int.tryParse(
+          applyChangeBtn.getAttribute('data-opt-change') ?? '',
+        );
+        if (idx != null) unawaited(_applySingleOptimizationChangeAsync(idx));
+        return;
+      }
+
       final applyBtn = target.closest('[data-opt-apply]');
       if (applyBtn != null) {
         final ruleName = applyBtn.getAttribute('data-opt-apply');
@@ -311,6 +326,14 @@ extension _WorkbenchInspector on _WorkbenchApp {
     _optimizerOutput.onClick.listen((event) {
       final target = event.target as Element?;
       if (target == null) return;
+      final applyChangeBtn = target.closest('[data-opt-change]');
+      if (applyChangeBtn != null) {
+        final idx = int.tryParse(
+          applyChangeBtn.getAttribute('data-opt-change') ?? '',
+        );
+        if (idx != null) unawaited(_applySingleOptimizationChangeAsync(idx));
+        return;
+      }
       final applyBtn = target.closest('[data-opt-apply]');
       if (applyBtn != null) {
         final ruleName = applyBtn.getAttribute('data-opt-apply');
@@ -325,11 +348,17 @@ extension _WorkbenchInspector on _WorkbenchApp {
     _examplesOutput.onClick.listen((event) {
       final target = event.target as Element?;
       if (target == null) return;
-      final copyBtn = target.closest('[data-ex-copy]');
+      final copyBtn = target.closest('[data-ex-copy]') as HTMLButtonElement?;
       if (copyBtn != null) {
         final idx = int.tryParse(copyBtn.getAttribute('data-ex-copy') ?? '');
         if (idx != null && idx < _lastExamples.length) {
-          unawaited(_copyText(_lastExamples[idx].text, 'Example copied'));
+          unawaited(
+            _copyText(
+              _lastExamples[idx].text,
+              'Example copied',
+              button: copyBtn,
+            ),
+          );
         }
         return;
       }
@@ -347,6 +376,8 @@ extension _WorkbenchInspector on _WorkbenchApp {
     });
 
     _pgTests.onClick.listen(_handleTestCasesClick);
+    _pgTests.onInput.listen(_handleTestCasesInput);
+    _pgTests.onChange.listen(_handleTestCasesChange);
 
     document.addEventListener(
       'click',
@@ -389,8 +420,8 @@ extension _WorkbenchInspector on _WorkbenchApp {
           final key = event.key.toLowerCase();
           if (key == 's') {
             event.preventDefault();
-            if (event.shiftKey || _savedName == null) {
-              _openSaveAsDialog();
+            if (_savedName == null) {
+              _focusGrammarNameForSave();
             } else {
               _autoSave();
               _showToast('Saved "$_savedName"');
@@ -446,18 +477,39 @@ extension _WorkbenchInspector on _WorkbenchApp {
       ((Event _) => _grammarEditor.classList.remove('wb-nav-modifier')).toJS,
     );
 
-    _saveStatusBtn.onClick.listen((_) {
-      _grammarNameInput.focus();
-      _grammarNameInput.select();
-    });
+    _saveStatusBtn.onClick.listen((_) => _focusGrammarNameForSave());
+    _grammarNameInput.onFocus.listen((_) => _cancelNameEdit = false);
     _grammarNameInput.onInput.listen((_) => _syncNameInputSize());
-    _grammarNameInput.onChange.listen((_) => unawaited(_commitGrammarName()));
+    _grammarNameInput.onChange.listen((_) {
+      if (_cancelNameEdit) {
+        _cancelNameEdit = false;
+        return;
+      }
+      unawaited(_commitGrammarName());
+    });
+    _grammarNameInput.onBlur.listen((_) {
+      if (_savedName == null &&
+          !_committingGrammarName &&
+          _grammarNameInput.value.isNotEmpty) {
+        _grammarNameInput.value = '';
+        _syncNameInputSize();
+      }
+    });
     _grammarNameInput.addEventListener(
       'keydown',
       ((Event event) {
-        if ((event as KeyboardEvent).key == 'Enter') {
-          unawaited(_commitGrammarName());
+        final keyEvent = event as KeyboardEvent;
+        if (keyEvent.key == 'Enter') {
+          keyEvent.preventDefault();
+          unawaited(_commitGrammarName(blurAfter: true));
+        } else if (keyEvent.key == 'Escape') {
+          keyEvent.preventDefault();
+          _cancelNameEdit = true;
+          _grammarNameInput.value = _savedName ?? '';
+          _syncNameInputSize();
           _grammarNameInput.blur();
+          _cancelNameEdit = false;
+          _grammarEditor.focus();
         }
       }).toJS,
     );
@@ -543,7 +595,13 @@ extension _WorkbenchInspector on _WorkbenchApp {
     _dgCopyDotBtn.onClick.listen((_) {
       final dg = _depGraph;
       if (dg == null) return;
-      unawaited(_copyText(exportDependencyDot(dg), 'DOT graph copied'));
+      unawaited(
+        _copyText(
+          exportDependencyDot(dg),
+          'DOT graph copied',
+          button: _dgCopyDotBtn,
+        ),
+      );
     });
 
     for (final filterBox in [
@@ -557,17 +615,9 @@ extension _WorkbenchInspector on _WorkbenchApp {
       });
     }
 
-    _optApplyBtn.onClick.listen((_) {
-      unawaited(() async {
-        final opt = await _ensureOptimizationAsync();
-        if (opt == null) return;
-        _pushHistoryBeforeEdit();
-        _applyModel(opt.optimizedModel);
-        _pushHistorySnapshot();
-        _autoSave();
-        _showToast('Applied all optimizations to editor');
-      }());
-    });
+    _optApplyBtn.onClick.listen(
+      (_) => unawaited(_applyAllOptimizationsAsync()),
+    );
 
     void randomizeSeedAndGenerate() {
       final current = int.tryParse(_exSeed.value.trim()) ?? 42;
@@ -664,7 +714,13 @@ extension _WorkbenchInspector on _WorkbenchApp {
       (_) => unawaited(_refreshExportModal()),
     );
     _exportCopyBtn.onClick.listen((_) {
-      unawaited(_copyText(_exportTextarea.value, 'Export copied'));
+      unawaited(
+        _copyText(
+          _exportTextarea.value,
+          'Export copied',
+          button: _exportCopyBtn,
+        ),
+      );
     });
     _exportDownloadBtn.onClick.listen((_) {
       final (ext, mime) = switch (_exportKind) {
@@ -706,6 +762,40 @@ extension _WorkbenchInspector on _WorkbenchApp {
     _optBadge.textContent = '$diffCount';
     _optBadge.className = 'wb-pill ${delta > 0 ? 'wb-pill-ok' : ''}';
     return opt;
+  }
+
+  Future<void> _applyAllOptimizationsAsync() async {
+    final opt = await _ensureOptimizationAsync();
+    if (opt == null) return;
+    _pushHistoryBeforeEdit();
+    _applyModel(opt.optimizedModel);
+    _pushHistorySnapshot();
+    _autoSave();
+    _showToast('Applied all optimizations to editor');
+  }
+
+  Future<void> _applySingleOptimizationChangeAsync(int changeIndex) async {
+    final compiled = _compiled;
+    final opt = await _ensureOptimizationAsync();
+    if (compiled == null || opt == null) return;
+    final updated = optimizer_lib.applyOptimizationChange(
+      compiled,
+      opt,
+      changeIndex,
+    );
+    if (updated == compiled.model) return;
+    final change = changeIndex >= 0 && changeIndex < opt.changes.length
+        ? opt.changes[changeIndex]
+        : null;
+    _pushHistoryBeforeEdit();
+    _applyModel(updated);
+    _pushHistorySnapshot();
+    _autoSave();
+    _showToast(
+      change?.ruleName != null
+          ? 'Applied optimization to "${change!.ruleName}"'
+          : 'Applied optimization',
+    );
   }
 
   Future<void> _applyRuleOptimizationAsync(String ruleName) async {
@@ -1190,11 +1280,29 @@ extension _WorkbenchInspector on _WorkbenchApp {
       final afterRr = diff.afterRule == null
           ? '<span class="wb-muted">—</span>'
           : renderRuleRailroadSvg(diff.afterRule!, includeStyles: false);
-      final reasonsHtml = diff.reasons.isEmpty
-          ? ''
-          : '<ul class="wb-opt-reasons">'
-                '${diff.reasons.map((r) => '<li>${escapeHtmlText(r)}</li>').join()}'
-                '</ul>';
+      final ruleChanges = [
+        for (final c in opt.changes)
+          if (c.ruleName == diff.ruleName) c,
+      ];
+      final reasonsHtml = ruleChanges.isNotEmpty
+          ? '<ul class="wb-opt-reasons">'
+                '${ruleChanges.map((c) => '<li>'
+                    '<span class="wb-opt-reason-body">'
+                    '${escapeHtmlText(c.reason)} '
+                    '<code class="wb-props-opt-code">'
+                    '${escapeHtmlText(c.beforeDescription)} → ${escapeHtmlText(c.afterDescription)}'
+                    '</code></span>'
+                    '${c.index >= 0 ? '<button type="button" class="wb-icon-action wb-icon-sm wb-icon-apply" '
+                              'data-opt-change="${c.index}" '
+                              'title="Apply this optimization" '
+                              'aria-label="Apply this optimization">$applyIconSvg</button>' : ''}'
+                    '</li>').join()}'
+                '</ul>'
+          : (diff.reasons.isEmpty
+                ? ''
+                : '<ul class="wb-opt-reasons">'
+                      '${diff.reasons.map((r) => '<li><span class="wb-opt-reason-body">${escapeHtmlText(r)}</span></li>').join()}'
+                      '</ul>');
       out.writeln(
         '<div class="wb-opt-card wb-opt-card-changed">'
         '<div class="wb-opt-card-header">'
@@ -1202,8 +1310,11 @@ extension _WorkbenchInspector on _WorkbenchApp {
         '${escapeHtmlText(diff.ruleName)}</button>'
         '<span class="wb-opt-card-actions">'
         '<span class="wb-pill wb-pill-ok">$status</span>'
-        '<button type="button" class="button button-outline button-sm" '
-        'data-opt-apply="${escapeHtmlAttr(diff.ruleName)}">Apply</button>'
+        '<button type="button" class="wb-icon-action wb-icon-sm wb-icon-apply" '
+        'data-opt-apply="${escapeHtmlAttr(diff.ruleName)}" '
+        'title="Apply optimization to ${escapeHtmlAttr(diff.ruleName)}" '
+        'aria-label="Apply optimization to ${escapeHtmlAttr(diff.ruleName)}">'
+        '$applyIconSvg</button>'
         '</span>'
         '</div>'
         '$reasonsHtml'
@@ -1281,8 +1392,8 @@ extension _WorkbenchInspector on _WorkbenchApp {
         '<span><span class="wb-pill $badgeCls">$badgeText</span> '
         '<span class="wb-muted">seed ${ex.seed} · ${ex.text.length} chars</span></span>'
         '<span class="wb-example-actions">'
-        '<button type="button" class="button button-outline button-sm" data-ex-copy="$i">Copy</button>'
-        '<button type="button" class="button button-sm" data-ex-send="$i">Send to Playground</button>'
+        '<button type="button" class="wb-icon-action" data-ex-copy="$i" title="Copy example" aria-label="Copy example">$copyIconSvg</button>'
+        '<button type="button" class="wb-playground-btn" data-ex-send="$i" title="Open example in Playground">$playIconSvg<span>Playground</span></button>'
         '</span>'
         '</div>'
         '<pre class="wb-example-pre">${escapeHtmlText(display)}</pre>'
@@ -1589,67 +1700,164 @@ extension _WorkbenchInspector on _WorkbenchApp {
     _renderTestCases();
   }
 
-  void _renderTestCases() {
+  String _testStatusHtml(int index) {
+    final res = _testResults[index];
+    if (res == null) return '<span class="wb-pill">not run</span>';
+    return res.passed
+        ? '<span class="wb-pill wb-test-pass">PASS</span>'
+        : '<span class="wb-pill wb-test-fail">FAIL</span>';
+  }
+
+  String _testMetricText(int index) {
+    final res = _testResults[index];
+    if (res == null) return '–';
+    return '${res.summary} · ${res.steps} steps · ${res.elapsedUs} µs';
+  }
+
+  void _patchTestCaseRow(int index) {
+    final statusCell = _pgTests.querySelector('[data-test-status="$index"]');
+    if (statusCell != null) {
+      statusCell.innerHTML = _testStatusHtml(index).toJS;
+    }
+    final metricCell = _pgTests.querySelector('[data-test-metric="$index"]');
+    if (metricCell != null) {
+      metricCell.textContent = _testMetricText(index);
+    }
+    _updateTestsBadge();
+  }
+
+  String _testRuleOptionsHtml(String? selectedRule) {
+    final model = _model;
+    final current = selectedRule ?? '';
+    final buf = StringBuffer()
+      ..write(
+        '<option value=""${current.isEmpty ? ' selected' : ''}>start</option>',
+      );
+    var foundCurrent = current.isEmpty;
+    if (model != null) {
+      for (final rule in model.rules) {
+        if (rule.parameters.isNotEmpty) continue;
+        final isSel = rule.name == current;
+        if (isSel) foundCurrent = true;
+        buf.write(
+          '<option value="${escapeHtmlAttr(rule.name)}"'
+          '${isSel ? ' selected' : ''}>'
+          '${escapeHtmlText(rule.name)}</option>',
+        );
+      }
+    }
+    if (!foundCurrent) {
+      buf.write(
+        '<option value="${escapeHtmlAttr(current)}" selected>'
+        '${escapeHtmlText(current)}</option>',
+      );
+    }
+    return buf.toString();
+  }
+
+  void _renderTestCases({int? focusRowIndex}) {
     _updateTestsBadge();
     final out = StringBuffer()
       ..writeln(
-        '<div class="wb-tests-toolbar">'
+        '<div class="wb-pg-toolbar wb-tests-toolbar">'
         '<button type="button" class="button button-sm" id="pg-tests-run-all"'
         '${_testCases.isEmpty ? ' disabled' : ''}>Run All</button>'
-        '<button type="button" class="button button-outline button-sm" id="pg-tests-add-pass">+ Add Pass</button>'
-        '<button type="button" class="button button-outline button-sm" id="pg-tests-add-fail">+ Add Fail</button>'
+        '<button type="button" class="button button-outline button-sm" id="pg-tests-add-new">+ New</button>'
+        '<button type="button" class="button button-outline button-sm" id="pg-tests-add-pass">+ Pass from Input</button>'
+        '<button type="button" class="button button-outline button-sm" id="pg-tests-add-fail">+ Fail from Input</button>'
         '<span class="wb-spacer"></span>'
-        '<span class="wb-muted">${_testCases.length} case(s)</span>'
+        '<span id="pg-tests-count" class="wb-muted">${_testCases.length} case(s)</span>'
         '</div>',
       );
     if (_testCases.isEmpty) {
       out.writeln(
-        '<p class="wb-muted">No test cases yet. Add the current Playground '
-        'input as a passing or failing case.</p>',
+        '<div class="wb-pg-scroll"><p class="wb-muted wb-tests-empty">'
+        'No test cases yet. Create a new case or add the current Playground '
+        'input as a passing or failing case.</p></div>',
       );
       _pgTests.innerHTML = out.toString().toJS;
       return;
     }
     out.writeln(
+      '<div class="wb-pg-scroll wb-pg-scroll-flush">'
       '<table class="wb-tests-table"><thead><tr>'
-      '<th>Status</th><th>Name</th><th>Expect</th><th>Input</th><th>Result</th><th>Actions</th>'
+      '<th>Status</th><th>Name</th><th>Rule</th><th>Expect</th><th>Input</th><th>Result</th><th>Actions</th>'
       '</tr></thead><tbody>',
     );
     for (var i = 0; i < _testCases.length; i++) {
       final tc = _testCases[i];
-      final res = _testResults[i];
-      final statusHtml = res == null
-          ? '<span class="wb-pill">not run</span>'
-          : res.passed
-          ? '<span class="wb-pill wb-test-pass">PASS</span>'
-          : '<span class="wb-pill wb-test-fail">FAIL</span>';
       final expectLabel = tc.shouldPass ? 'pass' : 'fail';
-      final preview = tc.input.isEmpty
-          ? 'ε (empty)'
-          : tc.input.replaceAll('\n', '↵').replaceAll('\t', '⇥');
-      final metricText = res == null
-          ? '–'
-          : '${res.summary} · ${res.steps} steps · ${res.elapsedUs} µs';
       out.writeln(
         '<tr>'
-        '<td>$statusHtml</td>'
-        '<td>${escapeHtmlText(tc.name)}</td>'
+        '<td data-test-status="$i">${_testStatusHtml(i)}</td>'
+        '<td><input type="text" class="wb-test-name-input" data-test-name="$i" '
+        'value="${escapeHtmlAttr(tc.name)}" aria-label="Test case name"></td>'
+        '<td><select class="wb-test-rule-select" data-test-rule="$i" '
+        'aria-label="Test case entry rule">${_testRuleOptionsHtml(tc.ruleName)}</select></td>'
         '<td><button type="button" class="button button-outline button-sm" '
         'data-test-toggle="$i" title="Toggle expected pass/fail">'
         '$expectLabel</button></td>'
-        '<td class="wb-test-input" title="${escapeHtmlAttr(tc.input)}">'
-        '${escapeHtmlText(preview)}</td>'
-        '<td class="wb-muted">${escapeHtmlText(metricText)}</td>'
+        '<td><textarea class="wb-test-input-edit" data-test-input="$i" '
+        'rows="1" spellcheck="false" aria-label="Test case input">'
+        '${escapeHtmlText(tc.input)}</textarea></td>'
+        '<td class="wb-muted wb-test-result-cell" data-test-metric="$i">'
+        '${escapeHtmlText(_testMetricText(i))}</td>'
         '<td><span class="wb-test-actions">'
         '<button type="button" class="button button-outline button-sm" data-test-load="$i">Load</button>'
         '<button type="button" class="button button-outline button-sm" data-test-run="$i">Run</button>'
-        '<button type="button" class="button button-outline button-sm" data-test-del="$i" aria-label="Delete test case">&times;</button>'
+        '<button type="button" class="wb-icon-action wb-icon-sm wb-icon-danger" data-test-del="$i" title="Delete test case" aria-label="Delete test case">$closeIconSvg</button>'
         '</span></td>'
         '</tr>',
       );
     }
-    out.writeln('</tbody></table>');
+    out.writeln('</tbody></table></div>');
     _pgTests.innerHTML = out.toString().toJS;
+    if (focusRowIndex != null) {
+      final input = _pgTests.querySelector(
+        '[data-test-name="$focusRowIndex"]',
+      ) as HTMLInputElement?;
+      input?.focus();
+      input?.select();
+    }
+  }
+
+  void _handleTestCasesInput(Event event) {
+    final target = event.target as Element?;
+    if (target == null) return;
+    final nameIdx = int.tryParse(target.getAttribute('data-test-name') ?? '');
+    if (nameIdx != null && nameIdx >= 0 && nameIdx < _testCases.length) {
+      final newName = (target as HTMLInputElement).value;
+      _testCases[nameIdx] = _testCases[nameIdx].copyWith(name: newName);
+      _autoSave();
+      return;
+    }
+    final inputIdx = int.tryParse(target.getAttribute('data-test-input') ?? '');
+    if (inputIdx != null && inputIdx >= 0 && inputIdx < _testCases.length) {
+      final newInput = (target as HTMLTextAreaElement).value;
+      _testCases[inputIdx] = _testCases[inputIdx].copyWith(input: newInput);
+      _runTestCaseAt(inputIdx);
+      _patchTestCaseRow(inputIdx);
+      _autoSave();
+    }
+  }
+
+  void _handleTestCasesChange(Event event) {
+    final target = event.target as Element?;
+    if (target == null) return;
+    final ruleIdx = int.tryParse(target.getAttribute('data-test-rule') ?? '');
+    if (ruleIdx != null && ruleIdx >= 0 && ruleIdx < _testCases.length) {
+      final tc = _testCases[ruleIdx];
+      final val = (target as HTMLSelectElement).value;
+      _testCases[ruleIdx] = GrammarTestCase(
+        name: tc.name,
+        input: tc.input,
+        shouldPass: tc.shouldPass,
+        ruleName: val.isEmpty ? null : val,
+      );
+      _runTestCaseAt(ruleIdx);
+      _patchTestCaseRow(ruleIdx);
+      _autoSave();
+    }
   }
 
   void _handleTestCasesClick(MouseEvent event) {
@@ -1657,6 +1865,23 @@ extension _WorkbenchInspector on _WorkbenchApp {
     if (target == null) return;
     if (target.closest('#pg-tests-run-all') != null) {
       _runAllTestCases();
+      return;
+    }
+    if (target.closest('#pg-tests-add-new') != null) {
+      final newIndex = _testCases.length;
+      final selectedRule = _pgRuleSelect.value;
+      final isCustomRule =
+          selectedRule.isNotEmpty && selectedRule != _compiled?.startRule;
+      _testCases.add(
+        GrammarTestCase(
+          name: 'Test case ${newIndex + 1}',
+          input: '',
+          ruleName: isCustomRule ? selectedRule : null,
+        ),
+      );
+      _runTestCaseAt(newIndex);
+      _autoSave();
+      _renderTestCases(focusRowIndex: newIndex);
       return;
     }
     if (target.closest('#pg-tests-add-pass') != null) {
@@ -1692,8 +1917,9 @@ extension _WorkbenchInspector on _WorkbenchApp {
         final tc = _testCases[idx];
         _testCases[idx] = tc.copyWith(shouldPass: !tc.shouldPass);
         _runTestCaseAt(idx);
+        toggleBtn.textContent = _testCases[idx].shouldPass ? 'pass' : 'fail';
+        _patchTestCaseRow(idx);
         _autoSave();
-        _renderTestCases();
       }
       return;
     }
@@ -1702,7 +1928,7 @@ extension _WorkbenchInspector on _WorkbenchApp {
       final idx = int.tryParse(runBtn.getAttribute('data-test-run') ?? '');
       if (idx != null && idx >= 0 && idx < _testCases.length) {
         _runTestCaseAt(idx);
-        _renderTestCases();
+        _patchTestCaseRow(idx);
       }
       return;
     }

@@ -186,6 +186,7 @@ OptimizationResult optimizeGrammar(
       if (reason == null) return;
       changes.add(
         OptimizationChange(
+          index: changes.length,
           ruleName: owner,
           beforeDescription: describeParser(source),
           afterDescription: describeParser(target),
@@ -316,36 +317,7 @@ GrammarModel applyRuleOptimization(
 
   final afterRule = diff.afterRule;
   if (afterRule != null) {
-    final updatedRules = <GrammarRule>[];
-    var replaced = false;
-    for (final rule in model.rules) {
-      if (rule.name == ruleName) {
-        updatedRules.add(afterRule);
-        replaced = true;
-      } else {
-        updatedRules.add(rule);
-      }
-    }
-    if (!replaced) {
-      updatedRules.add(afterRule);
-    }
-
-    // Bring along any transitively referenced synthesized helper rules.
-    final existingNames = {for (final r in updatedRules) r.name};
-    final queue = <GrammarExpr>[afterRule.expression];
-    while (queue.isNotEmpty) {
-      final expr = queue.removeLast();
-      if (expr is RefExpr && !existingNames.contains(expr.name)) {
-        final helper = result.optimizedModel.ruleByName(expr.name);
-        if (helper != null) {
-          existingNames.add(helper.name);
-          updatedRules.add(helper);
-          queue.add(helper.expression);
-        }
-      }
-      queue.addAll(expr.childExpressions);
-    }
-    return model.copyWith(rules: updatedRules);
+    return _applyRuleWithHelpers(model, result.optimizedModel, afterRule);
   }
 
   // Removing an eliminated/unreachable rule only when nothing else references it.
@@ -370,6 +342,200 @@ GrammarModel applyRuleOptimization(
   }
   if (stillReferenced) return model;
   return model.copyWith(rules: remaining);
+}
+
+GrammarModel _applyRuleWithHelpers(
+  GrammarModel model,
+  GrammarModel sourceModel,
+  GrammarRule afterRule,
+) {
+  final updatedRules = <GrammarRule>[];
+  var replaced = false;
+  for (final rule in model.rules) {
+    if (rule.name == afterRule.name) {
+      updatedRules.add(afterRule);
+      replaced = true;
+    } else {
+      updatedRules.add(rule);
+    }
+  }
+  if (!replaced) {
+    updatedRules.add(afterRule);
+  }
+
+  // Bring along any transitively referenced synthesized helper rules.
+  final existingNames = {for (final r in updatedRules) r.name};
+  final queue = <GrammarExpr>[afterRule.expression];
+  while (queue.isNotEmpty) {
+    final expr = queue.removeLast();
+    if (expr is RefExpr && !existingNames.contains(expr.name)) {
+      final helper = sourceModel.ruleByName(expr.name);
+      if (helper != null) {
+        existingNames.add(helper.name);
+        updatedRules.add(helper);
+        queue.add(helper.expression);
+      }
+    }
+    queue.addAll(expr.childExpressions);
+  }
+  return model.copyWith(rules: updatedRules);
+}
+
+final class _SingleChangeRule extends OptimizeRule {
+  const new(
+    this._inner, {
+    required this.ownerOf,
+    required this.target,
+    required this.targetOccurrence,
+    required this.state,
+  });
+
+  final OptimizeRule _inner;
+  final Map<Parser, String> ownerOf;
+  final OptimizationChange target;
+  final int targetOccurrence;
+  final _SingleChangeState state;
+
+  @override
+  void run<R>(Analyzer analyzer, Parser<R> parser, ReplaceParser<R> replace) {
+    if (state.applied) return;
+    _inner.run<R>(analyzer, parser, (source, replacement) {
+      if (state.applied) return;
+      if (source is SettableParser) return;
+      final owner = ownerOf[source];
+      final reason = _describeOptimization(source, replacement);
+      if (reason == null) return;
+      if (owner != target.ruleName ||
+          reason != target.reason ||
+          describeParser(source) != target.beforeDescription ||
+          describeParser(replacement) != target.afterDescription) {
+        return;
+      }
+      if (state.matchCount == targetOccurrence) {
+        state.applied = true;
+        if (owner != null) {
+          ownerOf[replacement] = owner;
+        }
+        replace(source, replacement);
+      } else {
+        state.matchCount++;
+      }
+    });
+  }
+}
+
+final class _SingleChangeState {
+  bool applied = false;
+  int matchCount = 0;
+}
+
+/// Applies the single [OptimizationChange] at [changeIndex] from [result] to
+/// [compiled]'s grammar model.
+///
+/// Replays a cloned parser graph with [changeIndex]'s rewrite isolated. If a
+/// chained rewrite prevents the individual rewrite from matching directly,
+/// falls back to [applyRuleOptimization] for that change's owning rule.
+GrammarModel applyOptimizationChange(
+  CompiledGrammar compiled,
+  OptimizationResult result,
+  int changeIndex, {
+  bool removeLabels = false,
+}) {
+  if (changeIndex < 0 || changeIndex >= result.changes.length) {
+    return compiled.model;
+  }
+  final target = result.changes[changeIndex];
+  var targetOccurrence = 0;
+  for (var i = 0; i < changeIndex; i++) {
+    final c = result.changes[i];
+    if (c.ruleName == target.ruleName &&
+        c.reason == target.reason &&
+        c.beforeDescription == target.beforeDescription &&
+        c.afterDescription == target.afterDescription) {
+      targetOccurrence++;
+    }
+  }
+
+  final cloned = transformParser(compiled.parser, <P>(p) => p);
+  final ownerOf = Map<Parser, String>.identity();
+  final ruleNames = compiled.rules.keys.toSet();
+  void indexOwners(Parser root) {
+    final visited = Set<Parser>.identity();
+    void walk(Parser node, String? currentRule) {
+      if (!visited.add(node)) return;
+      final rule = node is LabeledParser && ruleNames.contains(node.label)
+          ? node.label
+          : currentRule;
+      if (rule != null) {
+        ownerOf[node] = rule;
+      }
+      for (final child in node.children) {
+        walk(child, rule);
+      }
+    }
+
+    walk(root, compiled.startRule);
+  }
+
+  indexOwners(cloned);
+
+  // Strip settable wrappers first so owner mapping matches `optimizeGrammar`.
+  final unwrapped = optimize(
+    cloned,
+    rules: const [_RemoveSettableOnly()],
+    callback: (source, replacement) {
+      final owner = ownerOf[source];
+      if (owner != null) {
+        ownerOf[replacement] = owner;
+      }
+    },
+  );
+
+  final state = _SingleChangeState();
+  final baseRules = removeLabels
+      ? _fastAllOptimizerRules
+      : _labelPreservingRules;
+  final wrappedRules = [
+    for (final rule in baseRules)
+      if (rule is! _RemoveSettableOnly)
+        _SingleChangeRule(
+          rule,
+          ownerOf: ownerOf,
+          target: target,
+          targetOccurrence: targetOccurrence,
+          state: state,
+        ),
+  ];
+
+  final optimized = optimize(unwrapped, rules: wrappedRules);
+  if (!state.applied) {
+    final ruleName = target.ruleName;
+    if (ruleName != null) {
+      return applyRuleOptimization(compiled.model, result, ruleName);
+    }
+    return compiled.model;
+  }
+
+  final originalOrder = [for (final r in compiled.model.rules) r.name];
+  final beforeMap = {for (final r in compiled.model.rules) r.name: r};
+  final rawModel = decompileParser(
+    optimized,
+    name: compiled.model.name,
+    preferredRuleOrder: originalOrder,
+  );
+  final restored = _restoreModelMetadata(
+    rawModel,
+    compiled.model,
+    beforeMap,
+    includeParameterized: true,
+  );
+  final ruleName = target.ruleName;
+  if (ruleName == null) return restored;
+  final updatedRule = restored.ruleByName(ruleName);
+  if (updatedRule == null) {
+    return applyRuleOptimization(compiled.model, result, ruleName);
+  }
+  return _applyRuleWithHelpers(compiled.model, restored, updatedRule);
 }
 
 String? _describeOptimization(Parser source, Parser target) {

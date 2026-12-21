@@ -140,6 +140,23 @@ String detectImportFormat(String source) {
   return 'peg';
 }
 
+/// Generates a unique duplicate name based on [baseName] that does not collide
+/// with any name in [existingNames].
+///
+/// For example, `'Calc'` yields `'Calc Copy'`, then `'Calc Copy 2'`, `'Calc Copy 3'`.
+String generateUniqueCopyName(String baseName, Set<String> existingNames) {
+  final trimmed = baseName.trim().isEmpty ? 'Untitled' : baseName.trim();
+  final root = trimmed.replaceFirst(RegExp(r'\s+Copy(?:\s+\d+)?$'), '');
+  final base = root.isEmpty ? trimmed : root;
+  final first = '$base Copy';
+  if (!existingNames.contains(first)) return first;
+  var n = 2;
+  while (existingNames.contains('$base Copy $n')) {
+    n++;
+  }
+  return '$base Copy $n';
+}
+
 /// Sanitizes a grammar display name into a portable, safe download file stem.
 String sanitizeDownloadFilename(String raw) {
   final cleaned = raw
