@@ -176,15 +176,21 @@ String renderDependencyGraphSvg(
   LayoutSize sizeOf(String label) =>
       (width: math.max(70.0, label.length * 7.8 + 24.0), height: nodeHeight);
 
+  final vertexCount = graph.vertices.length;
   final strategy = switch (layout) {
-    DependencyLayoutKind.layered => const LayeredLayout<String>(
-      orientation: LayoutOrientation.topToBottom,
+    DependencyLayoutKind.layered => _FastLayeredLayout(
+      root:
+          depGraph.startRule != null &&
+              graph.vertices.contains(depGraph.startRule)
+          ? depGraph.startRule
+          : null,
       vertexDistance: 28,
       layerDistance: 48,
     ),
-    DependencyLayoutKind.stress => const StressLayout<String>(
+    DependencyLayoutKind.stress => StressLayout<String>(
       seed: 42,
       vertexDistance: 64,
+      iterations: vertexCount > 100 ? 40 : 100,
     ),
     DependencyLayoutKind.tree => TreeLayout<String>(
       roots:
@@ -213,8 +219,9 @@ String renderDependencyGraphSvg(
     packComponents: true,
     componentDirection: LayoutOrientation.leftToRight,
     removeOverlaps:
-        layout == DependencyLayoutKind.stress ||
-        layout == DependencyLayoutKind.radial,
+        (layout == DependencyLayoutKind.stress ||
+            layout == DependencyLayoutKind.radial) &&
+        vertexCount <= 150,
     normalize: true,
   );
 
@@ -509,3 +516,429 @@ String exportDependencyMermaid(DependencyGraphModel depGraph) {
 }
 
 String _fmt(double v) => v.toStringAsFixed(1);
+
+final class _LayerNode {
+  new({
+    this.vertex,
+    required this.rank,
+    required this.width,
+    required this.height,
+  });
+
+  final String? vertex;
+  final int rank;
+  final double width;
+  final double height;
+  final List<_LayerNode> preds = [];
+  final List<_LayerNode> succs = [];
+  int order = 0;
+  double x = 0;
+  double y = 0;
+}
+
+/// Fast Sugiyama-style layered layout that avoids super-cubic adjacent
+/// transposition passes so large grammars (200+ rules) lay out in milliseconds.
+final class _FastLayeredLayout extends GraphLayout<String> {
+  const new({this.root, this.vertexDistance = 28.0, this.layerDistance = 48.0});
+
+  final String? root;
+  final double vertexDistance;
+  final double layerDistance;
+
+  @override
+  LayoutResult<String> layoutComponent(LayoutInput<String> input) {
+    final allVertices = input.vertices.toList(growable: false);
+    final (sizes, _) = input.computeExtents(allVertices);
+    if (allVertices.isEmpty) return LayoutResult.empty<String>();
+    if (allVertices.length == 1) {
+      return LayoutResult<String>(
+        positions: {allVertices.first: const LayoutPoint(0, 0)},
+        vertexSizes: sizes,
+      );
+    }
+
+    final vertexSet = allVertices.toSet();
+    final (dagSucc, forwardEdges, reversedEdges) = _removeCyclesIterative(
+      allVertices,
+      vertexSet,
+      input.successorsOf,
+      root: root,
+    );
+    final ranks = _assignTightenedRanks(allVertices, dagSucc);
+
+    var maxRank = 0;
+    for (final r in ranks.values) {
+      if (r > maxRank) maxRank = r;
+    }
+
+    final layers = List<List<_LayerNode>>.generate(maxRank + 1, (_) => []);
+    final realNodes = <String, _LayerNode>{};
+    for (final v in allVertices) {
+      final sz = sizes[v]!;
+      final r = ranks[v]!;
+      final node = _LayerNode(
+        vertex: v,
+        rank: r,
+        width: sz.width,
+        height: sz.height,
+      );
+      realNodes[v] = node;
+      layers[r].add(node);
+    }
+
+    const maxDummyNodes = 2000;
+    var dummyCount = 0;
+    final dummyChains = <(String, String), List<_LayerNode>>{};
+    for (final u in allVertices) {
+      final uNode = realNodes[u]!;
+      final uRank = uNode.rank;
+      for (final v in dagSucc[u]!) {
+        final vNode = realNodes[v]!;
+        final vRank = vNode.rank;
+        final span = vRank - uRank;
+        if (span <= 0) continue;
+        if (span == 1 || dummyCount + span - 1 > maxDummyNodes) {
+          uNode.succs.add(vNode);
+          vNode.preds.add(uNode);
+        } else {
+          final chain = <_LayerNode>[];
+          var prev = uNode;
+          for (var r = uRank + 1; r < vRank; r++) {
+            final dummy = _LayerNode(rank: r, width: 6.0, height: 1.0);
+            layers[r].add(dummy);
+            prev.succs.add(dummy);
+            dummy.preds.add(prev);
+            chain.add(dummy);
+            prev = dummy;
+            dummyCount++;
+          }
+          prev.succs.add(vNode);
+          vNode.preds.add(prev);
+          dummyChains[(u, v)] = chain;
+        }
+      }
+    }
+
+    // Fast barycenter crossing-reduction sweeps: O(sweeps * (N log N + E)).
+    var totalNodes = 0;
+    for (final layer in layers) {
+      totalNodes += layer.length;
+      for (var i = 0; i < layer.length; i++) {
+        layer[i].order = i;
+      }
+    }
+    final sweeps = totalNodes > 300 ? 6 : 12;
+    for (var sweep = 0; sweep < sweeps; sweep++) {
+      if (sweep.isEven) {
+        for (var l = 1; l < layers.length; l++) {
+          _sortLayerByBarycenter(layers[l], usePredecessors: true);
+        }
+      } else {
+        for (var l = layers.length - 2; l >= 0; l--) {
+          _sortLayerByBarycenter(layers[l], usePredecessors: false);
+        }
+      }
+    }
+
+    // Assign vertical layer coordinates.
+    var currentY = 0.0;
+    var prevMaxH = 0.0;
+    for (var l = 0; l < layers.length; l++) {
+      final layer = layers[l];
+      var maxH = 0.0;
+      for (final node in layer) {
+        if (node.height > maxH) maxH = node.height;
+      }
+      if (l > 0) {
+        currentY += (prevMaxH + maxH) / 2.0 + layerDistance;
+      }
+      for (final node in layer) {
+        node.y = currentY;
+      }
+      prevMaxH = maxH;
+    }
+
+    // Assign overlap-free horizontal coordinates via centered barycenter passes.
+    for (final layer in layers) {
+      _packCentered(layer, vertexDistance);
+    }
+    for (var pass = 0; pass < 4; pass++) {
+      if (pass.isEven) {
+        for (var l = 1; l < layers.length; l++) {
+          _alignLayerHorizontally(
+            layers[l],
+            vertexDistance,
+            usePredecessors: true,
+          );
+        }
+      } else {
+        for (var l = layers.length - 2; l >= 0; l--) {
+          _alignLayerHorizontally(
+            layers[l],
+            vertexDistance,
+            usePredecessors: false,
+          );
+        }
+      }
+    }
+
+    final positions = <String, LayoutPoint>{
+      for (final v in allVertices)
+        v: LayoutPoint(realNodes[v]!.x, realNodes[v]!.y),
+    };
+    final edgeRoutes = <(String, String), List<LayoutPoint>>{};
+    for (final entry in dummyChains.entries) {
+      final edge = entry.key;
+      final reverseEdge = (edge.$2, edge.$1);
+      final hasForward = forwardEdges.contains(edge);
+      final hasReversed = reversedEdges.contains(reverseEdge);
+      if (hasForward && hasReversed) {
+        edgeRoutes[edge] = [
+          for (final n in entry.value) LayoutPoint(n.x - 6.0, n.y),
+        ];
+        edgeRoutes[reverseEdge] = [
+          for (final n in entry.value.reversed) LayoutPoint(n.x + 6.0, n.y),
+        ];
+      } else if (hasReversed) {
+        edgeRoutes[reverseEdge] = [
+          for (final n in entry.value.reversed) LayoutPoint(n.x, n.y),
+        ];
+      } else if (hasForward) {
+        edgeRoutes[edge] = [for (final n in entry.value) LayoutPoint(n.x, n.y)];
+      }
+    }
+
+    return LayoutResult<String>(
+      positions: positions,
+      edgeRoutes: edgeRoutes,
+      vertexSizes: sizes,
+    );
+  }
+}
+
+(Map<String, List<String>>, Set<(String, String)>, Set<(String, String)>)
+_removeCyclesIterative(
+  List<String> allVertices,
+  Set<String> vertexSet,
+  Iterable<String> Function(String) successorsOf, {
+  String? root,
+}) {
+  final dagSets = <String, Set<String>>{
+    for (final v in allVertices) v: <String>{},
+  };
+  final forward = <(String, String)>{};
+  final reversed = <(String, String)>{};
+  final inDegree = <String, int>{for (final v in allVertices) v: 0};
+  final adj = <String, List<String>>{};
+  for (final u in allVertices) {
+    final next = <String>[];
+    for (final v in successorsOf(u)) {
+      if (u == v || !vertexSet.contains(v)) continue;
+      next.add(v);
+      inDegree[v] = (inDegree[v] ?? 0) + 1;
+    }
+    adj[u] = next;
+  }
+
+  // Visit start rule first, then zero-in-degree roots, then remaining vertices.
+  final startOrder = <String>[
+    if (root != null && vertexSet.contains(root)) root,
+    for (final v in allVertices)
+      if (v != root && inDegree[v] == 0) v,
+    for (final v in allVertices)
+      if (v != root && inDegree[v] != 0) v,
+  ];
+
+  final visited = <String>{};
+  final onStack = <String>{};
+  final stack = <(String, int)>[];
+
+  for (final start in startOrder) {
+    if (!visited.add(start)) continue;
+    onStack.add(start);
+    stack.add((start, 0));
+    while (stack.isNotEmpty) {
+      final (u, idx) = stack.last;
+      final neighbors = adj[u]!;
+      if (idx >= neighbors.length) {
+        stack.removeLast();
+        onStack.remove(u);
+        continue;
+      }
+      stack[stack.length - 1] = (u, idx + 1);
+      final v = neighbors[idx];
+      if (onStack.contains(v)) {
+        dagSets[v]!.add(u);
+        reversed.add((u, v));
+      } else {
+        dagSets[u]!.add(v);
+        forward.add((u, v));
+        if (visited.add(v)) {
+          onStack.add(v);
+          stack.add((v, 0));
+        }
+      }
+    }
+  }
+
+  final dag = <String, List<String>>{
+    for (final entry in dagSets.entries)
+      entry.key: entry.value.toList(growable: false),
+  };
+  return (dag, forward, reversed);
+}
+
+Map<String, int> _assignTightenedRanks(
+  List<String> allVertices,
+  Map<String, List<String>> dagSucc,
+) {
+  final inDegree = <String, int>{for (final v in allVertices) v: 0};
+  final preds = <String, List<String>>{for (final v in allVertices) v: []};
+  for (final u in allVertices) {
+    for (final v in dagSucc[u]!) {
+      inDegree[v] = inDegree[v]! + 1;
+      preds[v]!.add(u);
+    }
+  }
+
+  final queue = Queue<String>();
+  for (final v in allVertices) {
+    if (inDegree[v] == 0) queue.add(v);
+  }
+  final rank = <String, int>{for (final v in allVertices) v: 0};
+  while (queue.isNotEmpty) {
+    final u = queue.removeFirst();
+    final nextRank = rank[u]! + 1;
+    for (final v in dagSucc[u]!) {
+      if (nextRank > rank[v]!) rank[v] = nextRank;
+      final remaining = inDegree[v]! - 1;
+      inDegree[v] = remaining;
+      if (remaining == 0) queue.add(v);
+    }
+  }
+
+  // Pull vertices closer to their successors to minimize long-edge spans.
+  for (var iter = 0; iter < 6; iter++) {
+    var improved = false;
+    for (final u in allVertices) {
+      final succs = dagSucc[u]!;
+      if (succs.isEmpty) continue;
+      var minSucc = 0x7fffffff;
+      for (final v in succs) {
+        final r = rank[v]!;
+        if (r < minSucc) minSucc = r;
+      }
+      final maxAllowed = minSucc - 1;
+      if (maxAllowed > rank[u]! && preds[u]!.length <= succs.length) {
+        rank[u] = maxAllowed;
+        improved = true;
+      }
+    }
+    if (!improved) break;
+  }
+
+  var minRank = 0x7fffffff;
+  for (final r in rank.values) {
+    if (r < minRank) minRank = r;
+  }
+  if (minRank != 0 && minRank < 0x7fffffff) {
+    for (final v in allVertices) {
+      rank[v] = rank[v]! - minRank;
+    }
+  }
+  return rank;
+}
+
+void _sortLayerByBarycenter(
+  List<_LayerNode> layer, {
+  required bool usePredecessors,
+}) {
+  if (layer.length <= 1) return;
+  final scores = List<double>.filled(layer.length, 0);
+  final indexed = List<int>.generate(layer.length, (i) => i);
+  for (var i = 0; i < layer.length; i++) {
+    final node = layer[i];
+    final neighbors = usePredecessors ? node.preds : node.succs;
+    var sum = 0.0;
+    var count = 0;
+    final targetRank = usePredecessors ? node.rank - 1 : node.rank + 1;
+    for (final n in neighbors) {
+      if (n.rank == targetRank) {
+        sum += n.order;
+        count++;
+      }
+    }
+    scores[i] = count == 0 ? i.toDouble() : sum / count;
+  }
+  indexed.sort((a, b) {
+    final cmp = scores[a].compareTo(scores[b]);
+    return cmp != 0 ? cmp : layer[a].order.compareTo(layer[b].order);
+  });
+  final reordered = [for (final idx in indexed) layer[idx]];
+  for (var i = 0; i < reordered.length; i++) {
+    reordered[i].order = i;
+    layer[i] = reordered[i];
+  }
+}
+
+void _packCentered(List<_LayerNode> layer, double gap) {
+  if (layer.isEmpty) return;
+  var cursor = 0.0;
+  for (var i = 0; i < layer.length; i++) {
+    final node = layer[i];
+    if (i > 0) cursor += gap;
+    node.x = cursor + node.width / 2.0;
+    cursor += node.width;
+  }
+  final center = cursor / 2.0;
+  for (final node in layer) {
+    node.x -= center;
+  }
+}
+
+void _alignLayerHorizontally(
+  List<_LayerNode> layer,
+  double gap, {
+  required bool usePredecessors,
+}) {
+  final n = layer.length;
+  if (n == 0) return;
+  final desired = List<double>.filled(n, 0);
+  for (var i = 0; i < n; i++) {
+    final node = layer[i];
+    final neighbors = usePredecessors ? node.preds : node.succs;
+    var sum = 0.0;
+    var count = 0;
+    final targetRank = usePredecessors ? node.rank - 1 : node.rank + 1;
+    for (final nb in neighbors) {
+      if (nb.rank == targetRank) {
+        sum += nb.x;
+        count++;
+      }
+    }
+    desired[i] = count == 0 ? node.x : sum / count;
+  }
+
+  // Left-to-right compaction preserving minimum inter-node spacing.
+  final leftX = List<double>.of(desired);
+  for (var i = 1; i < n; i++) {
+    final minSep = (layer[i - 1].width + layer[i].width) / 2.0 + gap;
+    if (leftX[i] < leftX[i - 1] + minSep) {
+      leftX[i] = leftX[i - 1] + minSep;
+    }
+  }
+
+  // Right-to-left compaction preserving minimum inter-node spacing.
+  final rightX = List<double>.of(desired);
+  for (var i = n - 2; i >= 0; i--) {
+    final minSep = (layer[i].width + layer[i + 1].width) / 2.0 + gap;
+    if (rightX[i] > rightX[i + 1] - minSep) {
+      rightX[i] = rightX[i + 1] - minSep;
+    }
+  }
+
+  // Averaging left- and right-biased placements stays strictly overlap-free.
+  for (var i = 0; i < n; i++) {
+    layer[i].x = (leftX[i] + rightX[i]) / 2.0;
+  }
+}

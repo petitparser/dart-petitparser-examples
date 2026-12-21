@@ -234,5 +234,161 @@ void main() {
       );
       check(suppClass.diagnostics).isNotEmpty;
     });
+
+    test(
+      'links FIRST and FOLLOW set entries back to owning production rules',
+      () {
+        final model = parsePeg('''
+        start = expr eof
+        expr = term (('+' / '-') term)*
+        term = factor (('*' / '/') factor)*
+        factor = '-' factor / primary
+        primary = '(' expr ')' / number
+        number = digit+
+        unused = '!' digit+
+      ''');
+        final compiled = compileGrammar(model);
+
+        final termAnalysis = compiled.analyzeRule('term');
+        check(termAnalysis).isNotNull();
+        final firstByLabel = {
+          for (final entry in termAnalysis!.firstEntries)
+            entry.label: entry.rules,
+        };
+        check(firstByLabel['"-"']).isNotNull().contains('factor');
+        check(firstByLabel['"("']).isNotNull().contains('primary');
+        check(firstByLabel['digit']).isNotNull().contains('number');
+        check(termAnalysis.firstSet)
+            .deepEquals([for (final e in termAnalysis.firstEntries) e.label]);
+
+        final followByLabel = {
+          for (final entry in termAnalysis.followEntries)
+            entry.label: entry.rules,
+        };
+        check(followByLabel['"+"']).isNotNull().contains('expr');
+        check(followByLabel['"-"']).isNotNull().contains('expr');
+        check(followByLabel['")"']).isNotNull().contains('primary');
+        check(followByLabel['eof']).isNotNull().contains('start');
+
+        // Also works for unreachable rules.
+        final unusedAnalysis = compiled.analyzeRule('unused');
+        check(unusedAnalysis).isNotNull();
+        final unusedFirst = {
+          for (final entry in unusedAnalysis!.firstEntries)
+            entry.label: entry.rules,
+        };
+        check(unusedFirst['"!"']).isNotNull().contains('unused');
+      },
+    );
+
+    test('findTerminalTokenInRule locates escaped literals, classes, builtins, and .end/.trim', () {
+      const source = r'''
+start = val.end()
+val = str / cls / ci / esc / builtins / trimmed
+str = '\\u' '\r\n' '\x27' '\uFEFF'
+cls = [^"\\] [\-+] [0-9A-Fa-f]
+ci = 'a'i 'select'i
+esc = '\\' '"'
+builtins = any digit letter word uppercase lowercase whitespace newline position
+trimmed = 'x'.trim()
+''';
+      final compiled = compileGrammar(parsePeg(source));
+
+      String? matchedText(String rule, String label) {
+        final hit = findTerminalTokenInRule(source, rule, label);
+        return hit == null ? null : source.substring(hit.start, hit.end);
+      }
+
+      // Verify actual FIRST/FOLLOW labels produced by analyzeRule match.
+      final strFirst = compiled.analyzeRule('str')!.firstEntries;
+      check(matchedText('str', strFirst.first.label)).equals(r"'\\u'");
+
+      final clsFirst = compiled.analyzeRule('cls')!.firstEntries;
+      check(matchedText('cls', clsFirst.first.label)).equals(r'[^"\\]');
+
+      check(matchedText('str', r"'\r\n'")).equals(r"'\r\n'");
+      check(matchedText('str', r'''"\'"''')).equals(r"'\x27'");
+      check(matchedText('str', '"\uFEFF"')).equals(r"'\uFEFF'");
+      check(matchedText('cls', '[+-]')).equals(r'[\-+]');
+      check(matchedText('cls', '[0-9A-Fa-f]')).equals('[0-9A-Fa-f]');
+      check(matchedText('ci', '"a" (case-insensitive)')).equals("'a'i");
+      check(matchedText('ci', "'select'i")).equals("'select'i");
+      check(matchedText('esc', r'"\\"')).equals(r"'\\'");
+      check(matchedText('esc', r'"\""')).equals('\'"\'');
+      check(matchedText('builtins', 'input')).equals('any');
+      check(matchedText('builtins', 'digit')).equals('digit');
+      check(matchedText('builtins', 'letter')).equals('letter');
+      check(matchedText('builtins', 'letter or digit')).equals('word');
+      check(matchedText('builtins', 'uppercase letter')).equals('uppercase');
+      check(matchedText('builtins', 'lowercase letter')).equals('lowercase');
+      check(matchedText('builtins', 'whitespace')).equals('whitespace');
+      check(matchedText('builtins', 'newline')).equals('newline');
+      check(matchedText('builtins', 'position')).equals('position');
+      // Fallbacks when eof/whitespace originate from .end() / .trim().
+      check(matchedText('start', 'eof')).equals('end');
+      check(matchedText('trimmed', 'whitespace')).equals('trim');
+    });
+
+    test('findRuleReferencesInRule returns exact locations and snippets', () {
+      const source = '''start = expr '+'
+  expr
+expr = digit / atom
+atom = 'x'
+digit = '0'
+wrap(item) = item ',' item
+''';
+      final startRefs = findRuleReferencesInRule(source, 'start', 'expr');
+      check(startRefs).length.equals(2);
+      check(startRefs[0].line).equals(0);
+      check(startRefs[0].column).equals(8);
+      check(source.substring(startRefs[0].start, startRefs[0].end))
+          .equals('expr');
+      check(startRefs[0].snippet).equals("start = expr '+'");
+      check(startRefs[1].line).equals(1);
+      check(startRefs[1].column).equals(2);
+      check(startRefs[1].snippet).equals('expr');
+
+      // Rule shadowing builtin name (`digit`) still matches.
+      final digitRefs = findRuleReferencesInRule(source, 'expr', 'digit');
+      check(digitRefs).length.equals(1);
+      check(digitRefs.single.line).equals(2);
+      check(digitRefs.single.column).equals(7);
+      check(digitRefs.single.snippet).equals('expr = digit / atom');
+
+      // Parameter references inside a parameterized rule body.
+      final paramRefs = findRuleReferencesInRule(source, 'wrap', 'item');
+      check(paramRefs).length.equals(2);
+      check(paramRefs[0].column).equals(13);
+      check(paramRefs[1].column).equals(22);
+
+      // Unknown rule returns empty list.
+      check(findRuleReferencesInRule(source, 'missing', 'expr')).isEmpty;
+      check(findRuleReferencesInRule(source, 'start', 'missing')).isEmpty;
+    });
+
+    test('findTerminalTokensInRule returns all matches and fallbacks', () {
+      const source = '''start = 'a'
+  / 'a'
+trimmed = 'x'.trim()
+''';
+      final aMatches = findTerminalTokensInRule(source, 'start', '"a"');
+      check(aMatches).length.equals(2);
+      check(aMatches[0].line).equals(0);
+      check(aMatches[0].column).equals(8);
+      check(aMatches[0].snippet).equals("start = 'a'");
+      check(aMatches[1].line).equals(1);
+      check(aMatches[1].column).equals(4);
+      check(aMatches[1].snippet).equals("/ 'a'");
+
+      final trimMatches = findTerminalTokensInRule(
+        source,
+        'trimmed',
+        'whitespace',
+      );
+      check(trimMatches).length.equals(1);
+      check(source.substring(trimMatches.single.start, trimMatches.single.end))
+          .equals('trim');
+      check(trimMatches.single.snippet).equals("trimmed = 'x'.trim()");
+    });
   });
 }

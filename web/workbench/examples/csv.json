@@ -1,0 +1,5 @@
+{
+  "name": "Csv",
+  "grammar": "// RFC 4180 Comma-Separated Values (CSV)\ngrammar Csv\n\nstart = row % newline eof\nrow = field % ','\nfield = quoted / unquoted\nquoted = '\"' ('\"\"' / [^\"])* '\"'\nunquoted = [^,\\r\\n]*\n",
+  "input": "language,year,paradigm\nSmalltalk,1980,object-oriented\nDart,2011,\"multi-paradigm, typed\"\n"
+}

@@ -1,0 +1,5 @@
+{
+  "name": "RegExp",
+  "grammar": "// Regular expression grammar with character classes and quantifiers\ngrammar RegExp\n\nescape = any.skip(before: '\\\\')\n\ndot = '.'\n\nstartAnchor = '^'\n\nendAnchor = '$'\n\nother = [^()!|&]\n\ncharClass = ('^'? charClassItems).skip(before: '[', after: ']')\n\ncharClassItems = charClassItem+\n\ncharClassEscapeClass = [sSdDwW].skip(before: '\\\\')\n\ncharClassChar = any.skip(before: '\\\\') / [^\\]]\n\ncharClassRange = charClassChar '-' charClassChar\n\ncharClassItem = charClassEscapeClass / charClassRange / charClassChar\n\ninteger = digit.plusString().trim()\n\nrange = (integer? (','.trim())? integer?).skip(before: '{', after: '}')\n\nstart = alternation.end()\n\nalternation = sequence %+ ('|' / '&')\n\nsequence = quantified*\n\nquantified = ('!'* atom) ('*' / '+' / '?' / range)*\n\natom =\n    '(' alternation ')'\n  / dot\n  / startAnchor\n  / endAnchor\n  / charClass\n  / escape\n  / other\n",
+  "input": "^[a-zA-Z_][a-zA-Z0-9_]{0,31}(\\.[0-9]+)?$"
+}

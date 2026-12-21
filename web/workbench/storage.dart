@@ -27,19 +27,25 @@ final class SavedEntry {
   };
 }
 
-/// Persisted IDE pane visibility and widths.
+/// Persisted IDE pane visibility and dimensions.
 final class LayoutPreferences {
   const new({
     required this.leftVisible,
     required this.rightVisible,
+    required this.bottomVisible,
     required this.leftWidthPx,
     required this.rightWidthPx,
+    required this.bottomHeightPx,
+    required this.playgroundInputHeightPx,
   });
 
   final bool leftVisible;
   final bool rightVisible;
+  final bool bottomVisible;
   final double leftWidthPx;
   final double rightWidthPx;
+  final double bottomHeightPx;
+  final double playgroundInputHeightPx;
 }
 
 /// Decoded payload from a `#g=` share URL.
@@ -61,13 +67,19 @@ LayoutPreferences? readLayoutPreferences() {
     if (decoded is! Map) return null;
     final leftVis = decoded['leftVisible'];
     final rightVis = decoded['rightVisible'];
+    final bottomVis = decoded['bottomVisible'];
     final leftW = decoded['leftWidth'];
     final rightW = decoded['rightWidth'];
+    final bottomH = decoded['bottomHeight'];
+    final pgH = decoded['playgroundInputHeight'];
     return LayoutPreferences(
       leftVisible: leftVis is bool ? leftVis : true,
       rightVisible: rightVis is bool ? rightVis : true,
+      bottomVisible: bottomVis is bool ? bottomVis : true,
       leftWidthPx: leftW is num ? leftW.toDouble().clamp(160, 480) : 230,
       rightWidthPx: rightW is num ? rightW.toDouble().clamp(280, 900) : 540,
+      bottomHeightPx: bottomH is num ? bottomH.toDouble().clamp(96, 600) : 190,
+      playgroundInputHeightPx: pgH is num ? pgH.toDouble().clamp(64, 600) : 120,
     );
   } on Object {
     return null;
@@ -82,8 +94,11 @@ void writeLayoutPreferences(LayoutPreferences prefs) {
       jsonEncode({
         'leftVisible': prefs.leftVisible,
         'rightVisible': prefs.rightVisible,
+        'bottomVisible': prefs.bottomVisible,
         'leftWidth': prefs.leftWidthPx.round(),
         'rightWidth': prefs.rightWidthPx.round(),
+        'bottomHeight': prefs.bottomHeightPx.round(),
+        'playgroundInputHeight': prefs.playgroundInputHeightPx.round(),
       }),
     );
   } on Object {

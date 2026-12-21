@@ -51,30 +51,66 @@ extension _SafeMouseCoords on MouseEvent {
   double get clientYDouble => _rawClientY.toDouble();
 }
 
+@JS('CSS.supports')
+external bool _cssSupports(String conditionText);
+
+bool _supportsAnchorPositioning() {
+  try {
+    return _cssSupports('position-area: block-end');
+  } on Object {
+    return false;
+  }
+}
+
 final class _WorkbenchApp {
+  final _app = document.getElementById('wb-app') as HTMLElement;
   final _workspace = document.getElementById('wb-workspace') as HTMLElement;
   final _sidebar = document.getElementById('wb-sidebar') as HTMLElement;
   final _inspector = document.getElementById('wb-inspector') as HTMLElement;
+  final _propertiesPane =
+      document.getElementById('wb-properties') as HTMLElement;
   final _drawerBackdrop =
       document.getElementById('wb-drawer-backdrop') as HTMLElement;
   final _resizerLeft = document.getElementById('resizer-left') as HTMLElement;
   final _resizerRight = document.getElementById('resizer-right') as HTMLElement;
+  final _resizerBottom =
+      document.getElementById('resizer-bottom') as HTMLElement;
+  final _resizerPlayground =
+      document.getElementById('resizer-playground') as HTMLElement;
+  final _playgroundPanel =
+      document.getElementById('wb-playground-panel') as HTMLElement;
+  final _pgInputWrap =
+      document.getElementById('wb-pg-input-wrap') as HTMLElement;
 
   final _toggleLeftBtn =
       document.getElementById('toggle-left-btn') as HTMLButtonElement;
+  final _toggleBottomBtn =
+      document.getElementById('toggle-bottom-btn') as HTMLButtonElement;
   final _toggleRightBtn =
       document.getElementById('toggle-right-btn') as HTMLButtonElement;
   final _closeLeftBtn =
       document.getElementById('close-left-btn') as HTMLButtonElement;
+  final _closeBottomBtn =
+      document.getElementById('close-bottom-btn') as HTMLButtonElement;
   final _closeRightBtn =
       document.getElementById('close-right-btn') as HTMLButtonElement;
 
+  final _menuFileBtn =
+      document.getElementById('menu-file-btn') as HTMLButtonElement;
+  final _menuFilePanel =
+      document.getElementById('menu-file-panel') as HTMLElement;
   final _menuNewBtn =
       document.getElementById('menu-new-btn') as HTMLButtonElement;
   final _menuOpenBtn =
       document.getElementById('menu-open-btn') as HTMLButtonElement;
   final _menuOpenPanel =
       document.getElementById('menu-open-panel') as HTMLElement;
+  final _menuExamplesBtn =
+      document.getElementById('menu-examples-btn') as HTMLButtonElement;
+  final _menuExamplesPanel =
+      document.getElementById('menu-examples-panel') as HTMLElement;
+  final _examplesMenuList =
+      document.getElementById('examples-menu-list') as HTMLElement;
   final _menuEditBtn =
       document.getElementById('menu-edit-btn') as HTMLButtonElement;
   final _menuEditPanel =
@@ -124,10 +160,27 @@ final class _WorkbenchApp {
   final _ruleFilter =
       document.getElementById('rule-filter') as HTMLInputElement;
   final _ruleList = document.getElementById('rule-list') as HTMLElement;
-  final _ruleProps =
-      document.getElementById('rule-properties') as HTMLDetailsElement;
   final _rulePropsName =
       document.getElementById('rule-props-name') as HTMLElement;
+  final _rulePropsMeta =
+      document.getElementById('rule-props-meta') as HTMLElement;
+  final _propsTabs = document.getElementById('props-tabs') as HTMLElement;
+  final _propsCountDeps =
+      document.getElementById('props-count-deps') as HTMLElement;
+  final _propsCountRefs =
+      document.getElementById('props-count-refs') as HTMLElement;
+  final _propsCountFirst =
+      document.getElementById('props-count-first') as HTMLElement;
+  final _propsCountFollow =
+      document.getElementById('props-count-follow') as HTMLElement;
+  final _propsCountProblems =
+      document.getElementById('props-count-problems') as HTMLElement;
+  final _propsCountOpt =
+      document.getElementById('props-count-opt') as HTMLElement;
+  final _propsCountParams =
+      document.getElementById('props-count-params') as HTMLElement;
+  final _propsCountCycle =
+      document.getElementById('props-count-cycle') as HTMLElement;
   final _rulePropsBody =
       document.getElementById('rule-props-body') as HTMLElement;
 
@@ -235,6 +288,7 @@ final class _WorkbenchApp {
   List<String>? _importedFileContents;
   String? _selectedRule;
   String? _lastRulePropsName;
+  String _activePropsTab = 'deps';
   String _currentGrammarName = 'Arithmetic';
   String? _savedName;
   String _exportKind = 'dart';
@@ -248,6 +302,7 @@ final class _WorkbenchApp {
   bool _dirtyRuleList = true;
   bool _dirtyRuleProps = true;
   bool _dirtyRailroad = true;
+  bool _railroadNeedsScroll = false;
   bool _dirtyDeps = true;
   bool _dirtyLinter = true;
   bool _dirtyOptimizer = true;
@@ -256,12 +311,16 @@ final class _WorkbenchApp {
   bool _dirtyPlaygroundSelection = false;
   bool _highlightQueued = false;
   int _depsRenderToken = 0;
+  int _exampleLoadToken = 0;
 
   // Layout & mobile drawer state.
   bool _leftVisible = true;
   bool _rightVisible = true;
+  bool _bottomVisible = true;
   double _leftWidthPx = 230;
   double _rightWidthPx = 540;
+  double _bottomHeightPx = 190;
+  double _pgInputHeightPx = 120;
   String? _mobileDrawer;
 
   // Undo / Redo history.
@@ -274,6 +333,7 @@ final class _WorkbenchApp {
   Timer? _lazyAnalysisTimer;
   Timer? _pgTimer;
   Timer? _toastTimer;
+  Timer? _submenuTimer;
 
   Future<void> start() async {
     _playgroundViews = PlaygroundViews(
@@ -294,6 +354,7 @@ final class _WorkbenchApp {
 
     _restoreLayout();
     _applyLayout();
+    _renderExamplesMenu();
     _wireMenus();
     _wireTabs();
     _wirePaneControls();
@@ -302,30 +363,395 @@ final class _WorkbenchApp {
     _wireEvents();
     _renderSavedList();
     if (!await _tryLoadFromHash() && !_tryRestoreLastSaved()) {
-      await _loadPreset('expr');
+      await _loadExample(defaultExampleId);
     }
     _resetHistory();
   }
 
-  void _closeMenus() {
-    _menuOpenPanel.hidden = true.toJS;
-    _menuOpenBtn.setAttribute('aria-expanded', 'false');
-    _menuEditPanel.hidden = true.toJS;
-    _menuEditBtn.setAttribute('aria-expanded', 'false');
-  }
-
-  void _toggleMenu(HTMLButtonElement btn, HTMLElement panel) {
-    final willOpen = btn.getAttribute('aria-expanded') != 'true';
-    _closeMenus();
-    if (willOpen) {
-      panel.hidden = false.toJS;
-      btn.setAttribute('aria-expanded', 'true');
+  bool _isPopoverOpen(HTMLElement popover) {
+    try {
+      return popover.matches(':popover-open');
+    } on Object {
+      return false;
     }
   }
 
+  void _hidePopoverSafe(HTMLElement popover) {
+    if (!_isPopoverOpen(popover)) return;
+    try {
+      popover.hidePopover();
+    } on Object {
+      // Ignore if already closed.
+    }
+  }
+
+  void _showPopoverSafe(
+    HTMLButtonElement trigger,
+    HTMLElement popover, {
+    required bool isSubmenu,
+  }) {
+    try {
+      if (!_isPopoverOpen(popover)) {
+        popover.showPopover();
+      }
+      if (!_supportsAnchorPositioning()) {
+        _positionPopoverFallback(trigger, popover, isSubmenu: isSubmenu);
+      }
+    } on Object {
+      // Ignore unsupported popover state transitions.
+    }
+  }
+
+  void _positionPopoverFallback(
+    HTMLButtonElement trigger,
+    HTMLElement popover, {
+    required bool isSubmenu,
+  }) {
+    final trigRect = trigger.getBoundingClientRect();
+    final popRect = popover.getBoundingClientRect();
+    final vw = window.innerWidth.toDouble();
+    final vh = window.innerHeight.toDouble();
+    const pad = 8.0;
+
+    double left;
+    double top;
+    if (isSubmenu) {
+      left = trigRect.right + 4;
+      top = trigRect.top - 4;
+      if (left + popRect.width > vw - pad) {
+        final leftAlt = trigRect.left - popRect.width - 4;
+        if (leftAlt >= pad) {
+          left = leftAlt;
+        } else {
+          left = math.min(trigRect.left + 16, vw - popRect.width - pad);
+          top = trigRect.bottom + 2;
+        }
+      }
+      if (top + popRect.height > vh - pad) {
+        top = math.max(pad, vh - popRect.height - pad);
+      }
+    } else {
+      left = trigRect.left;
+      top = trigRect.bottom + 4;
+      if (left + popRect.width > vw - pad) {
+        left = math.max(pad, vw - popRect.width - pad);
+      }
+      if (top + popRect.height > vh - pad) {
+        top = math.max(pad, trigRect.top - popRect.height - 4);
+      }
+    }
+    popover.style.left = '${math.max(pad, left)}px';
+    popover.style.top = '${math.max(pad, top)}px';
+  }
+
+  void _closeMenus() {
+    _submenuTimer?.cancel();
+    _hidePopoverSafe(_menuOpenPanel);
+    _hidePopoverSafe(_menuExamplesPanel);
+    _hidePopoverSafe(_menuFilePanel);
+    _hidePopoverSafe(_menuEditPanel);
+  }
+
+  void _renderExamplesMenu() {
+    final html = StringBuffer();
+    for (final category in ExampleCategory.values) {
+      final items = workbenchExamples
+          .where((e) => e.category == category)
+          .toList();
+      if (items.isEmpty) continue;
+      if (html.isNotEmpty) {
+        html.writeln('<hr class="wb-menu-divider" aria-hidden="true">');
+      }
+      html.writeln(
+        '<div class="wb-menu-section">${escapeHtmlText(category.label)}</div>',
+      );
+      for (final ex in items) {
+        html.writeln(
+          '<button type="button" class="wb-menu-item" role="menuitem" '
+          'data-example="${escapeHtmlAttr(ex.id)}">'
+          '<span>${escapeHtmlText(ex.title)}</span>'
+          '<span class="wb-menu-meta">${ex.ruleCount}</span>'
+          '</button>',
+        );
+      }
+    }
+    _examplesMenuList.innerHTML = html.toString().toJS;
+  }
+
+  List<HTMLButtonElement> _menuItemsIn(HTMLElement popover) {
+    final list = popover.querySelector('.wb-menu-list');
+    if (list == null) return const [];
+    final result = <HTMLButtonElement>[];
+    final buttons = list.querySelectorAll('button.wb-menu-item');
+    for (var i = 0; i < buttons.length; i++) {
+      final btn = buttons.item(i) as HTMLButtonElement;
+      if (btn.closest('.wb-menu-popover') != popover) continue;
+      if (!btn.disabled) result.add(btn);
+    }
+    return result;
+  }
+
+  void _focusFirstMenuItem(HTMLElement popover) {
+    final items = _menuItemsIn(popover);
+    if (items.isNotEmpty) items.first.focus();
+  }
+
+  void _wireMenuKeyboard(
+    HTMLElement popover,
+    HTMLButtonElement trigger, {
+    required bool isSubmenu,
+    void Function()? beforeOpen,
+  }) {
+    popover.addEventListener(
+      'beforetoggle',
+      ((Event raw) {
+        final e = raw as ToggleEvent;
+        if (e.newState == 'open') {
+          if (!isSubmenu) _submenuTimer?.cancel();
+          beforeOpen?.call();
+        }
+      }).toJS,
+    );
+
+    popover.addEventListener(
+      'toggle',
+      ((Event _) {
+        final open = _isPopoverOpen(popover);
+        trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+          if (!_supportsAnchorPositioning()) {
+            _positionPopoverFallback(trigger, popover, isSubmenu: isSubmenu);
+          }
+        } else {
+          _submenuTimer?.cancel();
+        }
+      }).toJS,
+    );
+
+    popover.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final e = raw as KeyboardEvent;
+        final items = _menuItemsIn(popover);
+        if (items.isEmpty) return;
+        final active = document.activeElement;
+        final idx = items.indexWhere((b) => b == active);
+
+        if (e.key == 'ArrowDown') {
+          e.preventDefault();
+          e.stopPropagation();
+          items[(idx + 1) % items.length].focus();
+        } else if (e.key == 'ArrowUp') {
+          e.preventDefault();
+          e.stopPropagation();
+          items[idx <= 0 ? items.length - 1 : idx - 1].focus();
+        } else if (e.key == 'Home') {
+          e.preventDefault();
+          e.stopPropagation();
+          items.first.focus();
+        } else if (e.key == 'End') {
+          e.preventDefault();
+          e.stopPropagation();
+          items.last.focus();
+        } else if (e.key == 'ArrowRight' &&
+            active != null &&
+            active.isA<HTMLButtonElement>() &&
+            active.hasAttribute('data-submenu')) {
+          e.preventDefault();
+          e.stopPropagation();
+          final triggerBtn = active as HTMLButtonElement;
+          final subId = triggerBtn.getAttribute('data-submenu');
+          final sub = subId == null
+              ? null
+              : document.getElementById(subId) as HTMLElement?;
+          if (sub != null) {
+            if (sub == _menuOpenPanel) _renderSavedList();
+            _showPopoverSafe(triggerBtn, sub, isSubmenu: true);
+            _focusFirstMenuItem(sub);
+          }
+        } else if (isSubmenu && (e.key == 'ArrowLeft' || e.key == 'Escape')) {
+          e.preventDefault();
+          e.stopPropagation();
+          _hidePopoverSafe(popover);
+          trigger.focus();
+        } else if (!isSubmenu && e.key == 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          _hidePopoverSafe(popover);
+          trigger.focus();
+        }
+      }).toJS,
+    );
+  }
+
   void _wireMenus() {
+    _wireMenuKeyboard(
+      _menuFilePanel,
+      _menuFileBtn,
+      isSubmenu: false,
+      beforeOpen: _renderSavedList,
+    );
+    _wireMenuKeyboard(
+      _menuEditPanel,
+      _menuEditBtn,
+      isSubmenu: false,
+      beforeOpen: _updateUndoRedoButtons,
+    );
+    _wireMenuKeyboard(
+      _menuOpenPanel,
+      _menuOpenBtn,
+      isSubmenu: true,
+      beforeOpen: _renderSavedList,
+    );
+    _wireMenuKeyboard(_menuExamplesPanel, _menuExamplesBtn, isSubmenu: true);
+
+    void openRootMenuAndFocusFirst(
+      HTMLButtonElement btn,
+      HTMLElement panel,
+      void Function()? beforeOpen,
+    ) {
+      if (!_isPopoverOpen(panel)) {
+        _closeMenus();
+        beforeOpen?.call();
+        _showPopoverSafe(btn, panel, isSubmenu: false);
+      }
+      _focusFirstMenuItem(panel);
+    }
+
+    _menuFileBtn.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final e = raw as KeyboardEvent;
+        if (e.key == 'ArrowDown') {
+          e.preventDefault();
+          openRootMenuAndFocusFirst(
+            _menuFileBtn,
+            _menuFilePanel,
+            _renderSavedList,
+          );
+        }
+      }).toJS,
+    );
+
+    _menuEditBtn.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final e = raw as KeyboardEvent;
+        if (e.key == 'ArrowDown') {
+          e.preventDefault();
+          openRootMenuAndFocusFirst(
+            _menuEditBtn,
+            _menuEditPanel,
+            _updateUndoRedoButtons,
+          );
+        }
+      }).toJS,
+    );
+
+    HTMLElement? hoverOpenedSubmenu;
+    var hoverOpenedAtMs = 0;
+
+    void openSubmenu(
+      HTMLButtonElement trigger,
+      HTMLElement panel, {
+      bool focusFirst = false,
+      bool fromHover = false,
+    }) {
+      _submenuTimer?.cancel();
+      if (panel == _menuOpenPanel) {
+        _hidePopoverSafe(_menuExamplesPanel);
+        _renderSavedList();
+      } else {
+        _hidePopoverSafe(_menuOpenPanel);
+      }
+      if (fromHover) {
+        hoverOpenedSubmenu = panel;
+        hoverOpenedAtMs = DateTime.now().millisecondsSinceEpoch;
+      } else if (hoverOpenedSubmenu == panel) {
+        hoverOpenedSubmenu = null;
+      }
+      _showPopoverSafe(trigger, panel, isSubmenu: true);
+      if (focusFirst) _focusFirstMenuItem(panel);
+    }
+
+    // Track submenu open state on pointerdown BEFORE native popover="auto"
+    // light-dismiss closes it on pointerup, so clicking an open submenu
+    // trigger cleanly toggles it closed instead of immediately reopening it.
+    void wireSubmenuTrigger(HTMLButtonElement trigger, HTMLElement panel) {
+      var wasOpenOnPointerDown = false;
+      trigger.addEventListener(
+        'pointerdown',
+        ((Event _) {
+          wasOpenOnPointerDown = _isPopoverOpen(panel);
+        }).toJS,
+      );
+      trigger.onClick.listen((event) {
+        event.stopPropagation();
+        final isKeyboardClick = event.detail == 0;
+        final wasOpen = isKeyboardClick
+            ? _isPopoverOpen(panel)
+            : wasOpenOnPointerDown;
+        wasOpenOnPointerDown = false;
+        final recentlyOpenedByHover =
+            !isKeyboardClick &&
+            hoverOpenedSubmenu == panel &&
+            DateTime.now().millisecondsSinceEpoch - hoverOpenedAtMs < 350;
+        if (wasOpen && !recentlyOpenedByHover) {
+          _hidePopoverSafe(panel);
+        } else {
+          openSubmenu(trigger, panel, focusFirst: isKeyboardClick);
+        }
+      });
+    }
+
+    wireSubmenuTrigger(_menuOpenBtn, _menuOpenPanel);
+    wireSubmenuTrigger(_menuExamplesBtn, _menuExamplesPanel);
+
+    // Hover preview for submenus on fine-pointer devices.
+    final canHover = window.matchMedia('(hover: hover)');
+    void wireSubmenuHover(HTMLButtonElement trigger, HTMLElement panel) {
+      trigger.addEventListener(
+        'pointerenter',
+        ((Event raw) {
+          if (!canHover.matches) return;
+          final pe = raw as PointerEvent;
+          if (pe.pointerType != 'mouse') return;
+          _submenuTimer?.cancel();
+          _submenuTimer = Timer(const Duration(milliseconds: 90), () {
+            if (_isPopoverOpen(_menuFilePanel)) {
+              openSubmenu(trigger, panel, fromHover: true);
+            }
+          });
+        }).toJS,
+      );
+      panel.addEventListener(
+        'pointerenter',
+        ((Event _) => _submenuTimer?.cancel()).toJS,
+      );
+    }
+
+    wireSubmenuHover(_menuOpenBtn, _menuOpenPanel);
+    wireSubmenuHover(_menuExamplesBtn, _menuExamplesPanel);
+
+    for (final plainItem in [_menuNewBtn, _menuImportBtn, _menuExportBtn]) {
+      plainItem.addEventListener(
+        'pointerenter',
+        ((Event raw) {
+          if (!canHover.matches) return;
+          final pe = raw as PointerEvent;
+          if (pe.pointerType != 'mouse') return;
+          _submenuTimer?.cancel();
+          _submenuTimer = Timer(const Duration(milliseconds: 140), () {
+            _hidePopoverSafe(_menuOpenPanel);
+            _hidePopoverSafe(_menuExamplesPanel);
+          });
+        }).toJS,
+      );
+    }
+
     _menuNewBtn.onClick.listen((_) {
       _closeMenus();
+      _exampleLoadToken++;
       _pushHistoryBeforeEdit();
       _setGrammarIdentity(null);
       _grammarEditor.value = newStarterGrammar;
@@ -333,18 +759,6 @@ final class _WorkbenchApp {
       _compileFromEditor(name: _currentGrammarName);
       _pushHistorySnapshot();
       _grammarNameInput.focus();
-    });
-
-    _menuOpenBtn.onClick.listen((event) {
-      event.stopPropagation();
-      _renderSavedList();
-      _toggleMenu(_menuOpenBtn, _menuOpenPanel);
-    });
-
-    _menuEditBtn.onClick.listen((event) {
-      event.stopPropagation();
-      _updateUndoRedoButtons();
-      _toggleMenu(_menuEditBtn, _menuEditPanel);
     });
 
     _editUndoBtn.onClick.listen((_) {
@@ -376,7 +790,7 @@ final class _WorkbenchApp {
       _refactorFormatGrammar();
     });
 
-    // Delegated clicks for saved grammars and example presets inside Open menu.
+    // Delegated clicks for saved grammars inside File → Open submenu.
     _menuOpenPanel.onClick.listen((event) {
       final target = event.target as Element?;
       if (target == null) return;
@@ -393,7 +807,16 @@ final class _WorkbenchApp {
           writeActiveSavedName(null);
           _setGrammarIdentity(null);
         }
+        final hadFocus = document.activeElement == delBtn;
         _renderSavedList();
+        if (hadFocus) {
+          final remaining = _menuItemsIn(_menuOpenPanel);
+          if (remaining.isNotEmpty) {
+            remaining.first.focus();
+          } else {
+            _menuOpenBtn.focus();
+          }
+        }
         _showToast('Deleted "$name"');
         return;
       }
@@ -405,6 +828,7 @@ final class _WorkbenchApp {
         final entry = readSavedEntries()[name];
         if (entry == null) return;
         _closeMenus();
+        _exampleLoadToken++;
         _pushHistoryBeforeEdit();
         writeActiveSavedName(name);
         _setGrammarIdentity(name);
@@ -413,16 +837,19 @@ final class _WorkbenchApp {
         _compileFromEditor(name: name);
         _pushHistorySnapshot();
         _showToast('Opened "$name"');
-        return;
       }
+    });
 
-      final presetBtn = target.closest('[data-preset]');
-      if (presetBtn != null) {
-        final key = presetBtn.getAttribute('data-preset') ?? '';
-        _closeMenus();
-        _pushHistoryBeforeEdit();
-        unawaited(_loadPresetAndPushHistory(key));
-      }
+    // Delegated clicks for curated JSON examples inside File → Examples submenu.
+    _menuExamplesPanel.onClick.listen((event) {
+      final target = event.target as Element?;
+      final btn = target?.closest('[data-example]');
+      if (btn == null) return;
+      final id = btn.getAttribute('data-example');
+      if (id == null || id.isEmpty) return;
+      _closeMenus();
+      _pushHistoryBeforeEdit();
+      unawaited(_loadExampleAndPushHistory(id));
     });
 
     _menuImportBtn.onClick.listen((_) {
@@ -442,29 +869,20 @@ final class _WorkbenchApp {
     });
 
     document.addEventListener(
-      'click',
-      ((Event event) {
-        final target = event.target as Element?;
-        if (target != null && target.closest('.wb-menu-wrap') != null) return;
-        _closeMenus();
-      }).toJS,
-    );
-
-    document.addEventListener(
       'keydown',
       ((Event event) {
         final keyEvent = event as KeyboardEvent;
-        if (keyEvent.key == 'Escape') {
-          _closeMenus();
-          if (_mobileDrawer != null) _closeMobileDrawer();
+        if (keyEvent.key == 'Escape' && _mobileDrawer != null) {
+          _closeMobileDrawer();
         }
       }).toJS,
     );
   }
 
-  Future<void> _loadPresetAndPushHistory(String key) async {
-    await _loadPreset(key);
-    _pushHistorySnapshot();
+  Future<void> _loadExampleAndPushHistory(String id) async {
+    if (await _loadExample(id)) {
+      _pushHistorySnapshot();
+    }
   }
 
   bool _isMobileViewport() => window.matchMedia('(max-width: 900px)').matches;
@@ -475,13 +893,19 @@ final class _WorkbenchApp {
   bool _isRightPaneVisible() =>
       _isMobileViewport() ? _mobileDrawer == 'right' : _rightVisible;
 
+  bool _isBottomPaneVisible() =>
+      _isMobileViewport() ? _mobileDrawer == 'bottom' : _bottomVisible;
+
   void _restoreLayout() {
     final prefs = readLayoutPreferences();
     if (prefs == null) return;
     _leftVisible = prefs.leftVisible;
     _rightVisible = prefs.rightVisible;
+    _bottomVisible = prefs.bottomVisible;
     _leftWidthPx = prefs.leftWidthPx;
     _rightWidthPx = prefs.rightWidthPx;
+    _bottomHeightPx = prefs.bottomHeightPx;
+    _pgInputHeightPx = prefs.playgroundInputHeightPx;
   }
 
   void _saveLayout() {
@@ -489,10 +913,37 @@ final class _WorkbenchApp {
       LayoutPreferences(
         leftVisible: _leftVisible,
         rightVisible: _rightVisible,
+        bottomVisible: _bottomVisible,
         leftWidthPx: _leftWidthPx,
         rightWidthPx: _rightWidthPx,
+        bottomHeightPx: _bottomHeightPx,
+        playgroundInputHeightPx: _pgInputHeightPx,
       ),
     );
+  }
+
+  double _maxBottomHeight() => math.max(140.0, window.innerHeight * 0.55);
+
+  double _maxPlaygroundInputHeight() {
+    final panelH = _playgroundPanel.getBoundingClientRect().height;
+    if (panelH > 0) {
+      final controls =
+          _playgroundPanel.querySelector('.wb-panel-controls') as HTMLElement?;
+      final controlsH = controls?.getBoundingClientRect().height ?? 36.0;
+      final resizerH = _resizerPlayground.getBoundingClientRect().height;
+      final splitH = math.max(0.0, panelH - controlsH - resizerH);
+      // Keep enough height for the Playground subtab bar and output area.
+      final minLowerH = math.min(120.0, splitH * 0.55);
+      return math.max(36.0, splitH - minLowerH);
+    }
+    return math.max(140.0, window.innerHeight * 0.45);
+  }
+
+  void _applyPlaygroundInputHeight() {
+    final maxH = _maxPlaygroundInputHeight();
+    final minH = math.min(64.0, maxH);
+    final clamped = _pgInputHeightPx.clamp(minH, maxH);
+    _pgInputWrap.style.setProperty('--wb-pg-input-height', '${clamped}px');
   }
 
   void _applyLayout() {
@@ -500,18 +951,28 @@ final class _WorkbenchApp {
     final maxRight = math.max(320.0, window.innerWidth - 320.0);
     final clampedLeft = _leftWidthPx.clamp(160.0, 480.0);
     final clampedRight = _rightWidthPx.clamp(280.0, maxRight);
+    final clampedBottom = _bottomHeightPx.clamp(96.0, _maxBottomHeight());
     _workspace.style.setProperty('--wb-left-width', '${clampedLeft}px');
     _workspace.style.setProperty('--wb-right-width', '${clampedRight}px');
+    _app.style.setProperty('--wb-bottom-height', '${clampedBottom}px');
+    _applyPlaygroundInputHeight();
 
     if (mobile) {
       _workspace.classList.remove('wb-left-hidden');
       _workspace.classList.remove('wb-right-hidden');
+      _app.classList.remove('wb-bottom-hidden');
       final leftOpen = _mobileDrawer == 'left';
       final rightOpen = _mobileDrawer == 'right';
+      final bottomOpen = _mobileDrawer == 'bottom';
       _sidebar.classList.toggle('wb-drawer-open', leftOpen);
       _inspector.classList.toggle('wb-drawer-open', rightOpen);
-      _drawerBackdrop.hidden = (!leftOpen && !rightOpen).toJS;
+      _propertiesPane.classList.toggle('wb-drawer-open', bottomOpen);
+      _drawerBackdrop.hidden = (!leftOpen && !rightOpen && !bottomOpen).toJS;
       _toggleLeftBtn.setAttribute('aria-pressed', leftOpen ? 'true' : 'false');
+      _toggleBottomBtn.setAttribute(
+        'aria-pressed',
+        bottomOpen ? 'true' : 'false',
+      );
       _toggleRightBtn.setAttribute(
         'aria-pressed',
         rightOpen ? 'true' : 'false',
@@ -520,12 +981,18 @@ final class _WorkbenchApp {
       _mobileDrawer = null;
       _sidebar.classList.remove('wb-drawer-open');
       _inspector.classList.remove('wb-drawer-open');
+      _propertiesPane.classList.remove('wb-drawer-open');
       _drawerBackdrop.hidden = true.toJS;
       _workspace.classList.toggle('wb-left-hidden', !_leftVisible);
       _workspace.classList.toggle('wb-right-hidden', !_rightVisible);
+      _app.classList.toggle('wb-bottom-hidden', !_bottomVisible);
       _toggleLeftBtn.setAttribute(
         'aria-pressed',
         _leftVisible ? 'true' : 'false',
+      );
+      _toggleBottomBtn.setAttribute(
+        'aria-pressed',
+        _bottomVisible ? 'true' : 'false',
       );
       _toggleRightBtn.setAttribute(
         'aria-pressed',
@@ -551,6 +1018,17 @@ final class _WorkbenchApp {
     if (_isLeftPaneVisible()) _flushLeftPane();
   }
 
+  void _toggleBottomPane() {
+    if (_isMobileViewport()) {
+      _mobileDrawer = _mobileDrawer == 'bottom' ? null : 'bottom';
+    } else {
+      _bottomVisible = !_bottomVisible;
+      _saveLayout();
+    }
+    _applyLayout();
+    if (_isBottomPaneVisible()) _flushRuleProperties();
+  }
+
   void _toggleRightPane() {
     if (_isMobileViewport()) {
       _mobileDrawer = _mobileDrawer == 'right' ? null : 'right';
@@ -564,12 +1042,22 @@ final class _WorkbenchApp {
 
   void _wirePaneControls() {
     _toggleLeftBtn.onClick.listen((_) => _toggleLeftPane());
+    _toggleBottomBtn.onClick.listen((_) => _toggleBottomPane());
     _toggleRightBtn.onClick.listen((_) => _toggleRightPane());
     _closeLeftBtn.onClick.listen((_) {
       if (_isMobileViewport()) {
         _closeMobileDrawer();
       } else {
         _leftVisible = false;
+        _saveLayout();
+        _applyLayout();
+      }
+    });
+    _closeBottomBtn.onClick.listen((_) {
+      if (_isMobileViewport()) {
+        _closeMobileDrawer();
+      } else {
+        _bottomVisible = false;
         _saveLayout();
         _applyLayout();
       }
@@ -590,12 +1078,47 @@ final class _WorkbenchApp {
       ((Event _) {
         _applyLayout();
         if (_isLeftPaneVisible()) _flushLeftPane();
+        if (_isBottomPaneVisible()) _flushRuleProperties();
         if (_isRightPaneVisible()) _flushActiveInspectorTab();
       }).toJS,
     );
 
     _wireResizer(_resizerLeft, isLeft: true);
     _wireResizer(_resizerRight, isLeft: false);
+    _wireVerticalResizer(
+      _resizerBottom,
+      measureHeight: () => _propertiesPane.getBoundingClientRect().height,
+      onDelta: (startHeight, dy) {
+        _bottomHeightPx = (startHeight - dy).clamp(96.0, _maxBottomHeight());
+        _applyLayout();
+      },
+      onKeyStep: (step) {
+        _bottomHeightPx = (_bottomHeightPx + step).clamp(
+          96.0,
+          _maxBottomHeight(),
+        );
+        _applyLayout();
+        _saveLayout();
+      },
+    );
+    _wireVerticalResizer(
+      _resizerPlayground,
+      measureHeight: () => _pgInputWrap.getBoundingClientRect().height,
+      onDelta: (startHeight, dy) {
+        final maxH = _maxPlaygroundInputHeight();
+        final minH = math.min(64.0, maxH);
+        _pgInputHeightPx = (startHeight + dy).clamp(minH, maxH);
+        _applyPlaygroundInputHeight();
+      },
+      onKeyStep: (step) {
+        // ArrowUp shrinks input (negative), ArrowDown grows input (positive).
+        final maxH = _maxPlaygroundInputHeight();
+        final minH = math.min(64.0, maxH);
+        _pgInputHeightPx = (_pgInputHeightPx - step).clamp(minH, maxH);
+        _applyPlaygroundInputHeight();
+        _saveLayout();
+      },
+    );
   }
 
   void _wireResizer(HTMLElement handle, {required bool isLeft}) {
@@ -687,6 +1210,77 @@ final class _WorkbenchApp {
     );
   }
 
+  void _wireVerticalResizer(
+    HTMLElement handle, {
+    required double Function() measureHeight,
+    required void Function(double startHeight, double dy) onDelta,
+    required void Function(double step) onKeyStep,
+  }) {
+    var dragging = false;
+    var pointerId = -1;
+    var startY = 0.0;
+    var startHeight = 0.0;
+
+    handle.addEventListener(
+      'pointerdown',
+      ((Event raw) {
+        final event = raw as PointerEvent;
+        if (event.button != 0) return;
+        event.preventDefault();
+        dragging = true;
+        pointerId = event.pointerId;
+        startY = event.clientYDouble;
+        startHeight = measureHeight();
+        handle.classList.add('wb-resizing');
+        try {
+          handle.setPointerCapture(pointerId);
+        } on Object {
+          // Ignore unsupported pointer capture.
+        }
+      }).toJS,
+    );
+
+    handle.addEventListener(
+      'pointermove',
+      ((Event raw) {
+        if (!dragging) return;
+        final event = raw as PointerEvent;
+        onDelta(startHeight, event.clientYDouble - startY);
+      }).toJS,
+    );
+
+    void finishDrag(Event _) {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove('wb-resizing');
+      try {
+        if (pointerId >= 0) handle.releasePointerCapture(pointerId);
+      } on Object {
+        // Ignore release errors.
+      }
+      pointerId = -1;
+      _saveLayout();
+    }
+
+    handle.addEventListener('pointerup', finishDrag.toJS);
+    handle.addEventListener('pointercancel', finishDrag.toJS);
+
+    handle.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final event = raw as KeyboardEvent;
+        final step = event.shiftKey ? 40.0 : 16.0;
+        if (event.key == 'ArrowUp') {
+          event.preventDefault();
+          onKeyStep(step);
+        } else if (event.key == 'ArrowDown') {
+          event.preventDefault();
+          onKeyStep(-step);
+        }
+      }).toJS,
+    );
+  }
+
   /// Light-dismisses modal dialogs ONLY when clicking directly on the dialog
   /// backdrop (`event.target == dlg`), preventing native `<select>` popups
   /// extending past the dialog bounds from accidentally closing the dialog.
@@ -725,11 +1319,8 @@ final class _WorkbenchApp {
       }
       final name = item.getAttribute('data-rule');
       if (name == null) return;
-      final wasSelected = name == _selectedRule;
       _selectRule(name);
-      if (_isMobileViewport() &&
-          event.detail == 1 &&
-          (!_ruleProps.open || wasSelected)) {
+      if (_isMobileViewport() && event.detail == 1) {
         _closeMobileDrawer();
       }
     });
@@ -743,16 +1334,71 @@ final class _WorkbenchApp {
       _startInlineRename(item, name);
     });
 
-    // Production properties expando links (cycle rules & linter shortcut).
-    _rulePropsBody.onClick.listen((event) {
+    // Bottom Properties panel links (apply optimization, location chips,
+    // FIRST/FOLLOW terminals, rule jumps, and problems shortcut in header).
+    _propertiesPane.onClick.listen((event) {
       final target = event.target as Element?;
       if (target == null) return;
+
+      final applyBtn = target.closest('[data-opt-apply]');
+      if (applyBtn != null) {
+        final ruleName = applyBtn.getAttribute('data-opt-apply');
+        if (ruleName != null) _applyRuleOptimization(ruleName);
+        return;
+      }
+
+      final locEl = target.closest('[data-editor-start]');
+      if (locEl != null) {
+        final start = int.tryParse(
+          locEl.getAttribute('data-editor-start') ?? '',
+        );
+        final end = int.tryParse(locEl.getAttribute('data-editor-end') ?? '');
+        final line = int.tryParse(locEl.getAttribute('data-editor-line') ?? '');
+        if (start != null && end != null && line != null) {
+          final jumpRule = locEl.getAttribute('data-jump-rule');
+          _jumpToEditorSpan(
+            start,
+            end,
+            line,
+            selectRuleName: jumpRule != null && jumpRule.isNotEmpty
+                ? jumpRule
+                : null,
+          );
+        }
+        return;
+      }
+
+      final termEl = target.closest('[data-term-rules]');
+      if (termEl != null) {
+        final rawRules = termEl.getAttribute('data-term-rules') ?? '';
+        final rules = [
+          for (final r in rawRules.split(','))
+            if (r.isNotEmpty && _model?.ruleByName(r) != null) r,
+        ];
+        if (rules.isEmpty) return;
+        final label = termEl.getAttribute('data-term-label') ?? '';
+        var chosen = rules.first;
+        if (rules.length > 1 && _selectedRule != null) {
+          final currentIdx = rules.indexOf(_selectedRule!);
+          if (currentIdx >= 0) {
+            chosen = rules[(currentIdx + 1) % rules.length];
+          }
+        }
+        _selectRule(chosen, revealInEditor: true, focusEditorRule: false);
+        _highlightTerminalInEditor(chosen, label);
+        if (rules.length > 1) {
+          _showToast('Jumped to $chosen (${rules.join(', ')})');
+        }
+        return;
+      }
+
       final ruleEl = target.closest('[data-rule]');
       if (ruleEl != null) {
         final name = ruleEl.getAttribute('data-rule');
         if (name != null) _selectRule(name);
         return;
       }
+
       final tabEl = target.closest('[data-open-tab]');
       if (tabEl != null) {
         final tab = tabEl.getAttribute('data-open-tab');
@@ -814,16 +1460,7 @@ final class _WorkbenchApp {
       final applyBtn = target.closest('[data-opt-apply]');
       if (applyBtn != null) {
         final ruleName = applyBtn.getAttribute('data-opt-apply');
-        final currentModel = _model;
-        final opt = _optimization;
-        if (ruleName == null || currentModel == null || opt == null) return;
-        final updated = applyRuleOptimization(currentModel, opt, ruleName);
-        if (updated == currentModel) return;
-        _pushHistoryBeforeEdit();
-        _applyModel(updated);
-        _pushHistorySnapshot();
-        _autoSave();
-        _showToast('Applied optimization to "$ruleName"');
+        if (ruleName != null) _applyRuleOptimization(ruleName);
         return;
       }
       final link = target.closest('[data-rule]');
@@ -993,11 +1630,10 @@ final class _WorkbenchApp {
       _dirtyRuleList = false;
       _renderRuleList();
     }
-    _flushRuleProperties();
   }
 
   void _flushRuleProperties() {
-    if (!_isLeftPaneVisible() || !_ruleProps.open || !_dirtyRuleProps) return;
+    if (!_isBottomPaneVisible() || !_dirtyRuleProps) return;
     _dirtyRuleProps = false;
     _renderRuleProperties();
   }
@@ -1009,6 +1645,8 @@ final class _WorkbenchApp {
         if (_dirtyRailroad) {
           _dirtyRailroad = false;
           _renderRailroad(scrollToSelected: true);
+        } else if (_railroadNeedsScroll && _selectedRule != null) {
+          _syncRailroadSelection(_selectedRule!, scrollToSelected: true);
         }
       case 'deps':
         if (_dirtyDeps) {
@@ -1031,6 +1669,7 @@ final class _WorkbenchApp {
           _renderExamples();
         }
       case 'playground':
+        _applyPlaygroundInputHeight();
         if (_dirtyPlayground) {
           _dirtyPlayground = false;
           _dirtyPlaygroundSelection = false;
@@ -1114,6 +1753,28 @@ final class _WorkbenchApp {
       final kind = btn?.getAttribute('data-export');
       if (kind != null) _openExportTab(kind);
     });
+
+    _propsTabs.onClick.listen((event) {
+      final btn = (event.target as Element?)?.closest('[data-prop-tab]');
+      final tab = btn?.getAttribute('data-prop-tab');
+      if (tab != null) _activatePropsTab(tab);
+    });
+  }
+
+  void _activatePropsTab(String tab) {
+    _activePropsTab = tab;
+    _syncPropsTabButtons();
+    _renderRuleProperties(preserveScroll: false);
+  }
+
+  void _syncPropsTabButtons() {
+    final tabs = _propsTabs.querySelectorAll('[data-prop-tab]');
+    for (var i = 0; i < tabs.length; i++) {
+      final el = tabs.item(i) as HTMLElement;
+      final active = el.getAttribute('data-prop-tab') == _activePropsTab;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
   }
 
   void _wireEvents() {
@@ -1249,13 +1910,6 @@ final class _WorkbenchApp {
       _dirtyRuleList = false;
       _renderRuleList();
     });
-
-    _ruleProps.addEventListener(
-      'toggle',
-      ((Event _) {
-        if (_ruleProps.open) _flushRuleProperties();
-      }).toJS,
-    );
 
     _dgLayout.onChange.listen((_) {
       _dirtyDeps = false;
@@ -1545,6 +2199,47 @@ final class _WorkbenchApp {
     }
   }
 
+  void _jumpToEditorSpan(
+    int start,
+    int end,
+    int line, {
+    String? selectRuleName,
+  }) {
+    if (selectRuleName != null &&
+        selectRuleName != _selectedRule &&
+        _model?.ruleByName(selectRuleName) != null) {
+      _selectRule(selectRuleName, revealInEditor: true, focusEditorRule: false);
+    }
+    const lineHeight = 20.0;
+    final targetY = (line * lineHeight - _grammarEditor.clientHeight / 3).clamp(
+      0.0,
+      double.infinity,
+    );
+    _grammarEditor.scrollTop = targetY;
+    _grammarHighlight.scrollTop = targetY;
+    _grammarEditor.focus();
+    final maxLen = _grammarEditor.value.length;
+    final s = start.clamp(0, maxLen);
+    final e = end.clamp(s, maxLen);
+    _grammarEditor.setSelectionRange(s, e);
+  }
+
+  /// Selects the first occurrence of [terminalLabel] inside [ruleName]'s body
+  /// in the grammar editor, falling back to focusing the rule name itself.
+  void _highlightTerminalInEditor(String ruleName, String terminalLabel) {
+    final match = findTerminalTokenInRule(
+      _grammarEditor.value,
+      ruleName,
+      terminalLabel,
+      definitions: _ruleDefinitionsForEditor(),
+    );
+    if (match != null) {
+      _jumpToEditorSpan(match.start, match.end, match.line);
+      return;
+    }
+    _revealRuleInEditor(ruleName, focusRule: true);
+  }
+
   void _highlightInputRange(int start, int stop) {
     final len = _pgInput.value.length;
     final s = start.clamp(0, len);
@@ -1653,75 +2348,25 @@ final class _WorkbenchApp {
     _savedList.innerHTML = html.toString().toJS;
   }
 
-  Future<void> _loadPreset(String key) async {
-    switch (key) {
-      case 'json':
-        final model = await importGrammarAsync(
-          rawSource: jsonDartPreset,
-          format: 'dart',
-        );
-        _pgInput.value = presetSamples['json'] ?? '';
-        _setGrammarIdentity(null);
-        _currentGrammarName = model.name;
-        _applyModel(model);
-      case 'math':
-        final model = await importGrammarAsync(
-          rawSource: mathDartPreset,
-          format: 'dart',
-        );
-        _pgInput.value = presetSamples['math'] ?? '';
-        _setGrammarIdentity(null);
-        _currentGrammarName = model.name;
-        _applyModel(model);
-      case 'abnf-date':
-        final model = await importGrammarAsync(
-          rawSource: abnfDatePreset,
-          format: 'abnf',
-          abnfName: 'Rfc3339Date',
-        );
-        _pgInput.value = presetSamples['abnf-date'] ?? '';
-        _setGrammarIdentity(null);
-        _currentGrammarName = model.name;
-        _applyModel(model);
-      case 'antlr-expr':
-        final model = await importGrammarAsync(
-          rawSource: antlrExprPreset,
-          format: 'antlr',
-        );
-        _pgInput.value = presetSamples['antlr-expr'] ?? '';
-        _setGrammarIdentity(null);
-        _currentGrammarName = model.name;
-        _applyModel(model);
-      case 'expr':
-        _setGrammarIdentity(null);
-        _currentGrammarName = 'Arithmetic';
-        _grammarEditor.value = exprPreset;
-        _pgInput.value = presetSamples['expr'] ?? '';
-        _compileFromEditor(name: _currentGrammarName);
-      case 'uri':
-        _setGrammarIdentity(null);
-        _currentGrammarName = 'Uri';
-        _grammarEditor.value = uriPreset;
-        _pgInput.value = presetSamples['uri'] ?? '';
-        _compileFromEditor(name: _currentGrammarName);
-      case 'csv':
-        _setGrammarIdentity(null);
-        _currentGrammarName = 'Csv';
-        _grammarEditor.value = csvPreset;
-        _pgInput.value = presetSamples['csv'] ?? '';
-        _compileFromEditor(name: _currentGrammarName);
-      case 'sexp':
-        _setGrammarIdentity(null);
-        _currentGrammarName = 'SExp';
-        _grammarEditor.value = sexpPreset;
-        _pgInput.value = presetSamples['sexp'] ?? '';
-        _compileFromEditor(name: _currentGrammarName);
-      case 'leftrec':
-        _setGrammarIdentity(null);
-        _currentGrammarName = 'LeftRecursion';
-        _grammarEditor.value = leftRecPreset;
-        _pgInput.value = presetSamples['leftrec'] ?? '';
-        _compileFromEditor(name: _currentGrammarName);
+  Future<bool> _loadExample(String id) async {
+    final token = ++_exampleLoadToken;
+    final meta = exampleById(id);
+    if (meta == null) return false;
+    try {
+      final loaded = await loadWorkbenchExample(id);
+      if (token != _exampleLoadToken) return false;
+      _setGrammarIdentity(null);
+      _currentGrammarName = loaded.name;
+      _grammarEditor.value = loaded.grammar;
+      _pgInput.value = loaded.input;
+      _compileFromEditor(name: _currentGrammarName);
+      _showToast('Loaded ${meta.title}');
+      return true;
+    } on Object catch (error) {
+      if (token == _exampleLoadToken) {
+        _showToast('Could not load ${meta.title}: $error');
+      }
+      return false;
     }
   }
 
@@ -1860,6 +2505,7 @@ final class _WorkbenchApp {
     _dirtyRuleList = true;
     _dirtyRuleProps = true;
     _dirtyRailroad = true;
+    _railroadNeedsScroll = true;
     _dirtyDeps = true;
     _dirtyLinter = true;
     _dirtyOptimizer = true;
@@ -1868,13 +2514,32 @@ final class _WorkbenchApp {
     _dirtyPlaygroundSelection = false;
 
     _flushLeftPane();
+    _flushRuleProperties();
     _flushActiveInspectorTab();
   }
 
   OptimizationResult? _ensureOptimization() {
     final compiled = _compiled;
     if (compiled == null) return null;
-    return _optimization ??= optimizeGrammar(compiled);
+    final opt = _optimization ??= optimizeGrammar(compiled);
+    final diffCount = opt.ruleDiffs.where((d) => d.changed).length;
+    final delta = opt.beforeNodeCount - opt.afterNodeCount;
+    _optBadge.textContent = '$diffCount';
+    _optBadge.className = 'wb-pill ${delta > 0 ? 'wb-pill-ok' : ''}';
+    return opt;
+  }
+
+  void _applyRuleOptimization(String ruleName) {
+    final currentModel = _model;
+    final opt = _ensureOptimization();
+    if (currentModel == null || opt == null) return;
+    final updated = applyRuleOptimization(currentModel, opt, ruleName);
+    if (updated == currentModel) return;
+    _pushHistoryBeforeEdit();
+    _applyModel(updated);
+    _pushHistorySnapshot();
+    _autoSave();
+    _showToast('Applied optimization to "$ruleName"');
   }
 
   void _renderDiagnostics(List<ImportDiagnostic> diagnostics) {
@@ -2166,7 +2831,7 @@ final class _WorkbenchApp {
       }
 
       _lazyAnalysisTimer?.cancel();
-      final needsRuleProps = _isLeftPaneVisible() && _ruleProps.open;
+      final needsRuleProps = _isBottomPaneVisible();
       final tab = _activeInspectorTabName();
       final needsInspector =
           _isRightPaneVisible() && (tab == 'examples' || tab == 'playground');
@@ -2200,7 +2865,10 @@ final class _WorkbenchApp {
   }
 
   void _syncRailroadSelection(String name, {bool scrollToSelected = false}) {
-    if (_dirtyRailroad) return;
+    if (_dirtyRailroad) {
+      if (scrollToSelected) _railroadNeedsScroll = true;
+      return;
+    }
     _railroadOutput
         .querySelector('.rr-rule-selected')
         ?.classList
@@ -2215,17 +2883,46 @@ final class _WorkbenchApp {
         break;
       }
     }
-    if (scrollToSelected &&
-        targetSection != null &&
-        _isRightPaneVisible() &&
-        _activeInspectorTabName() == 'railroad') {
-      final canvasRect = _railroadOutput.getBoundingClientRect();
-      final sectionRect = targetSection.getBoundingClientRect();
-      if (sectionRect.top < canvasRect.top ||
-          sectionRect.bottom > canvasRect.bottom) {
-        targetSection.scrollIntoView();
+    if (!scrollToSelected || targetSection == null) return;
+    if (_isRightPaneVisible() && _activeInspectorTabName() == 'railroad') {
+      if (_scrollRailroadSectionIntoView(targetSection)) {
+        _railroadNeedsScroll = false;
+      } else {
+        _railroadNeedsScroll = true;
       }
+    } else {
+      _railroadNeedsScroll = true;
     }
+  }
+
+  bool _scrollRailroadSectionIntoView(Element targetSection) {
+    final canvasRect = _railroadOutput.getBoundingClientRect();
+    if (canvasRect.height <= 0 || canvasRect.width <= 0) return false;
+    final box = targetSection.querySelector('rect.rr-rule-bg') ?? targetSection;
+    final sectionRect = box.getBoundingClientRect();
+    if (sectionRect.height <= 0 && sectionRect.width <= 0) return false;
+    const margin = 16.0;
+
+    if (sectionRect.top < canvasRect.top + margin ||
+        sectionRect.bottom > canvasRect.bottom - margin) {
+      final relTop =
+          sectionRect.top - canvasRect.top + _railroadOutput.scrollTop;
+      final desiredTop = sectionRect.height < canvasRect.height
+          ? relTop - (canvasRect.height - sectionRect.height) / 3.0
+          : relTop - margin;
+      _railroadOutput.scrollTop = desiredTop.clamp(0.0, double.infinity);
+    }
+
+    final relLeft =
+        sectionRect.left - canvasRect.left + _railroadOutput.scrollLeft;
+    if (_railroadOutput.scrollLeft > relLeft - margin ||
+        _railroadOutput.scrollLeft + canvasRect.width < relLeft + 120.0) {
+      _railroadOutput.scrollLeft = (relLeft - margin).clamp(
+        0.0,
+        double.infinity,
+      );
+    }
+    return true;
   }
 
   void _syncDependencyGraphSelection(String name) {
@@ -2371,7 +3068,15 @@ final class _WorkbenchApp {
     _rulePropsName.title = label;
   }
 
-  void _renderRuleProperties() {
+  void _setPropsTabHidden(String tabName, bool hidden) {
+    final btn =
+        _propsTabs.querySelector('[data-prop-tab="$tabName"]') as HTMLElement?;
+    if (btn != null) {
+      btn.hidden = hidden.toJS;
+    }
+  }
+
+  void _renderRuleProperties({bool preserveScroll = true}) {
     final compiled = _compiled;
     final depGraph = _depGraph;
     final name = _selectedRule;
@@ -2379,6 +3084,23 @@ final class _WorkbenchApp {
     if (compiled == null || name == null || rule == null) {
       _lastRulePropsName = null;
       _updateRulePropsHeader(null);
+      _rulePropsMeta.innerHTML = ''.toJS;
+      _propsCountDeps.textContent = '0';
+      _propsCountRefs.textContent = '0';
+      _propsCountFirst.textContent = '0';
+      _propsCountFollow.textContent = '0';
+      _propsCountProblems.textContent = '0';
+      _propsCountProblems.className = 'wb-pill';
+      _propsCountOpt.textContent = '–';
+      _propsCountOpt.className = 'wb-pill';
+      _propsCountParams.textContent = '0';
+      _propsCountCycle.textContent = '0';
+      _setPropsTabHidden('params', true);
+      _setPropsTabHidden('cycle', true);
+      if (_activePropsTab == 'params' || _activePropsTab == 'cycle') {
+        _activePropsTab = 'deps';
+      }
+      _syncPropsTabButtons();
       _rulePropsBody.innerHTML =
           '<p class="wb-muted wb-rule-props-empty">Select a production.</p>'
               .toJS;
@@ -2395,44 +3117,76 @@ final class _WorkbenchApp {
     final isUnreachable = depGraph?.unreachableRules.contains(name) == true;
     final isCycle = depGraph?.cycleRules.contains(name) == true;
 
-    var ruleErrorCount = 0;
-    var ruleWarnCount = 0;
+    // Collect per-rule lint counts in one pass for header, tabs, and rows.
+    final errorsByRule = <String, int>{};
+    final warningsByRule = <String, int>{};
+    final ruleProblems = <LinterIssue>[];
     for (final issue in compiled.lintIssues) {
+      final owner = compiled.owningRuleOf(issue.parser);
+      if (owner == null) continue;
+      if (owner == name) {
+        ruleProblems.add(issue);
+      }
       if (issue.type == LinterType.info) continue;
-      if (compiled.owningRuleOf(issue.parser) != name) continue;
       if (issue.type == LinterType.error) {
-        ruleErrorCount++;
+        errorsByRule[owner] = (errorsByRule[owner] ?? 0) + 1;
       } else {
-        ruleWarnCount++;
+        warningsByRule[owner] = (warningsByRule[owner] ?? 0) + 1;
       }
     }
+    int severityRank(LinterType type) => switch (type) {
+      LinterType.error => 0,
+      LinterType.warning => 1,
+      LinterType.info => 2,
+    };
+    ruleProblems.sort(
+      (a, b) => severityRank(a.type).compareTo(severityRank(b.type)),
+    );
+    final ruleErrorCount = errorsByRule[name] ?? 0;
+    final ruleWarnCount = warningsByRule[name] ?? 0;
     final lintCount = ruleErrorCount + ruleWarnCount;
 
-    final flags = <String>[];
+    // Header metadata badges (status flags, generic, return type).
+    final meta = StringBuffer();
+    final generic = rule.generic;
+    if (generic != null && generic.isNotEmpty) {
+      final genericLabel = '<$generic>';
+      meta.write(
+        '<code class="wb-prop-type" title="Generic type parameter ${escapeHtmlAttr(genericLabel)}">'
+        '${escapeHtmlText(genericLabel)}</code>',
+      );
+    }
+    final returnType = rule.type;
+    if (returnType != null && returnType.isNotEmpty) {
+      meta.write(
+        '<code class="wb-prop-type" title="Return type ${escapeHtmlAttr(returnType)}">'
+        '${escapeHtmlText(returnType)}</code>',
+      );
+    }
     if (isStart) {
-      flags.add(
+      meta.write(
         '<span class="wb-pill wb-pill-start" title="Start production">start</span>',
       );
     }
     if (analysis != null) {
-      flags.add(
+      meta.write(
         analysis.isNullable
             ? '<span class="wb-pill wb-pill-null" title="Can match empty input (ε)">nullable (ε)</span>'
             : '<span class="wb-pill" title="Always consumes input">non-nullable</span>',
       );
     }
     if (isParameterized) {
-      flags.add(
+      meta.write(
         '<span class="wb-pill" title="Parameterized macro production">parameterized</span>',
       );
     }
     if (isUnreachable) {
-      flags.add(
+      meta.write(
         '<span class="wb-pill" title="Not reachable from the start rule">unreachable</span>',
       );
     }
     if (isCycle) {
-      flags.add(
+      meta.write(
         '<span class="wb-pill wb-pill-cycle" title="Participates in a recursion cycle">cyclic ↺</span>',
       );
     }
@@ -2442,143 +3196,529 @@ final class _WorkbenchApp {
         if (ruleErrorCount > 0) '$ruleErrorCount error(s)',
         if (ruleWarnCount > 0) '$ruleWarnCount warning(s)',
       ];
-      flags.add(
+      meta.write(
         '<button type="button" class="wb-pill $severityCls wb-pill-btn" '
         'data-open-tab="linter" '
         'data-lint-errors="${ruleErrorCount > 0}" '
         'data-lint-warnings="${ruleWarnCount > 0}" '
-        'title="${escapeHtmlAttr(titleParts.join(', '))} — Inspect in Linter">'
+        'title="${escapeHtmlAttr(titleParts.join(', '))} — Inspect in Problems">'
         '$lintCount lint</button>',
       );
     }
+    _rulePropsMeta.innerHTML = meta.toString().toJS;
 
-    final out = StringBuffer();
-    if (flags.isNotEmpty) {
-      out
-        ..writeln('<div class="wb-prop-flags">')
-        ..writeAll(flags)
-        ..writeln('</div>');
-    }
+    final hasVertex =
+        depGraph != null && depGraph.graph.vertices.contains(name);
+    final outgoing = [
+      if (hasVertex)
+        for (final edge in depGraph.graph.outgoingEdgesOf(name))
+          (target: edge.target, count: edge.value),
+    ];
+    final incoming = [
+      if (hasVertex)
+        for (final edge in depGraph.graph.incomingEdgesOf(name))
+          (source: edge.source, count: edge.value),
+    ];
+    final firstEntries = analysis?.firstEntries ?? const <TerminalSetEntry>[];
+    final followEntries = analysis?.followEntries ?? const <TerminalSetEntry>[];
+    final cycleItems = analysis?.cycleSet ?? const <String>[];
 
-    final generic = rule.generic;
-    if (generic != null && generic.isNotEmpty) {
-      final genericLabel = '<$generic>';
-      out.writeln(
-        '<div class="wb-prop-inline">'
-        '<span class="wb-prop-label">Generic</span>'
-        '<code class="wb-prop-type" title="${escapeHtmlAttr(genericLabel)}">'
-        '${escapeHtmlText(genericLabel)}</code>'
-        '</div>',
-      );
-    }
-
-    final returnType = rule.type;
-    if (returnType != null && returnType.isNotEmpty) {
-      out.writeln(
-        '<div class="wb-prop-inline">'
-        '<span class="wb-prop-label">Type</span>'
-        '<code class="wb-prop-type" title="${escapeHtmlAttr(returnType)}">'
-        '${escapeHtmlText(returnType)}</code>'
-        '</div>',
-      );
-    }
-
-    if (analysis == null) {
-      if (isParameterized) {
-        out
-          ..writeln('<div class="wb-prop-section">')
-          ..writeln(
-            '<div class="wb-prop-label">Parameters '
-            '<span class="wb-prop-count">(${rule.parameters.length})</span></div>',
-          )
-          ..writeln('<div class="wb-set-pills">');
-        for (final param in rule.parameters) {
-          out.write(
-            '<span class="wb-term-pill">${escapeHtmlText(param.toString())}</span>',
-          );
+    _propsCountDeps.textContent = '${outgoing.length}';
+    _propsCountRefs.textContent = '${incoming.length}';
+    _propsCountFirst.textContent = analysis == null
+        ? '–'
+        : '${firstEntries.length}';
+    _propsCountFollow.textContent = analysis == null
+        ? '–'
+        : '${followEntries.length}';
+    _propsCountProblems.textContent = '${ruleProblems.length}';
+    _propsCountProblems.className = ruleErrorCount > 0
+        ? 'wb-pill wb-pill-error'
+        : (ruleWarnCount > 0 ? 'wb-pill wb-pill-warn' : 'wb-pill');
+    final opt =
+        _activePropsTab == 'opt' ||
+            _optimization != null ||
+            compiled.model.rules.length <= 50
+        ? _ensureOptimization()
+        : null;
+    RuleOptimizationDiff? ruleDiff;
+    final ruleChanges = <OptimizationChange>[];
+    if (opt != null) {
+      for (final d in opt.ruleDiffs) {
+        if (d.ruleName == name && d.changed) {
+          ruleDiff = d;
+          break;
         }
-        out
-          ..writeln('</div></div>')
-          ..writeln(
-            '<p class="wb-muted wb-rule-props-note">'
-            'FIRST / FOLLOW sets are computed at call sites.</p>',
-          );
-      } else {
-        out.writeln(
-          '<p class="wb-muted wb-rule-props-note">'
-          'No compiled analysis for <code>${escapeHtmlText(name)}</code>.</p>',
+      }
+      for (final c in opt.changes) {
+        if (c.ruleName == name) {
+          ruleChanges.add(c);
+        }
+      }
+      final optCount = ruleChanges.isNotEmpty
+          ? ruleChanges.length
+          : (ruleDiff != null
+                ? (ruleDiff.reasons.isNotEmpty ? ruleDiff.reasons.length : 1)
+                : 0);
+      _propsCountOpt.textContent = '$optCount';
+      _propsCountOpt.className = optCount > 0
+          ? 'wb-pill wb-pill-ok'
+          : 'wb-pill';
+    } else {
+      _propsCountOpt.textContent = '–';
+      _propsCountOpt.className = 'wb-pill';
+    }
+    _propsCountParams.textContent = '${rule.parameters.length}';
+    _propsCountCycle.textContent = '${cycleItems.length}';
+    _setPropsTabHidden('params', !isParameterized);
+    _setPropsTabHidden('cycle', cycleItems.isEmpty);
+    if ((_activePropsTab == 'params' && !isParameterized) ||
+        (_activePropsTab == 'cycle' && cycleItems.isEmpty)) {
+      _activePropsTab = 'deps';
+    }
+    _syncPropsTabButtons();
+
+    final editorText = _grammarEditor.value;
+    final defs = _ruleDefinitionsForEditor();
+    final defByName = <String, PegRuleDefinition>{
+      for (final d in defs) d.name: d,
+    };
+
+    String ruleStatusPills(String ruleName, {bool isUndefined = false}) {
+      if (isUndefined) {
+        return '<span class="wb-pill wb-pill-warn" title="Undefined production">undefined</span>';
+      }
+      final targetRule = compiled.model.ruleByName(ruleName);
+      if (targetRule == null) return '<span class="wb-muted">–</span>';
+      final badges = <String>[];
+      if (ruleName == compiled.startRule) {
+        badges.add('<span class="wb-pill wb-pill-start">start</span>');
+      }
+      if (targetRule.parameters.isNotEmpty) {
+        badges.add('<span class="wb-pill">param</span>');
+      } else if (compiled.isRuleNullable(ruleName)) {
+        badges.add('<span class="wb-pill wb-pill-null">ε</span>');
+      }
+      if (depGraph?.cycleRules.contains(ruleName) == true) {
+        badges.add('<span class="wb-pill wb-pill-cycle">cyclic ↺</span>');
+      }
+      final errs = errorsByRule[ruleName] ?? 0;
+      final warns = warningsByRule[ruleName] ?? 0;
+      final totalLint = errs + warns;
+      if (totalLint > 0) {
+        final cls = errs > 0 ? 'wb-pill-error' : 'wb-pill-warn';
+        badges.add('<span class="wb-pill $cls">$totalLint lint</span>');
+      }
+      if (badges.isEmpty) return '<span class="wb-muted">–</span>';
+      return '<span class="wb-props-badges">${badges.join()}</span>';
+    }
+
+    String locationChips(
+      List<PegSourceLocation> locs, {
+      String? jumpRule,
+      int maxShown = 4,
+    }) {
+      if (locs.isEmpty) return '<span class="wb-muted">–</span>';
+      final buf = StringBuffer('<div class="wb-props-locs">');
+      final shown = locs.length <= maxShown ? locs : locs.take(maxShown);
+      for (final loc in shown) {
+        final jumpAttr = jumpRule == null
+            ? ''
+            : ' data-jump-rule="${escapeHtmlAttr(jumpRule)}"';
+        final label = 'L${loc.line + 1}:${loc.column + 1}';
+        buf.write(
+          '<button type="button" class="wb-loc-btn" '
+          'data-editor-start="${loc.start}" '
+          'data-editor-end="${loc.end}" '
+          'data-editor-line="${loc.line}"$jumpAttr '
+          'title="${escapeHtmlAttr('Jump to $label: ${loc.snippet}')}">'
+          '$label</button>',
         );
       }
-      _rulePropsBody.innerHTML = out.toString().toJS;
-      if (switchedRule) _rulePropsBody.scrollTop = 0;
-      return;
+      if (locs.length > maxShown) {
+        buf.write('<span class="wb-muted">+${locs.length - maxShown}</span>');
+      }
+      buf.write('</div>');
+      return buf.toString();
     }
 
-    String termPills(List<String> items, String empty) => items.isEmpty
-        ? '<span class="wb-muted">$empty</span>'
-        : '<div class="wb-set-pills">'
-              '${items.map((t) => '<span class="wb-term-pill">${escapeHtmlText(t)}</span>').join()}'
-              '</div>';
+    String typeCell(String? type) => type != null && type.isNotEmpty
+        ? '<code class="wb-prop-type" title="${escapeHtmlAttr(type)}">'
+              '${escapeHtmlText(type)}</code>'
+        : '<span class="wb-muted">–</span>';
 
-    out
-      ..writeln('<div class="wb-prop-section">')
-      ..writeln(
-        '<div class="wb-prop-label">FIRST '
-        '<span class="wb-prop-count">(${analysis.firstSet.length})</span></div>',
-      )
-      ..writeln(termPills(analysis.firstSet, 'empty'))
-      ..writeln('</div>')
-      ..writeln('<div class="wb-prop-section">')
-      ..writeln(
-        '<div class="wb-prop-label">FOLLOW '
-        '<span class="wb-prop-count">(${analysis.followSet.length})</span></div>',
-      )
-      ..writeln(
-        termPills(
-          analysis.followSet,
-          isUnreachable ? 'empty (unreachable)' : 'empty (or EOF)',
-        ),
-      )
-      ..writeln('</div>');
+    String snippetCell(String? snippet) => snippet != null && snippet.isNotEmpty
+        ? '<div class="wb-props-snippet" title="${escapeHtmlAttr(snippet)}">'
+              '${escapeHtmlText(snippet)}</div>'
+        : '<span class="wb-muted">–</span>';
 
-    if (analysis.cycleSet.isNotEmpty) {
-      out
-        ..writeln('<div class="wb-prop-section">')
-        ..writeln(
-          '<div class="wb-prop-label wb-prop-label-danger">Left-recursion '
-          '<span class="wb-prop-count">(${analysis.cycleSet.length})</span></div>',
-        )
-        ..writeln('<div class="wb-set-pills">');
-      for (final item in analysis.cycleSet) {
-        if (item != name && compiled.model.ruleByName(item) != null) {
-          out.write(
-            '<button type="button" class="wb-term-pill wb-term-pill-danger wb-term-pill-btn" '
-            'data-rule="${escapeHtmlAttr(item)}" title="Jump to ${escapeHtmlAttr(item)}">'
-            '${escapeHtmlText(item)}</button>',
-          );
-        } else if (item == name) {
-          out.write(
-            '<span class="wb-term-pill wb-term-pill-danger wb-term-pill-self" '
-            'title="Current production">${escapeHtmlText(item)}</span>',
+    final out = StringBuffer();
+    switch (_activePropsTab) {
+      case 'deps':
+        if (outgoing.isEmpty) {
+          out.writeln(
+            '<p class="wb-muted wb-rule-props-empty">'
+            'No direct production dependencies.</p>',
           );
         } else {
-          out.write(
-            '<span class="wb-term-pill wb-term-pill-danger">${escapeHtmlText(item)}</span>',
+          out.writeln(
+            '<table class="wb-props-table"><thead><tr>'
+            '<th>Production</th><th>Type</th><th>Status</th>'
+            '<th class="wb-num">Refs</th>'
+            '<th>Locations in ${escapeHtmlText(name)}</th>'
+            '<th>Context</th>'
+            '</tr></thead><tbody>',
+          );
+          for (final dep in outgoing) {
+            final target = dep.target;
+            final isUndefined = depGraph!.undefinedRules.contains(target);
+            final targetRule = compiled.model.ruleByName(target);
+            final locs = findRuleReferencesInRule(
+              editorText,
+              name,
+              target,
+              definitions: defs,
+            );
+            final prodCell = isUndefined
+                ? '<span class="wb-term-pill wb-term-pill-undef" '
+                      'title="Undefined production">${escapeHtmlText(target)}</span>'
+                : '<button type="button" class="wb-props-rule-btn'
+                      '${target == name ? ' wb-term-pill-self' : ''}" '
+                      'data-rule="${escapeHtmlAttr(target)}" '
+                      'title="${escapeHtmlAttr(target == name ? 'Direct self-recursion' : 'Jump to $target')}">'
+                      '${escapeHtmlText(target)}</button>';
+            out.writeln(
+              '<tr>'
+              '<td>$prodCell</td>'
+              '<td>${typeCell(targetRule?.type)}</td>'
+              '<td>${ruleStatusPills(target, isUndefined: isUndefined)}</td>'
+              '<td class="wb-num">${dep.count}</td>'
+              '<td>${locationChips(locs)}</td>'
+              '<td>${snippetCell(locs.firstOrNull?.snippet)}</td>'
+              '</tr>',
+            );
+          }
+          out.writeln('</tbody></table>');
+        }
+
+      case 'refs':
+        if (incoming.isEmpty) {
+          out.writeln(
+            '<p class="wb-muted wb-rule-props-empty">'
+            '${isStart ? 'Entry point — not referenced by other productions.' : 'Not referenced by any production.'}</p>',
+          );
+        } else {
+          out.writeln(
+            '<table class="wb-props-table"><thead><tr>'
+            '<th>Production</th><th>Type</th><th>Status</th>'
+            '<th class="wb-num">Refs</th>'
+            '<th>Locations</th>'
+            '<th>Context</th>'
+            '</tr></thead><tbody>',
+          );
+          for (final caller in incoming) {
+            final source = caller.source;
+            final sourceRule = compiled.model.ruleByName(source);
+            final locs = findRuleReferencesInRule(
+              editorText,
+              source,
+              name,
+              definitions: defs,
+            );
+            out.writeln(
+              '<tr>'
+              '<td><button type="button" class="wb-props-rule-btn'
+              '${source == name ? ' wb-term-pill-self' : ''}" '
+              'data-rule="${escapeHtmlAttr(source)}" '
+              'title="${escapeHtmlAttr(source == name ? 'Direct self-recursion' : 'Jump to $source')}">'
+              '${escapeHtmlText(source)}</button></td>'
+              '<td>${typeCell(sourceRule?.type)}</td>'
+              '<td>${ruleStatusPills(source)}</td>'
+              '<td class="wb-num">${caller.count}</td>'
+              '<td>${locationChips(locs, jumpRule: source)}</td>'
+              '<td>${snippetCell(locs.firstOrNull?.snippet)}</td>'
+              '</tr>',
+            );
+          }
+          out.writeln('</tbody></table>');
+        }
+
+      case 'first':
+      case 'follow':
+        final isFirst = _activePropsTab == 'first';
+        if (analysis == null) {
+          out.writeln(
+            '<p class="wb-muted wb-rule-props-note">'
+            '${isParameterized ? 'FIRST / FOLLOW sets are computed at call sites.' : 'No compiled analysis for <code>${escapeHtmlText(name)}</code>.'}</p>',
+          );
+        } else {
+          final entries = isFirst ? firstEntries : followEntries;
+          if (entries.isEmpty) {
+            out.writeln(
+              '<p class="wb-muted wb-rule-props-empty">'
+              '${isFirst ? 'FIRST set is empty.' : (isUnreachable ? 'FOLLOW set is empty (unreachable).' : 'FOLLOW set is empty (or EOF).')}</p>',
+            );
+          } else {
+            out.writeln(
+              '<table class="wb-props-table"><thead><tr>'
+              '<th>Terminal</th><th>Rule</th><th>Location</th><th>Context</th>'
+              '</tr></thead><tbody>',
+            );
+            for (final entry in entries) {
+              final owners = [
+                for (final r in entry.rules)
+                  if (compiled.model.ruleByName(r) != null) r,
+              ];
+              final shownOwners = owners.length <= 4
+                  ? owners
+                  : owners.take(4).toList();
+              final ownerBtns = <String>[];
+              final locChips = <String>[];
+              String? firstSnippet;
+              for (final owner in shownOwners) {
+                ownerBtns.add(
+                  '<button type="button" class="wb-props-rule-btn" '
+                  'data-rule="${escapeHtmlAttr(owner)}" '
+                  'title="Jump to ${escapeHtmlAttr(owner)}">'
+                  '${escapeHtmlText(owner)}</button>',
+                );
+                final locs = findTerminalTokensInRule(
+                  editorText,
+                  owner,
+                  entry.label,
+                  definitions: defs,
+                );
+                if (locs.isNotEmpty) {
+                  firstSnippet ??= locs.first.snippet;
+                  final loc = locs.first;
+                  final label = 'L${loc.line + 1}:${loc.column + 1}';
+                  locChips.add(
+                    '<button type="button" class="wb-loc-btn" '
+                    'data-editor-start="${loc.start}" '
+                    'data-editor-end="${loc.end}" '
+                    'data-editor-line="${loc.line}" '
+                    'data-jump-rule="${escapeHtmlAttr(owner)}" '
+                    'title="${escapeHtmlAttr('Jump to $owner $label: ${loc.snippet}')}">'
+                    '$label</button>',
+                  );
+                }
+              }
+              if (owners.length > 4) {
+                ownerBtns.add(
+                  '<span class="wb-muted">+${owners.length - 4}</span>',
+                );
+              }
+              final termCell = owners.isEmpty
+                  ? '<span class="wb-term-pill">${escapeHtmlText(entry.label)}</span>'
+                  : '<button type="button" class="wb-term-pill-btn" '
+                        'data-term-rules="${escapeHtmlAttr(owners.join(','))}" '
+                        'data-term-label="${escapeHtmlAttr(entry.label)}" '
+                        'title="${escapeHtmlAttr('From ${shownOwners.join(', ')} — click to jump')}">'
+                        '${escapeHtmlText(entry.label)}</button>';
+              out.writeln(
+                '<tr>'
+                '<td>$termCell</td>'
+                '<td>${ownerBtns.isEmpty ? '<span class="wb-muted">–</span>' : '<div class="wb-props-locs">${ownerBtns.join()}</div>'}</td>'
+                '<td>${locChips.isEmpty ? '<span class="wb-muted">–</span>' : '<div class="wb-props-locs">${locChips.join()}</div>'}</td>'
+                '<td>${snippetCell(firstSnippet)}</td>'
+                '</tr>',
+              );
+            }
+            out.writeln('</tbody></table>');
+          }
+        }
+
+      case 'problems':
+        if (ruleProblems.isEmpty) {
+          out.writeln(
+            '<p class="wb-muted wb-rule-props-empty">'
+            'No problems for <code>${escapeHtmlText(name)}</code>.</p>',
+          );
+        } else {
+          out.writeln(
+            '<table class="wb-props-table"><thead><tr>'
+            '<th>Severity</th><th>Problem</th><th>Details</th><th>Location</th>'
+            '</tr></thead><tbody>',
+          );
+          for (final issue in ruleProblems) {
+            final severityCls = switch (issue.type) {
+              LinterType.error => 'wb-pill-error',
+              LinterType.warning => 'wb-pill-warn',
+              LinterType.info => 'wb-pill-start',
+            };
+            final desc = describeParser(issue.parser);
+            final locs = findTerminalTokensInRule(
+              editorText,
+              name,
+              desc,
+              definitions: defs,
+            );
+            final locCell = locs.isNotEmpty
+                ? locationChips(locs)
+                : '<code class="wb-props-opt-code">${escapeHtmlText(desc)}</code>';
+            out.writeln(
+              '<tr>'
+              '<td><span class="wb-pill $severityCls">'
+              '${escapeHtmlText(issue.type.name)}</span></td>'
+              '<td><strong>${escapeHtmlText(issue.title)}</strong></td>'
+              '<td class="wb-props-desc">${escapeHtmlText(issue.description)}</td>'
+              '<td>$locCell</td>'
+              '</tr>',
+            );
+          }
+          out.writeln('</tbody></table>');
+        }
+
+      case 'opt':
+        if (opt == null || (ruleDiff == null && ruleChanges.isEmpty)) {
+          out.writeln(
+            '<p class="wb-muted wb-rule-props-empty">'
+            'No optimizations for <code>${escapeHtmlText(name)}</code> — '
+            'rule is already optimal.</p>',
+          );
+        } else {
+          if (ruleDiff != null) {
+            final status = ruleDiff.beforeRule == null
+                ? 'deduplicated'
+                : ruleDiff.afterRule == null
+                ? 'inlined / removed'
+                : 'simplified';
+            final beforeText = ruleDiff.beforePeg.isEmpty
+                ? '—'
+                : ruleDiff.beforePeg.replaceAll('\n', ' ');
+            final afterText = ruleDiff.afterPeg.isEmpty
+                ? '—'
+                : ruleDiff.afterPeg.replaceAll('\n', ' ');
+            out.writeln(
+              '<div class="wb-props-opt-bar">'
+              '<span class="wb-pill wb-pill-ok">$status</span>'
+              '<span class="wb-props-opt-summary" '
+              'title="${escapeHtmlAttr('$beforeText → $afterText')}">'
+              '${escapeHtmlText('$beforeText → $afterText')}</span>'
+              '<button type="button" class="button button-outline button-sm" '
+              'data-opt-apply="${escapeHtmlAttr(name)}">'
+              'Apply to ${escapeHtmlText(name)}</button>'
+              '</div>',
+            );
+          }
+          out.writeln(
+            '<table class="wb-props-table"><thead><tr>'
+            '<th>Before</th><th>After</th><th>Optimization</th>'
+            '</tr></thead><tbody>',
+          );
+          if (ruleChanges.isNotEmpty) {
+            for (final change in ruleChanges) {
+              out.writeln(
+                '<tr>'
+                '<td><code class="wb-props-opt-code">'
+                '${escapeHtmlText(change.beforeDescription)}</code></td>'
+                '<td><code class="wb-props-opt-code">'
+                '${escapeHtmlText(change.afterDescription)}</code></td>'
+                '<td class="wb-props-desc">${escapeHtmlText(change.reason)}</td>'
+                '</tr>',
+              );
+            }
+          } else if (ruleDiff != null) {
+            final reason = ruleDiff.reasons.isNotEmpty
+                ? ruleDiff.reasons.join('; ')
+                : 'Rule simplified by optimize()';
+            out.writeln(
+              '<tr>'
+              '<td><code class="wb-props-opt-code">'
+              '${escapeHtmlText(ruleDiff.beforePeg.isEmpty ? '—' : ruleDiff.beforePeg)}</code></td>'
+              '<td><code class="wb-props-opt-code">'
+              '${escapeHtmlText(ruleDiff.afterPeg.isEmpty ? '—' : ruleDiff.afterPeg)}</code></td>'
+              '<td class="wb-props-desc">${escapeHtmlText(reason)}</td>'
+              '</tr>',
+            );
+          }
+          out.writeln('</tbody></table>');
+        }
+
+      case 'params':
+        out.writeln(
+          '<table class="wb-props-table"><thead><tr>'
+          '<th class="wb-num">#</th><th>Parameter</th><th>Type</th>'
+          '<th>Uses in ${escapeHtmlText(name)}</th><th>Context</th>'
+          '</tr></thead><tbody>',
+        );
+        for (var i = 0; i < rule.parameters.length; i++) {
+          final param = rule.parameters[i];
+          final locs = findRuleReferencesInRule(
+            editorText,
+            name,
+            param.name,
+            definitions: defs,
+          );
+          out.writeln(
+            '<tr>'
+            '<td class="wb-num">${i + 1}</td>'
+            '<td><span class="wb-term-pill">${escapeHtmlText(param.name)}</span></td>'
+            '<td>${typeCell(param.type)}</td>'
+            '<td>${locationChips(locs)}</td>'
+            '<td>${snippetCell(locs.firstOrNull?.snippet)}</td>'
+            '</tr>',
           );
         }
-      }
-      out.writeln('</div></div>');
-    } else {
-      out.writeln(
-        '<div class="wb-prop-inline">'
-        '<span class="wb-prop-label">Left-recursion</span>'
-        '<span class="wb-muted">none</span>'
-        '</div>',
-      );
+        out.writeln('</tbody></table>');
+
+      case 'cycle':
+        out.writeln(
+          '<table class="wb-props-table"><thead><tr>'
+          '<th>Production</th><th>Role</th><th>Definition</th><th>Context</th>'
+          '</tr></thead><tbody>',
+        );
+        for (final item in cycleItems) {
+          final exists = compiled.model.ruleByName(item) != null;
+          final def = defByName[item];
+          final prodCell = exists
+              ? '<button type="button" class="wb-props-rule-btn'
+                    '${item == name ? ' wb-term-pill-self' : ''}" '
+                    'data-rule="${escapeHtmlAttr(item)}" '
+                    'title="Jump to ${escapeHtmlAttr(item)}">'
+                    '${escapeHtmlText(item)}</button>'
+              : '<span class="wb-term-pill wb-term-pill-undef">'
+                    '${escapeHtmlText(item)}</span>';
+          final roleCell = item == name
+              ? '<span class="wb-pill wb-pill-cycle">current</span>'
+              : '<span class="wb-pill wb-pill-cycle">cycle member</span>';
+          var defCell = '<span class="wb-muted">–</span>';
+          String? defSnippet;
+          if (def != null) {
+            final lineStart = def.offset <= 0
+                ? 0
+                : editorText.lastIndexOf('\n', def.offset - 1) + 1;
+            final rawEnd = editorText.indexOf('\n', def.offset);
+            var lineEnd = rawEnd < 0 ? editorText.length : rawEnd;
+            if (lineEnd > lineStart &&
+                editorText.codeUnitAt(lineEnd - 1) == 13) {
+              lineEnd--;
+            }
+            defSnippet = editorText.substring(lineStart, lineEnd).trim();
+            final label = 'L${def.line + 1}';
+            defCell =
+                '<button type="button" class="wb-loc-btn" '
+                'data-editor-start="${def.offset}" '
+                'data-editor-end="${def.offset + item.length}" '
+                'data-editor-line="${def.line}" '
+                'data-jump-rule="${escapeHtmlAttr(item)}" '
+                'title="${escapeHtmlAttr('Jump to $item $label')}">'
+                '$label</button>';
+          }
+          out.writeln(
+            '<tr>'
+            '<td>$prodCell</td>'
+            '<td>$roleCell</td>'
+            '<td>$defCell</td>'
+            '<td>${snippetCell(defSnippet)}</td>'
+            '</tr>',
+          );
+        }
+        out.writeln('</tbody></table>');
     }
 
     _rulePropsBody.innerHTML = out.toString().toJS;
-    if (switchedRule) _rulePropsBody.scrollTop = 0;
+    if (switchedRule || !preserveScroll) _rulePropsBody.scrollTop = 0;
   }
 
   void _renderLinter() {
@@ -2605,9 +3745,9 @@ final class _WorkbenchApp {
     if (visible.isEmpty) {
       final totalHidden = compiled.lintIssues.length;
       final msg = totalHidden == 0
-          ? '<p class="wb-trace-ok"><strong>No lint issues found.</strong></p>'
-          : '<p class="wb-muted">No lint issues match the active severity filter '
-                '($totalHidden issue(s) hidden).</p>';
+          ? '<p class="wb-trace-ok"><strong>No problems found.</strong></p>'
+          : '<p class="wb-muted">No problems match the active severity filter '
+                '($totalHidden hidden).</p>';
       _linterOutput.innerHTML = msg.toJS;
       return;
     }

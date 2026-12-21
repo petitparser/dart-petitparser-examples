@@ -1,0 +1,5 @@
+{
+  "name": "Prolog",
+  "grammar": "// Prolog logic programming grammar\ngrammar Prolog\n\nstart = rules.end()\n\nrules = rule*\n\nrule = term (':-'.trim(space) term %+ ','.trim(space))? '.'.trim(space)\n\nterm = atom parameters?\n\nparameter = atom parameters?\n\nparameters = '('.trim(space) parameter %+ ','.trim(space) ')'.trim(space)\n\natom = variable / value\n\nvariable = variableToken\n\nvalue = valueToken\n\nspace = whitespace / commentSingle / commentMulti\n\ncommentSingle = '%' [^\\r\\n].starString()\n\ncommentMulti = '/*' any*.lazy('*/') '*/'\n\nvariableToken = ([A-Z_] [A-Za-z0-9_].starString()).flatten().trim(space)\n\nvalueToken = ([a-z] [A-Za-z0-9_].starString()).flatten().trim(space)\n",
+  "input": "parent(tom, bob).\nparent(bob, ann).\ngrandparent(X, Z) :- parent(X, Y), parent(Y, Z).\n"
+}

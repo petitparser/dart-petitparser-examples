@@ -1,0 +1,5 @@
+{
+  "name": "Uri",
+  "grammar": "// RFC 3986 Uniform Resource Identifier (URI)\ngrammar Uri\n\nstart = (scheme ':')? ('//' authority)? path ('?' query)? ('#' fragment)? eof\nscheme = letter [a-zA-Z0-9+.-]*\nauthority = (userinfo '@')? host (':' port)?\nuserinfo = [a-zA-Z0-9._~:%-]+\nhost = ipv6_literal / reg_name\nipv6_literal = '[' [0-9a-fA-F:]+ ']'\nreg_name = [a-zA-Z0-9._~-]+\nport = digit+\npath = [a-zA-Z0-9._~:@!$&'()*+,;=/-]*\nquery = [a-zA-Z0-9._~:@!$&'()*+,;=/?-]*\nfragment = [a-zA-Z0-9._~:@!$&'()*+,;=/?-]*\n",
+  "input": "https://user@example.com:8080/grammars/peg?mode=live#railroad"
+}

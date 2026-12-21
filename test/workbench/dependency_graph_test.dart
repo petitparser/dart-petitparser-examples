@@ -116,5 +116,98 @@ void main() {
         }
       },
     );
+
+    test('lays out large dense cyclic grammars quickly without hanging or overlapping', () {
+      final buf = StringBuffer('start = r0 eof\n');
+      const count = 210;
+      for (var i = 0; i < count; i++) {
+        final next1 = 'r${(i + 1) % count}';
+        final next2 = 'r${(i + 7) % count}';
+        final back = 'r${(i + count - 13) % count}';
+        buf.writeln("r$i = $next1 / $next2 / $back / 'x'");
+      }
+      final model = parsePeg(buf.toString());
+      final dg = buildDependencyGraph(model);
+      check(dg.graph.vertices.length).equals(count + 1);
+      check(dg.cycleRules.length).equals(count);
+
+      for (final layout in DependencyLayoutKind.values) {
+        final sw = Stopwatch()..start();
+        final svg = renderDependencyGraphSvg(
+          dg,
+          layout: layout,
+          selectedRule: 'r0',
+        );
+        sw.stop();
+        check(svg).contains('<svg');
+        check(svg).contains('data-rule="start"');
+        check(svg).contains('data-rule="r${count - 1}"');
+        check(
+          sw.elapsedMilliseconds,
+          because: '${layout.name} layout must finish fast on large graphs',
+        ).isLessThan(2000);
+      }
+
+      // Verify layered layout places vertices without bounding-box overlap.
+      final layeredSvg = renderDependencyGraphSvg(
+        dg,
+        layout: DependencyLayoutKind.layered,
+      );
+      final rectPattern = RegExp(
+        r'<rect x="(-?\d+(?:\.\d+)?)" y="(-?\d+(?:\.\d+)?)" '
+        r'width="(-?\d+(?:\.\d+)?)" height="(-?\d+(?:\.\d+)?)"',
+      );
+      final rects = [
+        for (final m in rectPattern.allMatches(layeredSvg))
+          (
+            left: double.parse(m.group(1)!),
+            top: double.parse(m.group(2)!),
+            right: double.parse(m.group(1)!) + double.parse(m.group(3)!),
+            bottom: double.parse(m.group(2)!) + double.parse(m.group(4)!),
+          ),
+      ];
+      check(rects.length).equals(count + 1);
+      for (var i = 0; i < rects.length; i++) {
+        for (var j = i + 1; j < rects.length; j++) {
+          final a = rects[i];
+          final b = rects[j];
+          final overlaps =
+              a.left < b.right &&
+              a.right > b.left &&
+              a.top < b.bottom &&
+              a.bottom > b.top;
+          check(overlaps).isFalse;
+        }
+      }
+    });
+
+    test(
+      'routes both directions of reciprocal multi-layer edges distinctly',
+      () {
+        // a -> b -> c creates rank(a)=0, rank(b)=1, rank(c)=2, so both (a, c)
+        // and (c, a) span 2 layers and share a dummy-node chain.
+        final model = parsePeg('''
+          a = b / c
+          b = c
+          c = a / 'x'
+        ''');
+        final dg = buildDependencyGraph(model);
+        final svg = renderDependencyGraphSvg(
+          dg,
+          layout: DependencyLayoutKind.layered,
+        );
+        final edgePaths = RegExp(r'<path class="dg-edge[^"]*"[^>]*d="([^"]+)"')
+            .allMatches(svg)
+            .map((m) => m.group(1)!)
+            .toList();
+        // Expect 4 edges: (a,b), (b,c), (a,c), (c,a).
+        check(edgePaths.length).equals(4);
+        // Both multi-layer reciprocal edges (a,c) and (c,a) must use routed
+        // quadratic spline paths (`Q`), and their paths must be distinct.
+        final routed = edgePaths.where((d) => d.contains(' Q')).toList();
+        check(routed.length).equals(2);
+        check(routed[0] == routed[1]).isFalse;
+      },
+    );
   });
 }

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="workbench.css">
 </head>
 <body>
-  <div class="wb-app">
+  <div id="wb-app" class="wb-app">
     <!-- Minimal IDE title bar with menus and pane toggles -->
     <header class="wb-titlebar">
       <div class="wb-titlebar-left">
@@ -20,70 +20,82 @@
         </a>
 
         <nav class="wb-menubar" aria-label="Grammar menu">
-          <button id="menu-new-btn" type="button" class="wb-menu-btn">New</button>
-
           <div class="wb-menu-wrap">
-            <button id="menu-open-btn" type="button" class="wb-menu-btn" aria-haspopup="menu" aria-expanded="false">Open &#9662;</button>
-            <div id="menu-open-panel" class="wb-menu-panel" role="menu" hidden>
-              <div class="wb-menu-section">Local Storage</div>
-              <div id="saved-list"></div>
-              <div class="wb-menu-divider"></div>
-              <div class="wb-menu-section">Examples</div>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="expr">Arithmetic Expressions (PEG)</button>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="json">JSON (Dart GrammarDefinition)</button>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="math">Math ExpressionBuilder (Dart)</button>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="abnf-date">RFC 3339 Date-Time (ABNF)</button>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="antlr-expr">Left-Recursive Expr (ANTLR4 .g4)</button>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="uri">URI / RFC 3986 (PEG)</button>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="csv">CSV / Tabular (PEG)</button>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="sexp">S-Expressions (PEG)</button>
-              <button type="button" class="wb-menu-item" role="menuitem" data-preset="leftrec">Left-Recursion Demo (Buggy)</button>
+            <button id="menu-file-btn" type="button" class="wb-menu-btn wb-anchor-file" popovertarget="menu-file-panel" aria-haspopup="menu" aria-expanded="false">File &#9662;</button>
+            <div id="menu-file-panel" class="wb-menu-popover wb-menu-root-file" popover="auto">
+              <div class="wb-menu-list" role="menu" aria-labelledby="menu-file-btn">
+                <button id="menu-new-btn" type="button" class="wb-menu-item" role="menuitem">New</button>
+                <hr class="wb-menu-divider" aria-hidden="true">
+                <button id="menu-open-btn" type="button" class="wb-menu-item wb-submenu-trigger wb-anchor-open" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-submenu="menu-open-panel">
+                  <span>Open</span><span class="wb-menu-chevron" aria-hidden="true">&#8250;</span>
+                </button>
+                <div id="menu-open-panel" class="wb-menu-popover wb-submenu-popover wb-menu-sub-open" popover="auto">
+                  <div class="wb-menu-list" role="menu" aria-labelledby="menu-open-btn">
+                    <div id="saved-list"></div>
+                  </div>
+                </div>
+                <button id="menu-examples-btn" type="button" class="wb-menu-item wb-submenu-trigger wb-anchor-examples" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-submenu="menu-examples-panel">
+                  <span>Examples</span><span class="wb-menu-chevron" aria-hidden="true">&#8250;</span>
+                </button>
+                <div id="menu-examples-panel" class="wb-menu-popover wb-submenu-popover wb-menu-sub-examples" popover="auto">
+                  <div id="examples-menu-list" class="wb-menu-list" role="menu" aria-labelledby="menu-examples-btn"></div>
+                </div>
+                <hr class="wb-menu-divider" aria-hidden="true">
+                <button id="menu-import-btn" type="button" class="wb-menu-item" role="menuitem">Import…</button>
+                <button id="menu-export-btn" type="button" class="wb-menu-item" role="menuitem">Export…</button>
+              </div>
             </div>
           </div>
 
           <div class="wb-menu-wrap">
-            <button id="menu-edit-btn" type="button" class="wb-menu-btn" aria-haspopup="menu" aria-expanded="false">Edit &#9662;</button>
-            <div id="menu-edit-panel" class="wb-menu-panel" role="menu" hidden>
-              <button id="edit-undo-btn" type="button" class="wb-menu-item" role="menuitem" disabled>
-                <span>Undo</span><kbd class="wb-menu-kbd">⌘Z</kbd>
-              </button>
-              <button id="edit-redo-btn" type="button" class="wb-menu-item" role="menuitem" disabled>
-                <span>Redo</span><kbd class="wb-menu-kbd">⇧⌘Z</kbd>
-              </button>
-              <div class="wb-menu-divider"></div>
-              <div class="wb-menu-section">Refactor</div>
-              <button id="edit-rename-btn" type="button" class="wb-menu-item" role="menuitem">
-                <span>Rename Production</span><kbd class="wb-menu-kbd">F2</kbd>
-              </button>
-              <button id="edit-inline-btn" type="button" class="wb-menu-item" role="menuitem">
-                <span>Inline Production</span>
-              </button>
-              <button id="edit-remove-unused-btn" type="button" class="wb-menu-item" role="menuitem">
-                <span>Remove Unused Productions</span>
-              </button>
-              <button id="edit-sort-btn" type="button" class="wb-menu-item" role="menuitem">
-                <span>Sort Productions</span>
-              </button>
-              <button id="edit-format-btn" type="button" class="wb-menu-item" role="menuitem">
-                <span>Format Grammar</span>
-              </button>
+            <button id="menu-edit-btn" type="button" class="wb-menu-btn wb-anchor-edit" popovertarget="menu-edit-panel" aria-haspopup="menu" aria-expanded="false">Edit &#9662;</button>
+            <div id="menu-edit-panel" class="wb-menu-popover wb-menu-root-edit" popover="auto">
+              <div class="wb-menu-list" role="menu" aria-labelledby="menu-edit-btn">
+                <button id="edit-undo-btn" type="button" class="wb-menu-item" role="menuitem" disabled>
+                  <span>Undo</span><kbd class="wb-menu-kbd">⌘Z</kbd>
+                </button>
+                <button id="edit-redo-btn" type="button" class="wb-menu-item" role="menuitem" disabled>
+                  <span>Redo</span><kbd class="wb-menu-kbd">⇧⌘Z</kbd>
+                </button>
+                <hr class="wb-menu-divider" aria-hidden="true">
+                <div class="wb-menu-section">Refactor</div>
+                <button id="edit-rename-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Rename Production</span><kbd class="wb-menu-kbd">F2</kbd>
+                </button>
+                <button id="edit-inline-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Inline Production</span>
+                </button>
+                <button id="edit-remove-unused-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Remove Unused Productions</span>
+                </button>
+                <button id="edit-sort-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Sort Productions</span>
+                </button>
+                <button id="edit-format-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Format Grammar</span>
+                </button>
+              </div>
             </div>
           </div>
-
-          <button id="menu-import-btn" type="button" class="wb-menu-btn">Import</button>
-          <button id="menu-export-btn" type="button" class="wb-menu-btn">Export</button>
         </nav>
       </div>
 
       <div class="wb-titlebar-right">
-        <button id="toggle-left-btn" type="button" class="wb-menu-btn wb-pane-toggle" aria-controls="wb-sidebar" aria-pressed="true" title="Toggle Productions sidebar">
+        <button id="toggle-left-btn" type="button" class="wb-menu-btn wb-pane-toggle" aria-controls="wb-sidebar" aria-pressed="true" title="Toggle Productions">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
             <rect x="1.5" y="2" width="13" height="12" rx="1.5"/>
             <line x1="5.5" y1="2" x2="5.5" y2="14"/>
           </svg>
           <span class="wb-toggle-label">Rules</span>
         </button>
-        <button id="toggle-right-btn" type="button" class="wb-menu-btn wb-pane-toggle" aria-controls="wb-inspector" aria-pressed="true" title="Toggle Tools inspector">
+        <button id="toggle-bottom-btn" type="button" class="wb-menu-btn wb-pane-toggle" aria-controls="wb-properties" aria-pressed="true" title="Toggle Properties">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <rect x="1.5" y="2" width="13" height="12" rx="1.5"/>
+            <line x1="1.5" y1="10" x2="14.5" y2="10"/>
+          </svg>
+          <span class="wb-toggle-label">Properties</span>
+        </button>
+        <button id="toggle-right-btn" type="button" class="wb-menu-btn wb-pane-toggle" aria-controls="wb-inspector" aria-pressed="true" title="Toggle Tools">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
             <rect x="1.5" y="2" width="13" height="12" rx="1.5"/>
             <line x1="10.5" y1="2" x2="10.5" y2="14"/>
@@ -91,8 +103,8 @@
           <span class="wb-toggle-label">Tools</span>
         </button>
         <span class="wb-titlebar-sep" aria-hidden="true"></span>
-        <button id="help-btn" type="button" class="wb-menu-btn">Help</button>
-        <button id="about-btn" type="button" class="wb-menu-btn">About</button>
+        <button id="help-btn" type="button" class="wb-menu-btn" title="Show Help">Help</button>
+        <button id="about-btn" type="button" class="wb-menu-btn" title="Show About">About</button>
       </div>
     </header>
 
@@ -113,13 +125,6 @@
           <input id="rule-filter" type="search" placeholder="Filter rules…" aria-label="Filter rules">
         </div>
         <ul id="rule-list" class="wb-rule-list"></ul>
-        <details id="rule-properties" class="wb-rule-props" open>
-          <summary class="wb-rule-props-summary">
-            <span class="wb-rule-props-title">Properties</span>
-            <code id="rule-props-name" class="wb-rule-props-name"></code>
-          </summary>
-          <div id="rule-props-body" class="wb-rule-props-body"></div>
-        </details>
       </aside>
 
       <div id="resizer-left" class="wb-resizer" role="separator" aria-orientation="vertical" aria-label="Resize Productions sidebar" tabindex="0"></div>
@@ -165,8 +170,8 @@
           <div class="tab-buttons wb-tab-bar" role="tablist" id="inspector-tabs">
             <button type="button" class="tab-button active" data-tab="railroad" role="tab" aria-selected="true">Railroad</button>
             <button type="button" class="tab-button" data-tab="deps" role="tab" aria-selected="false">Dependencies</button>
-            <button type="button" class="tab-button" data-tab="linter" role="tab" aria-selected="false">Linter <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
-            <button type="button" class="tab-button" data-tab="optimizer" role="tab" aria-selected="false">Optimizer <span id="opt-badge" class="wb-pill">–</span></button>
+            <button type="button" class="tab-button" data-tab="linter" role="tab" aria-selected="false">Problems <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
+            <button type="button" class="tab-button" data-tab="optimizer" role="tab" aria-selected="false">Optimizations <span id="opt-badge" class="wb-pill">–</span></button>
             <button type="button" class="tab-button" data-tab="examples" role="tab" aria-selected="false">Examples</button>
             <button type="button" class="tab-button" data-tab="playground" role="tab" aria-selected="false">Playground</button>
           </div>
@@ -203,7 +208,7 @@
             <div id="deps-output" class="wb-svg-canvas"></div>
           </div>
 
-          <!-- Linter -->
+          <!-- Problems -->
           <div class="tab-body" data-panel="linter">
             <div class="wb-panel-controls">
               <label class="checkbox-label wb-checkbox"><input id="lint-filter-error" type="checkbox" checked> Errors</label>
@@ -215,7 +220,7 @@
             <div id="linter-output" class="wb-scroll-pad"></div>
           </div>
 
-          <!-- Optimizer -->
+          <!-- Optimizations -->
           <div class="tab-body" data-panel="optimizer">
             <div class="wb-panel-controls">
               <span id="opt-stats" class="wb-muted">No optimization data</span>
@@ -265,7 +270,7 @@
           </div>
 
           <!-- Playground -->
-          <div class="tab-body" data-panel="playground">
+          <div id="wb-playground-panel" class="tab-body" data-panel="playground">
             <div class="wb-panel-controls">
               <span class="wb-field">
                 <label class="wb-inline-label" for="pg-rule-select">Entry</label>
@@ -276,10 +281,11 @@
               <span class="wb-spacer"></span>
               <span id="pg-stats" class="wb-muted"></span>
             </div>
-            <div class="editor-container wb-pg-input-wrap">
+            <div id="wb-pg-input-wrap" class="editor-container wb-pg-input-wrap">
               <div id="pg-input-highlight" class="editor-highlight" aria-hidden="true"></div>
               <textarea id="pg-input" class="editor-input" spellcheck="false" placeholder="Enter sample input to parse…" aria-label="Sample input"></textarea>
             </div>
+            <div id="resizer-playground" class="wb-resizer wb-resizer-horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize Playground input and output" tabindex="0"></div>
             <div class="wb-pg-tabs">
               <div class="tab-buttons wb-tab-bar" role="tablist" id="playground-tabs">
                 <button type="button" class="tab-button active" data-subtab="result" role="tab" aria-selected="true">Result</button>
@@ -303,6 +309,31 @@
       </section>
     </main>
 
+    <div id="resizer-bottom" class="wb-resizer wb-resizer-horizontal" role="separator" aria-orientation="horizontal" aria-label="Resize Properties panel" tabindex="0"></div>
+
+    <!-- Bottom: Full-Width Production Properties Panel -->
+    <section id="wb-properties" class="wb-properties-pane" aria-label="Production Properties">
+      <div class="wb-pane-header wb-properties-header">
+        <div class="wb-pane-title-group wb-props-header-group">
+          <span>Properties</span>
+          <code id="rule-props-name" class="wb-rule-props-name"></code>
+          <div id="rule-props-meta" class="wb-rule-props-meta"></div>
+        </div>
+        <button id="close-bottom-btn" type="button" class="wb-icon-btn" title="Hide Properties" aria-label="Hide Properties">&times;</button>
+      </div>
+      <div class="tab-buttons wb-tab-bar wb-props-tabs" role="tablist" id="props-tabs">
+        <button type="button" class="tab-button active" data-prop-tab="deps" role="tab" aria-selected="true">Dependencies <span id="props-count-deps" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="refs" role="tab" aria-selected="false">Referenced by <span id="props-count-refs" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="first" role="tab" aria-selected="false">First <span id="props-count-first" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="follow" role="tab" aria-selected="false">Follow <span id="props-count-follow" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="problems" role="tab" aria-selected="false">Problems <span id="props-count-problems" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="opt" role="tab" aria-selected="false">Optimizations <span id="props-count-opt" class="wb-pill">–</span></button>
+        <button type="button" class="tab-button" data-prop-tab="params" role="tab" aria-selected="false" hidden>Parameters <span id="props-count-params" class="wb-pill">0</span></button>
+        <button type="button" class="tab-button" data-prop-tab="cycle" role="tab" aria-selected="false" hidden>Left-recursion <span id="props-count-cycle" class="wb-pill wb-pill-cycle">0</span></button>
+      </div>
+      <div id="rule-props-body" class="wb-rule-props-body"></div>
+    </section>
+
     <!-- Bottom IDE status bar -->
     <footer class="wb-statusbar">
       <span id="compile-stats">Ready</span>
@@ -313,7 +344,72 @@
     </footer>
   </div>
 
-  <!-- Syntax Help Dialog -->
+  <!-- Import Dialog -->
+  <dialog id="import-dialog" class="wb-dialog" closedby="any" aria-labelledby="import-dialog-title">
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <h2 id="import-dialog-title">Import Grammar</h2>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="import-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="wb-dialog-body">
+        <p class="wb-muted">Paste or open PEG/EBNF, Dart <code>GrammarDefinition</code> (including multi-file mixins), RFC 5234 ABNF, ANTLR4 (<code>.g4</code>), or Workbench JSON IR.</p>
+        <div class="wb-dialog-controls">
+          <label class="wb-inline-label" for="import-format">Format</label>
+          <select id="import-format" class="wb-select">
+            <option value="auto">Auto-detect</option>
+            <option value="peg">PEG / EBNF</option>
+            <option value="dart">Dart GrammarDefinition</option>
+            <option value="abnf">ABNF (RFC 5234)</option>
+            <option value="antlr">ANTLR4 (.g4)</option>
+            <option value="json">JSON IR</option>
+          </select>
+          <input id="import-file" type="file" accept=".peg,.ebnf,.dart,.abnf,.g4,.json,.txt" multiple hidden>
+          <label for="import-file" class="button button-outline button-sm wb-file-btn">Choose File(s)…</label>
+          <span id="import-file-name" class="wb-muted">No file chosen</span>
+        </div>
+        <textarea id="import-textarea" class="wb-modal-textarea" spellcheck="false" placeholder="Paste PEG/EBNF, Dart GrammarDefinition, ABNF, ANTLR4 (.g4), or JSON IR…"></textarea>
+        <div id="import-error" class="wb-error" hidden></div>
+      </div>
+      <div class="wb-dialog-footer">
+        <button type="button" class="button button-outline button-sm" data-close="import-dialog">Cancel</button>
+        <button id="import-apply-btn" type="button" class="button button-sm">Import Grammar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Export Dialog -->
+  <dialog id="export-dialog" class="wb-dialog" closedby="any" aria-labelledby="export-dialog-title">
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <h2 id="export-dialog-title">Export Grammar</h2>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="wb-dialog-body">
+        <div class="tab-buttons wb-tab-bar" role="tablist" id="export-tabs">
+          <button type="button" class="tab-button active" data-export="dart" role="tab" aria-selected="true">Dart 3</button>
+          <button type="button" class="tab-button" data-export="java" role="tab" aria-selected="false">Java</button>
+          <button type="button" class="tab-button" data-export="kotlin" role="tab" aria-selected="false">Kotlin</button>
+          <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false">PEG / EBNF</button>
+          <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false">JSON IR</button>
+          <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false">Railroad SVG</button>
+          <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false">Graphviz DOT</button>
+          <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false">Mermaid</button>
+          <button type="button" class="tab-button" data-export="share" role="tab" aria-selected="false">Share URL</button>
+        </div>
+        <div id="export-options-bar" class="wb-dialog-controls">
+          <label class="checkbox-label wb-checkbox"><input id="export-optimized" type="checkbox"> Use optimized grammar</label>
+          <label class="checkbox-label wb-checkbox"><input id="export-include-actions" type="checkbox" checked> Include actions &amp; types</label>
+        </div>
+        <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
+      </div>
+      <div class="wb-dialog-footer">
+        <button id="export-download-btn" type="button" class="button button-outline button-sm">Download File</button>
+        <button id="export-copy-btn" type="button" class="button button-sm">Copy to Clipboard</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Help Dialog -->
   <dialog id="help-dialog" class="wb-dialog" closedby="any" aria-labelledby="help-dialog-title">
     <div class="wb-dialog-surface">
       <div class="wb-dialog-header">
@@ -382,71 +478,6 @@
       </div>
       <div class="wb-dialog-footer">
         <button type="button" class="button button-sm" data-close="about-dialog">Close</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Import Dialog -->
-  <dialog id="import-dialog" class="wb-dialog" closedby="any" aria-labelledby="import-dialog-title">
-    <div class="wb-dialog-surface">
-      <div class="wb-dialog-header">
-        <h2 id="import-dialog-title">Import Grammar</h2>
-        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="import-dialog" aria-label="Close">&times;</button>
-      </div>
-      <div class="wb-dialog-body">
-        <p class="wb-muted">Paste or open PEG/EBNF, Dart <code>GrammarDefinition</code> (including multi-file mixins), RFC 5234 ABNF, ANTLR4 (<code>.g4</code>), or Workbench JSON IR.</p>
-        <div class="wb-dialog-controls">
-          <label class="wb-inline-label" for="import-format">Format</label>
-          <select id="import-format" class="wb-select">
-            <option value="auto">Auto-detect</option>
-            <option value="peg">PEG / EBNF</option>
-            <option value="dart">Dart GrammarDefinition</option>
-            <option value="abnf">ABNF (RFC 5234)</option>
-            <option value="antlr">ANTLR4 (.g4)</option>
-            <option value="json">JSON IR</option>
-          </select>
-          <input id="import-file" type="file" accept=".peg,.ebnf,.dart,.abnf,.g4,.json,.txt" multiple hidden>
-          <label for="import-file" class="button button-outline button-sm wb-file-btn">Choose File(s)…</label>
-          <span id="import-file-name" class="wb-muted">No file chosen</span>
-        </div>
-        <textarea id="import-textarea" class="wb-modal-textarea" spellcheck="false" placeholder="Paste PEG/EBNF, Dart GrammarDefinition, ABNF, ANTLR4 (.g4), or JSON IR…"></textarea>
-        <div id="import-error" class="wb-error" hidden></div>
-      </div>
-      <div class="wb-dialog-footer">
-        <button type="button" class="button button-outline button-sm" data-close="import-dialog">Cancel</button>
-        <button id="import-apply-btn" type="button" class="button button-sm">Import Grammar</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Export Dialog -->
-  <dialog id="export-dialog" class="wb-dialog" closedby="any" aria-labelledby="export-dialog-title">
-    <div class="wb-dialog-surface">
-      <div class="wb-dialog-header">
-        <h2 id="export-dialog-title">Export Grammar</h2>
-        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
-      </div>
-      <div class="wb-dialog-body">
-        <div class="tab-buttons wb-tab-bar" role="tablist" id="export-tabs">
-          <button type="button" class="tab-button active" data-export="dart" role="tab" aria-selected="true">Dart 3</button>
-          <button type="button" class="tab-button" data-export="java" role="tab" aria-selected="false">Java</button>
-          <button type="button" class="tab-button" data-export="kotlin" role="tab" aria-selected="false">Kotlin</button>
-          <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false">PEG / EBNF</button>
-          <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false">JSON IR</button>
-          <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false">Railroad SVG</button>
-          <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false">Graphviz DOT</button>
-          <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false">Mermaid</button>
-          <button type="button" class="tab-button" data-export="share" role="tab" aria-selected="false">Share URL</button>
-        </div>
-        <div id="export-options-bar" class="wb-dialog-controls">
-          <label class="checkbox-label wb-checkbox"><input id="export-optimized" type="checkbox"> Use optimized grammar</label>
-          <label class="checkbox-label wb-checkbox"><input id="export-include-actions" type="checkbox" checked> Include actions &amp; types</label>
-        </div>
-        <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
-      </div>
-      <div class="wb-dialog-footer">
-        <button id="export-download-btn" type="button" class="button button-outline button-sm">Download File</button>
-        <button id="export-copy-btn" type="button" class="button button-sm">Copy to Clipboard</button>
       </div>
     </div>
   </dialog>

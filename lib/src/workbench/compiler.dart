@@ -5,6 +5,7 @@ import 'package:petitparser/reflection.dart';
 
 import 'diagnostics.dart';
 import 'model.dart';
+import 'peg/peg_lexer.dart';
 
 const _pickListEq = ListEquality<int>();
 
@@ -233,8 +234,16 @@ final class CompiledGrammar {
     final ruleAnalyzer = inRootGraph ? analyzer : Analyzer(target);
     final ruleIssues = inRootGraph ? lintIssues : _runLinter(ruleAnalyzer);
     final nullable = ruleAnalyzer.isNullable(target);
-    final first = _formatTerminalSet(ruleAnalyzer.firstSet(target));
-    final follow = _formatTerminalSet(ruleAnalyzer.followSet(target));
+    final firstEntries = _collectTerminalSetEntries(
+      ruleAnalyzer.firstSet(target),
+      owningRuleOf,
+    );
+    final followEntries = _collectTerminalSetEntries(
+      ruleAnalyzer.followSet(target),
+      owningRuleOf,
+    );
+    final first = [for (final entry in firstEntries) entry.label];
+    final follow = [for (final entry in followEntries) entry.label];
     final cycle = ruleAnalyzer
         .cycleSet(target)
         .map((p) => p is LabeledParser ? p.label : describeParser(p))
@@ -251,6 +260,8 @@ final class CompiledGrammar {
       isNullable: nullable,
       firstSet: first,
       followSet: follow,
+      firstEntries: firstEntries,
+      followEntries: followEntries,
       cycleSet: cycle,
       lintIssues: scopedIssues,
     );
@@ -387,6 +398,20 @@ List<LinterIssue> _runLinter(Analyzer analyzer) {
   return issues;
 }
 
+/// A terminal entry in a production's FIRST or FOLLOW set linked back to its
+/// owning production rule(s).
+@immutable
+final class TerminalSetEntry {
+  /// Creates a [TerminalSetEntry].
+  const new({required this.label, this.rules = const []});
+
+  /// Formatted terminal description (e.g. `'+'`, `digit`, `eof`).
+  final String label;
+
+  /// Owning production rule names in encounter order.
+  final List<String> rules;
+}
+
 /// Static FIRST/FOLLOW/cycle analysis summary for a single production rule.
 @immutable
 final class RuleAnalysis {
@@ -396,6 +421,8 @@ final class RuleAnalysis {
     required this.isNullable,
     required this.firstSet,
     required this.followSet,
+    this.firstEntries = const [],
+    this.followEntries = const [],
     required this.cycleSet,
     required this.lintIssues,
   });
@@ -411,6 +438,12 @@ final class RuleAnalysis {
 
   /// Formatted terminal labels in the FOLLOW set (excluding `ε`).
   final List<String> followSet;
+
+  /// Terminal entries in the FIRST set with owning production rule names.
+  final List<TerminalSetEntry> firstEntries;
+
+  /// Terminal entries in the FOLLOW set with owning production rule names.
+  final List<TerminalSetEntry> followEntries;
 
   /// Labels/descriptions of parsers in the left-recursion cycle set.
   final List<String> cycleSet;
@@ -1708,17 +1741,323 @@ String describeParser(Parser parser) {
   return parser.toString();
 }
 
-List<String> _formatTerminalSet(Iterable<Parser> parsers) {
-  final result = <String>[];
-  final seen = <String>{};
+List<TerminalSetEntry> _collectTerminalSetEntries(
+  Iterable<Parser> parsers,
+  String? Function(Parser) ownerOf,
+) {
+  final order = <String>[];
+  final rulesByLabel = <String, List<String>>{};
   for (final parser in parsers) {
     if (parser == Analyzer.sentinel) continue;
     final label = describeParser(parser);
-    if (seen.add(label)) {
-      result.add(label);
+    final rules = rulesByLabel.putIfAbsent(label, () {
+      order.add(label);
+      return <String>[];
+    });
+    final owner = ownerOf(parser);
+    if (owner != null && !rules.contains(owner)) {
+      rules.add(owner);
     }
   }
-  return result;
+  return [
+    for (final label in order)
+      TerminalSetEntry(
+        label: label,
+        rules: List<String>.unmodifiable(rulesByLabel[label]!),
+      ),
+  ];
+}
+
+/// A source span within a PEG grammar with 0-based line/column and line snippet.
+@immutable
+final class PegSourceLocation {
+  /// Creates a [PegSourceLocation].
+  const new({
+    required this.start,
+    required this.end,
+    required this.line,
+    required this.column,
+    required this.snippet,
+  });
+
+  /// Inclusive UTF-16 start offset in the full source string.
+  final int start;
+
+  /// Exclusive UTF-16 end offset in the full source string.
+  final int end;
+
+  /// Zero-based line number of [start].
+  final int line;
+
+  /// Zero-based column offset of [start] within its line.
+  final int column;
+
+  /// Trimmed source text of the line containing [start].
+  final String snippet;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PegSourceLocation &&
+          start == other.start &&
+          end == other.end &&
+          line == other.line &&
+          column == other.column &&
+          snippet == other.snippet;
+
+  @override
+  int get hashCode => Object.hash(start, end, line, column, snippet);
+
+  @override
+  String toString() =>
+      'PegSourceLocation(line: $line, column: $column, '
+      'range: $start..$end, snippet: "$snippet")';
+}
+
+PegSourceLocation _sourceLocationAt(
+  String source,
+  int start,
+  int end,
+  int line,
+) {
+  final lineStart = start <= 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1;
+  final rawLineEnd = source.indexOf('\n', start);
+  var lineEnd = rawLineEnd < 0 ? source.length : rawLineEnd;
+  if (lineEnd > lineStart && source.codeUnitAt(lineEnd - 1) == 0x0D /* \r */ ) {
+    lineEnd--;
+  }
+  return PegSourceLocation(
+    start: start,
+    end: end,
+    line: line,
+    column: start - lineStart,
+    snippet: source.substring(lineStart, lineEnd).trim(),
+  );
+}
+
+/// Finds all references to [targetRule] inside [enclosingRule]'s body in PEG
+/// [source], returning each match's exact offset, line/column, and line snippet.
+List<PegSourceLocation> findRuleReferencesInRule(
+  String source,
+  String enclosingRule,
+  String targetRule, {
+  List<PegRuleDefinition>? definitions,
+}) {
+  final defs = definitions ?? scanPegRuleDefinitions(source);
+  final idx = defs.indexWhere((d) => d.name == enclosingRule);
+  if (idx < 0) return const [];
+  final def = defs[idx];
+  final endOffset = idx + 1 < defs.length
+      ? defs[idx + 1].offset
+      : source.length;
+  final slice = source.substring(def.offset, endOffset);
+  final tokens = lexPeg(slice);
+
+  final matches = <PegSourceLocation>[];
+  var seenAssign = false;
+  for (final tok in tokens) {
+    if (tok.kind == PegTokenKind.assign) {
+      seenAssign = true;
+      continue;
+    }
+    if (!seenAssign) continue;
+    if ((tok.kind == PegTokenKind.ref || tok.kind == PegTokenKind.builtin) &&
+        tok.text(slice) == targetRule) {
+      matches.add(
+        _sourceLocationAt(
+          source,
+          def.offset + tok.start,
+          def.offset + tok.end,
+          def.line + tok.line,
+        ),
+      );
+    }
+  }
+  return matches;
+}
+
+/// Finds all tokens inside [ruleName]'s body in PEG [source] that compile to
+/// [terminalLabel] (as formatted by [describeParser]), falling back to `.end`
+/// or `.trim` modifiers when no direct terminal token matched.
+List<PegSourceLocation> findTerminalTokensInRule(
+  String source,
+  String ruleName,
+  String terminalLabel, {
+  List<PegRuleDefinition>? definitions,
+}) {
+  final defs = definitions ?? scanPegRuleDefinitions(source);
+  final idx = defs.indexWhere((d) => d.name == ruleName);
+  if (idx < 0) return const [];
+  final def = defs[idx];
+  final endOffset = idx + 1 < defs.length
+      ? defs[idx + 1].offset
+      : source.length;
+  final slice = source.substring(def.offset, endOffset);
+  final tokens = lexPeg(slice);
+
+  var seenAssign = false;
+  final matches = <PegSourceLocation>[];
+  final fallbacks = <PegSourceLocation>[];
+  for (final tok in tokens) {
+    if (tok.kind == PegTokenKind.assign) {
+      seenAssign = true;
+      continue;
+    }
+    if (!seenAssign) continue;
+    final tokText = tok.text(slice);
+    var matched = false;
+    switch (tok.kind) {
+      case PegTokenKind.string:
+        final decoded = _decodePegStringToken(tokText);
+        if (decoded != null) {
+          final (value, ignoreCase) = decoded;
+          if (value.isNotEmpty) {
+            final label = describeParser(
+              value.length == 1
+                  ? char(value, ignoreCase: ignoreCase)
+                  : string(value, ignoreCase: ignoreCase),
+            );
+            matched = label == terminalLabel;
+          }
+        }
+      case PegTokenKind.charClass:
+        if (tokText.length >= 2 &&
+            tokText.startsWith('[') &&
+            tokText.endsWith(']')) {
+          try {
+            final label = describeParser(
+              patternParser(tokText.substring(1, tokText.length - 1)),
+            );
+            matched = label == terminalLabel;
+          } on FormatException {
+            matched = tokText == terminalLabel;
+          }
+        }
+      case PegTokenKind.builtin:
+        matched = _builtinTerminalLabel(tokText) == terminalLabel;
+      case PegTokenKind.dotMember:
+        if ((terminalLabel == 'eof' && tokText == 'end') ||
+            (terminalLabel == 'whitespace' && tokText == 'trim')) {
+          fallbacks.add(
+            _sourceLocationAt(
+              source,
+              def.offset + tok.start,
+              def.offset + tok.end,
+              def.line + tok.line,
+            ),
+          );
+        }
+      default:
+        break;
+    }
+    if (matched) {
+      matches.add(
+        _sourceLocationAt(
+          source,
+          def.offset + tok.start,
+          def.offset + tok.end,
+          def.line + tok.line,
+        ),
+      );
+    }
+  }
+  return matches.isNotEmpty ? matches : fallbacks;
+}
+
+/// Finds the first token inside [ruleName]'s body in PEG [source] that
+/// compiles to [terminalLabel] (as formatted by [describeParser]), returning
+/// its character span and zero-based line number, or `null` if not found.
+({int start, int end, int line})? findTerminalTokenInRule(
+  String source,
+  String ruleName,
+  String terminalLabel, {
+  List<PegRuleDefinition>? definitions,
+}) {
+  final matches = findTerminalTokensInRule(
+    source,
+    ruleName,
+    terminalLabel,
+    definitions: definitions,
+  );
+  if (matches.isEmpty) return null;
+  final first = matches.first;
+  return (start: first.start, end: first.end, line: first.line);
+}
+
+String _builtinTerminalLabel(String builtinName) => switch (builtinName) {
+  'any' => 'input',
+  'word' => 'letter or digit',
+  'uppercase' => 'uppercase letter',
+  'lowercase' => 'lowercase letter',
+  _ => builtinName,
+};
+
+(String, bool)? _decodePegStringToken(String raw) {
+  final ignoreCase = raw.endsWith('i') && raw.length >= 3;
+  final core = ignoreCase ? raw.substring(0, raw.length - 1) : raw;
+  if (core.length < 2) return null;
+  final quote = core.codeUnitAt(0);
+  if ((quote != 0x27 && quote != 0x22) ||
+      core.codeUnitAt(core.length - 1) != quote) {
+    return null;
+  }
+  final out = StringBuffer();
+  var i = 1;
+  final limit = core.length - 1;
+  while (i < limit) {
+    final c = core.codeUnitAt(i++);
+    if (c != 0x5C /* \ */ || i >= limit) {
+      out.writeCharCode(c);
+      continue;
+    }
+    final esc = core[i++];
+    switch (esc) {
+      case 'n':
+        out.write('\n');
+      case 'r':
+        out.write('\r');
+      case 't':
+        out.write('\t');
+      case 'f':
+        out.write('\f');
+      case 'b':
+        out.write('\b');
+      case 'v':
+        out.write('\v');
+      case '0':
+        out.writeCharCode(0);
+      case 'x' when i + 2 <= limit:
+        final code = int.tryParse(core.substring(i, i + 2), radix: 16);
+        if (code != null) {
+          out.writeCharCode(code);
+          i += 2;
+        } else {
+          out.write('x');
+        }
+      case 'u' when i < limit && core[i] == '{':
+        final close = core.indexOf('}', i + 1);
+        if (close > i + 1 && close <= limit) {
+          final code = int.tryParse(core.substring(i + 1, close), radix: 16);
+          if (code != null) {
+            out.writeCharCode(code);
+            i = close + 1;
+            break;
+          }
+        }
+        out.write('u');
+      case 'u' when i + 4 <= limit:
+        final code = int.tryParse(core.substring(i, i + 4), radix: 16);
+        if (code != null) {
+          out.writeCharCode(code);
+          i += 4;
+        } else {
+          out.write('u');
+        }
+      default:
+        out.write(esc);
+    }
+  }
+  return (out.toString(), ignoreCase);
 }
 
 String _previewValue(Object? value) {
