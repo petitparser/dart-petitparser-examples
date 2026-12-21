@@ -219,58 +219,14 @@ void _splitDartHeader(
   List<String> libraries,
   List<String> directives,
   List<String> declarations,
-) {
-  final lines = raw.trim().split('\n');
-  final declLines = <String>[];
-  final pendingComments = <String>[];
-  var inDirectives = true;
-  var inBlockComment = false;
-  for (final line in lines) {
-    final trimmed = line.trim();
-    if (inDirectives) {
-      if (inBlockComment) {
-        pendingComments.add(line);
-        if (trimmed.contains('*/')) inBlockComment = false;
-        continue;
-      }
-      if (trimmed.isEmpty) {
-        if (pendingComments.isNotEmpty) pendingComments.add(line);
-        continue;
-      }
-      if (trimmed.startsWith('//')) {
-        pendingComments.add(line);
-        continue;
-      }
-      if (trimmed.startsWith('/*')) {
-        pendingComments.add(line);
-        if (!trimmed.contains('*/')) inBlockComment = true;
-        continue;
-      }
-      if (_dartLibraryLine.hasMatch(line)) {
-        pendingComments.clear();
-        if (!libraries.contains(trimmed)) {
-          libraries.add(trimmed);
-        }
-        continue;
-      }
-      if (_dartDirectiveLine.hasMatch(line)) {
-        pendingComments.clear();
-        if (!directives.contains(trimmed)) {
-          directives.add(trimmed);
-        }
-        continue;
-      }
-      inDirectives = false;
-      declLines.addAll(pendingComments);
-      pendingComments.clear();
-    }
-    declLines.add(line);
-  }
-  final rest = declLines.join('\n').trim();
-  if (rest.isNotEmpty) {
-    declarations.add(rest);
-  }
-}
+) => splitExporterHeader(
+  raw,
+  primaryLine: _dartLibraryLine,
+  directiveLine: _dartDirectiveLine,
+  primaries: libraries,
+  directives: directives,
+  declarations: declarations,
+);
 
 const _dartReservedWords = <String>{
   'assert',
@@ -367,12 +323,7 @@ String _sanitizeDartDocLine(String line) {
   return out.toString();
 }
 
-String _formatDartGeneric(String? raw) {
-  final trimmed = raw?.trim();
-  if (trimmed == null || trimmed.isEmpty) return '';
-  if (trimmed.startsWith('<') && trimmed.endsWith('>')) return trimmed;
-  return '<$trimmed>';
-}
+String _formatDartGeneric(String? raw) => formatGenericParams(raw);
 
 String _sanitizeDartIdentifier(String raw) {
   // Convert kebab-case segments to lowerCamelCase (e.g. `date-time` -> `dateTime`)
@@ -953,6 +904,15 @@ String _emitExpr(
     ):
       final elem = sub(element);
       final sep = sub(separator);
+      if (optionalSeparatorAtEnd && min == 0) {
+        if (max == 0) return 'epsilon()';
+        final nonEmptyBase = switch (max) {
+          null => '$elem.plusSeparated($sep)',
+          1 => '$elem.timesSeparated($sep, 1)',
+          final m => '$elem.repeatSeparated($sep, 1, $m)',
+        };
+        return '$nonEmptyBase.skip(after: $sep.optional()).optional()';
+      }
       final String baseCode;
       if (min == 0 && max == null) {
         baseCode = '$elem.starSeparated($sep)';

@@ -1,7 +1,6 @@
 import '../../../dart.dart';
 import '../dart_exporter.dart' show inferDartLambdaArity;
 import '../model.dart';
-import 'type_inference.dart';
 
 /// Prefix for synthetic loopback references generated for `builder.loopback`.
 const loopbackPlaceholderPrefix = '__expression_builder_loopback__:';
@@ -332,14 +331,11 @@ final class ExprBuilderState {
       }
 
       if (g.isOptional) {
-        current = OptionalExpr(current);
-        if (g.optionalDefault case final defNode?) {
-          current = ActionExpr(
-            current,
-            ActionKind.map,
-            formatDefaultValueMap(defNode),
-          );
-        }
+        final defNode = g.optionalDefault;
+        current = OptionalExpr(
+          current,
+          defaultValue: defNode == null ? null : printDartExpression(defNode),
+        );
       }
 
       emitted.add(

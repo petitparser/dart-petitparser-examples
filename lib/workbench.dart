@@ -64,6 +64,7 @@ export 'src/workbench/compiler.dart'
     hide
         ActionMarkerParser,
         CommentMarkerParser,
+        WorkbenchOptionalDefaultParser,
         WorkbenchPermuteParser,
         WorkbenchPickParser,
         normalizeCharClassPattern,

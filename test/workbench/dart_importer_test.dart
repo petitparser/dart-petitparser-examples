@@ -381,6 +381,30 @@ class EdgeDefinition extends GrammarDefinition<String> {
       check(exported).contains('Parser<Token<T>> tok<T>(Parser<T> input)');
     });
 
+    test('prefers concrete doc comments over abstract stubs and infers non-null optionalWith type', () {
+      const source = '''
+import 'package:petitparser/petitparser.dart';
+
+abstract class BaseDef extends GrammarDefinition<Object?> {
+  /// Abstract stub doc comment.
+  Parser<String> item();
+}
+
+class ConcreteDef extends BaseDef {
+  @override
+  Parser<Object?> start() => ref0(item).end();
+
+  /// Concrete rule doc comment.
+  @override
+  Parser<String> item() => digit().plusString().optionalWith('0');
+}
+''';
+      final model = importDartGrammarFiles([source]);
+      final item = model.ruleByName('item')!;
+      check(item.docComment).equals('Concrete rule doc comment.');
+      check(item.type).equals('String');
+    });
+
     test('reports error on invalid Dart syntax or empty class', () {
       final bad = importDartGrammar('class {{{');
       check(bad.rules).isEmpty;

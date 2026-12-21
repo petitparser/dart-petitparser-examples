@@ -194,7 +194,9 @@ final class _PlaygroundSession {
     required this.collectBacktrack,
     required this.collectProgress,
     required this.maxProgressEntries,
-  }) : positionHits = List<int>.filled(inputLength + 1, 0);
+  }) : positionHits = (collectProgress || collectBacktrack)
+           ? List<int>.filled(inputLength + 1, 0)
+           : const <int>[];
 
   final int inputLength;
   final int maxSteps;
@@ -503,6 +505,7 @@ PlaygroundResult runPlayground(
   bool collectBacktrack = true,
   bool collectProgress = true,
   int maxProgressEntries = 5000,
+  bool measureCleanTime = true,
 }) {
   final targetIssues = ruleName == null
       ? compiled.lintIssues
@@ -577,15 +580,21 @@ PlaygroundResult runPlayground(
   }
 
   // Time clean (uninstrumented) parse now that we know it terminates safely.
-  final cleanSw = Stopwatch()..start();
-  cached.cleanParser.parse(input);
-  cleanSw.stop();
+  int elapsedMicroseconds;
+  if (measureCleanTime) {
+    final cleanSw = Stopwatch()..start();
+    cached.cleanParser.parse(input);
+    cleanSw.stop();
+    elapsedMicroseconds = cleanSw.elapsedMicroseconds;
+  } else {
+    elapsedMicroseconds = session.stopwatch.elapsedMicroseconds;
+  }
 
   final finalResult = result!;
   if (finalResult is Success<Object?>) {
     return PlaygroundResult(
       succeeded: true,
-      elapsedMicroseconds: cleanSw.elapsedMicroseconds,
+      elapsedMicroseconds: elapsedMicroseconds,
       steps: session.steps,
       value: finalResult.value,
       matchedPosition: finalResult.position,
@@ -602,7 +611,7 @@ PlaygroundResult runPlayground(
   final failureResult = finalResult as Failure;
   return PlaygroundResult(
     succeeded: false,
-    elapsedMicroseconds: cleanSw.elapsedMicroseconds,
+    elapsedMicroseconds: elapsedMicroseconds,
     steps: session.steps,
     failureMessage: failureResult.message,
     failurePosition: failureResult.position,

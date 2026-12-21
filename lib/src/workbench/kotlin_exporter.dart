@@ -219,69 +219,15 @@ void _splitKotlinHeader(
   List<String> packages,
   List<String> imports,
   List<String> declarations,
-) {
-  final declLines = <String>[];
-  final pendingComments = <String>[];
-  var inHeader = true;
-  var blockCommentDepth = 0;
-  for (final line in raw.trim().split('\n')) {
-    final trimmed = line.trim();
-    if (inHeader) {
-      if (blockCommentDepth > 0) {
-        pendingComments.add(line);
-        blockCommentDepth += _kotlinBlockCommentDelta(line);
-        if (blockCommentDepth < 0) blockCommentDepth = 0;
-        continue;
-      }
-      if (trimmed.isEmpty) {
-        if (pendingComments.isNotEmpty) pendingComments.add(line);
-        continue;
-      }
-      if (trimmed.startsWith('//')) {
-        pendingComments.add(line);
-        continue;
-      }
-      if (trimmed.startsWith('/*')) {
-        pendingComments.add(line);
-        blockCommentDepth = _kotlinBlockCommentDelta(line);
-        if (blockCommentDepth < 0) blockCommentDepth = 0;
-        continue;
-      }
-      if (_kotlinPackageLine.hasMatch(line)) {
-        pendingComments.clear();
-        if (!packages.contains(trimmed)) packages.add(trimmed);
-        continue;
-      }
-      if (_kotlinImportLine.hasMatch(line)) {
-        pendingComments.clear();
-        if (!imports.contains(trimmed)) imports.add(trimmed);
-        continue;
-      }
-      inHeader = false;
-      declLines.addAll(pendingComments);
-      pendingComments.clear();
-    }
-    declLines.add(line);
-  }
-  final rest = declLines.join('\n').trim();
-  if (rest.isNotEmpty) declarations.add(rest);
-}
-
-int _kotlinBlockCommentDelta(String line) {
-  var delta = 0;
-  for (var i = 0; i + 1 < line.length; i++) {
-    final a = line.codeUnitAt(i);
-    final b = line.codeUnitAt(i + 1);
-    if (a == 0x2F && b == 0x2A) {
-      delta++;
-      i++;
-    } else if (a == 0x2A && b == 0x2F) {
-      delta--;
-      i++;
-    }
-  }
-  return delta;
-}
+) => splitExporterHeader(
+  raw,
+  primaryLine: _kotlinPackageLine,
+  directiveLine: _kotlinImportLine,
+  primaries: packages,
+  directives: imports,
+  declarations: declarations,
+  nestedBlockComments: true,
+);
 
 const _kotlinReservedWords = <String>{
   'as',
@@ -347,12 +293,7 @@ String _sanitizeKotlinIdentifier(String raw) {
   return cleaned;
 }
 
-String _formatKotlinGeneric(String? raw) {
-  final trimmed = raw?.trim();
-  if (trimmed == null || trimmed.isEmpty) return '';
-  if (trimmed.startsWith('<') && trimmed.endsWith('>')) return trimmed;
-  return '<$trimmed>';
-}
+String _formatKotlinGeneric(String? raw) => formatGenericParams(raw);
 
 String _sanitizeKotlinClassName(String raw) => sanitizeExporterClassName(
   raw,
@@ -363,23 +304,8 @@ String _sanitizeKotlinClassName(String raw) => sanitizeExporterClassName(
 
 String _sanitizeKotlinDocLine(String line) => sanitizeBlockComment(line);
 
-String _formatKotlinForeignActionComment(String lang, ActionExpr action) {
-  final safeCode = _sanitizeKotlinDocLine(
-    action.code.trim().replaceAll('\r\n', ' ').replaceAll('\n', ' '),
-  );
-  final desc = switch (action.kind) {
-    ActionKind.map => '.map { $safeCode }',
-    ActionKind.where =>
-      action.message == null
-          ? '.where { $safeCode }'
-          : ".where({ $safeCode }, message: '${_sanitizeKotlinDocLine(action.message!)}')",
-    ActionKind.cast => '.cast<$safeCode>()',
-    ActionKind.castList => '.castList<$safeCode>()',
-    ActionKind.constant => '.constant { $safeCode }',
-    ActionKind.callCC => '.callCC { $safeCode }',
-  };
-  return '/* $lang $desc */';
-}
+String _formatKotlinForeignActionComment(String lang, ActionExpr action) =>
+    formatForeignActionComment(lang, action);
 
 String _emitKotlinExpr(
   GrammarExpr expr, {
@@ -594,6 +520,26 @@ String _emitKotlinExpr(
     ):
       final elem = sub(element);
       final sep = sub(separator);
+      if (optionalSeparatorAtEnd && min == 0) {
+        if (max == 0) {
+          imports.add('org.petitparser.core.parser.primitive.EpsilonParser');
+          return 'EpsilonParser()';
+        }
+        final String nonEmptyBase;
+        if (max == null) {
+          imports.add('org.petitparser.core.parser.repeater.plusSeparated');
+          nonEmptyBase = '$elem.plusSeparated($sep)';
+        } else if (max == 1) {
+          imports.add('org.petitparser.core.parser.repeater.timesSeparated');
+          nonEmptyBase = '$elem.timesSeparated($sep, 1)';
+        } else {
+          imports.add('org.petitparser.core.parser.repeater.repeatSeparated');
+          nonEmptyBase = '$elem.repeatSeparated($sep, 1, $max)';
+        }
+        imports.add('org.petitparser.core.parser.combinator.optional');
+        imports.add('org.petitparser.core.parser.combinator.skip');
+        return '$nonEmptyBase.skip(after = $sep.optional()).optional()';
+      }
       String baseCode;
       if (min == 0 && max == null) {
         imports.add('org.petitparser.core.parser.repeater.starSeparated');
@@ -601,7 +547,7 @@ String _emitKotlinExpr(
       } else if (min == 1 && max == null) {
         imports.add('org.petitparser.core.parser.repeater.plusSeparated');
         baseCode = '$elem.plusSeparated($sep)';
-      } else if (max != null && min == max) {
+      } else if (max != null && min == max && min > 0) {
         imports.add('org.petitparser.core.parser.repeater.timesSeparated');
         baseCode = '$elem.timesSeparated($sep, $min)';
       } else {
@@ -621,12 +567,11 @@ String _emitKotlinExpr(
       final inner = sub(child);
       if (defaultValue != null && defaultValue.trim().isNotEmpty) {
         if (emitLiveActions) {
-          return '$inner.optionalWith(${defaultValue.trim()})';
+          imports.add('org.petitparser.core.parser.action.map');
+          return '$inner.optional().map { it ?: ${defaultValue.trim()} }';
         }
         if (emitForeignComments) {
-          final safe = _sanitizeKotlinDocLine(
-            defaultValue.trim().replaceAll('\r\n', ' ').replaceAll('\n', ' '),
-          );
+          final safe = sanitizeBlockComment(defaultValue.trim());
           return '$inner.optional() /* $foreignLang .optionalWith { $safe } */';
         }
       }

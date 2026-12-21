@@ -244,51 +244,14 @@ void _splitJavaHeader(
   List<String> packages,
   List<String> imports,
   List<String> declarations,
-) {
-  final declLines = <String>[];
-  final pendingComments = <String>[];
-  var inHeader = true;
-  var inBlockComment = false;
-  for (final line in raw.trim().split('\n')) {
-    final trimmed = line.trim();
-    if (inHeader) {
-      if (inBlockComment) {
-        pendingComments.add(line);
-        if (trimmed.contains('*/')) inBlockComment = false;
-        continue;
-      }
-      if (trimmed.isEmpty) {
-        if (pendingComments.isNotEmpty) pendingComments.add(line);
-        continue;
-      }
-      if (trimmed.startsWith('//')) {
-        pendingComments.add(line);
-        continue;
-      }
-      if (trimmed.startsWith('/*')) {
-        pendingComments.add(line);
-        if (!trimmed.contains('*/')) inBlockComment = true;
-        continue;
-      }
-      if (_javaPackageLine.hasMatch(line)) {
-        pendingComments.clear();
-        if (!packages.contains(trimmed)) packages.add(trimmed);
-        continue;
-      }
-      if (_javaImportLine.hasMatch(line)) {
-        pendingComments.clear();
-        if (!imports.contains(trimmed)) imports.add(trimmed);
-        continue;
-      }
-      inHeader = false;
-      declLines.addAll(pendingComments);
-      pendingComments.clear();
-    }
-    declLines.add(line);
-  }
-  final rest = declLines.join('\n').trim();
-  if (rest.isNotEmpty) declarations.add(rest);
-}
+) => splitExporterHeader(
+  raw,
+  primaryLine: _javaPackageLine,
+  directiveLine: _javaImportLine,
+  primaries: packages,
+  directives: imports,
+  declarations: declarations,
+);
 
 const _javaReservedWords = <String>{
   'abstract',
@@ -374,12 +337,7 @@ String _sanitizeJavaIdentifier(String raw) {
   return cleaned;
 }
 
-String _formatJavaGeneric(String? raw) {
-  final trimmed = raw?.trim();
-  if (trimmed == null || trimmed.isEmpty) return '';
-  if (trimmed.startsWith('<') && trimmed.endsWith('>')) return trimmed;
-  return '<$trimmed>';
-}
+String _formatJavaGeneric(String? raw) => formatGenericParams(raw);
 
 const _javaPrimitiveTypes = <String>{
   'boolean',
@@ -454,25 +412,10 @@ String _sanitizeJavaCommentLine(String line) =>
     _escapeJavaUnicodeInComment(line);
 
 String _sanitizeJavaDocLine(String line) =>
-    _escapeJavaUnicodeInComment(line).replaceAll('*/', '* /');
+    sanitizeBlockComment(_escapeJavaUnicodeInComment(line));
 
-String _formatJavaForeignActionComment(String lang, ActionExpr action) {
-  final safeCode = _sanitizeJavaDocLine(
-    action.code.trim().replaceAll('\r\n', ' ').replaceAll('\n', ' '),
-  );
-  final desc = switch (action.kind) {
-    ActionKind.map => '.map { $safeCode }',
-    ActionKind.where =>
-      action.message == null
-          ? '.where { $safeCode }'
-          : ".where({ $safeCode }, message: '${_sanitizeJavaDocLine(action.message!)}')",
-    ActionKind.cast => '.cast<$safeCode>()',
-    ActionKind.castList => '.castList<$safeCode>()',
-    ActionKind.constant => '.constant { $safeCode }',
-    ActionKind.callCC => '.callCC { $safeCode }',
-  };
-  return '/* $lang $desc */';
-}
+String _formatJavaForeignActionComment(String lang, ActionExpr action) =>
+    formatForeignActionComment(lang, action, sanitize: _sanitizeJavaDocLine);
 
 String _emitJavaExpr(
   GrammarExpr expr, {
@@ -663,12 +606,24 @@ String _emitJavaExpr(
     ):
       final elem = sub(element);
       final sep = sub(separator);
+      if (optionalSeparatorAtEnd && min == 0) {
+        if (max == 0) {
+          imports.add('org.petitparser.parser.primitive.EpsilonParser');
+          return 'new EpsilonParser()';
+        }
+        final nonEmptyBase = switch (max) {
+          null => '$elem.plusSeparated($sep)',
+          1 => '$elem.timesSeparated($sep, 1)',
+          final m => '$elem.repeatSeparated($sep, 1, $m)',
+        };
+        return '$nonEmptyBase.skip(null, $sep.optional()).optional()';
+      }
       String baseCode;
       if (min == 0 && max == null) {
         baseCode = '$elem.starSeparated($sep)';
       } else if (min == 1 && max == null) {
         baseCode = '$elem.plusSeparated($sep)';
-      } else if (max != null && min == max) {
+      } else if (max != null && min == max && min > 0) {
         baseCode = '$elem.timesSeparated($sep, $min)';
       } else if (max == null) {
         imports.add('org.petitparser.parser.repeating.RepeatingParser');
@@ -685,12 +640,10 @@ String _emitJavaExpr(
       final inner = sub(child);
       if (defaultValue != null && defaultValue.trim().isNotEmpty) {
         if (emitLiveActions) {
-          return '$inner.optionalWith(${defaultValue.trim()})';
+          return '$inner.optional().map(value -> value != null ? value : ${defaultValue.trim()})';
         }
         if (emitForeignComments) {
-          final safe = _sanitizeJavaDocLine(
-            defaultValue.trim().replaceAll('\r\n', ' ').replaceAll('\n', ' '),
-          );
+          final safe = _sanitizeJavaDocLine(defaultValue.trim());
           return '$inner.optional() /* $foreignLang .optionalWith { $safe } */';
         }
       }

@@ -52,32 +52,31 @@ extension _WorkbenchProperties on _WorkbenchApp {
     final switchedRule = _lastRulePropsName != name;
     _lastRulePropsName = name;
     _updateRulePropsHeader(name);
-    final analysis = compiled.analyzeRule(name);
     final isStart = name == compiled.startRule;
     final isParameterized = rule.parameters.isNotEmpty;
     final isUnreachable = depGraph?.unreachableRules.contains(name) == true;
     final isCycle = depGraph?.cycleRules.contains(name) == true;
+    final needsFullAnalysis =
+        _activePropsTab == 'first' ||
+        _activePropsTab == 'follow' ||
+        _activePropsTab == 'cycle';
+    final analysis = needsFullAnalysis
+        ? compiled.analyzeRule(name)
+        : compiled.cachedRuleAnalysis(name);
+    final isNullable = analysis?.isNullable ?? compiled.isRuleNullable(name);
 
-    final errorsByRule = <String, int>{};
-    final warningsByRule = <String, int>{};
+    final ruleCounts = compiled.ruleLintCounts(name);
+    final ruleErrorCount = ruleCounts.errors;
+    final ruleWarnCount = ruleCounts.warnings;
+    final lintCount = ruleErrorCount + ruleWarnCount;
     final ruleProblems = <LinterIssue>[];
-    final includeInfo =
-        _lintFilterInfo.checked || compiled.hasComputedInfoLints;
-    final issueSource = includeInfo
+    final issueSource = _lintFilterInfo.checked
         ? compiled.allLintIssues
         : compiled.lintIssues;
     for (final issue in issueSource) {
-      final owner = compiled.owningRuleOf(issue.parser);
-      if (owner == null) continue;
-      if (owner == name &&
-          (issue.type != LinterType.info || _lintFilterInfo.checked)) {
+      if (compiled.owningRuleOf(issue.parser) != name) continue;
+      if (issue.type != LinterType.info || _lintFilterInfo.checked) {
         ruleProblems.add(issue);
-      }
-      if (issue.type == LinterType.info) continue;
-      if (issue.type == LinterType.error) {
-        errorsByRule[owner] = (errorsByRule[owner] ?? 0) + 1;
-      } else {
-        warningsByRule[owner] = (warningsByRule[owner] ?? 0) + 1;
       }
     }
     int severityRank(LinterType type) => switch (type) {
@@ -88,9 +87,6 @@ extension _WorkbenchProperties on _WorkbenchApp {
     ruleProblems.sort(
       (a, b) => severityRank(a.type).compareTo(severityRank(b.type)),
     );
-    final ruleErrorCount = errorsByRule[name] ?? 0;
-    final ruleWarnCount = warningsByRule[name] ?? 0;
-    final lintCount = ruleErrorCount + ruleWarnCount;
 
     final meta = StringBuffer();
     final generic = rule.generic;
@@ -113,13 +109,11 @@ extension _WorkbenchProperties on _WorkbenchApp {
         '<span class="wb-pill wb-pill-start" title="Start production">start</span>',
       );
     }
-    if (analysis != null) {
-      meta.write(
-        analysis.isNullable
-            ? '<span class="wb-pill wb-pill-null" title="Can match empty input (ε)">nullable (ε)</span>'
-            : '<span class="wb-pill" title="Always consumes input">non-nullable</span>',
-      );
-    }
+    meta.write(
+      isNullable
+          ? '<span class="wb-pill wb-pill-null" title="Can match empty input (ε)">nullable (ε)</span>'
+          : '<span class="wb-pill" title="Always consumes input">non-nullable</span>',
+    );
     if (isParameterized) {
       meta.write(
         '<span class="wb-pill" title="Parameterized macro production">parameterized</span>',
@@ -181,13 +175,13 @@ extension _WorkbenchProperties on _WorkbenchApp {
 
     var opt = _optimization;
     if (opt == null && _activePropsTab == 'opt' && !_optimizerLibLoaded) {
-      final token = ++_optRequestToken;
+      final token = ++_propsOptRequestToken;
       _propsCountOpt.textContent = '…';
       _rulePropsBody.innerHTML =
           '<p class="wb-muted wb-rule-props-empty">Loading optimizer…</p>'.toJS;
       unawaited(
         _ensureOptimizationAsync().then((loadedOpt) {
-          if (token != _optRequestToken || loadedOpt == null) return;
+          if (token != _propsOptRequestToken || loadedOpt == null) return;
           if (_activePropsTab == 'opt') _renderRuleProperties();
         }),
       );
@@ -257,8 +251,9 @@ extension _WorkbenchProperties on _WorkbenchApp {
       if (depGraph?.cycleRules.contains(ruleName) == true) {
         badges.add('<span class="wb-pill wb-pill-cycle">cyclic ↺</span>');
       }
-      final errs = errorsByRule[ruleName] ?? 0;
-      final warns = warningsByRule[ruleName] ?? 0;
+      final counts = compiled.ruleLintCounts(ruleName);
+      final errs = counts.errors;
+      final warns = counts.warnings;
       final totalLint = errs + warns;
       if (totalLint > 0) {
         final cls = errs > 0 ? 'wb-pill-error' : 'wb-pill-warn';

@@ -2057,15 +2057,6 @@ button.wb-trace-toggle > .wb-tree-chevron {
   white-space: normal;
 }
 
-.wb-diag-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.8rem;
-  margin-bottom: 0.8rem;
-  font-family: var(--font-sans);
-}
-
 .wb-diag-table {
   display: table;
   width: 100%;
@@ -2792,8 +2783,8 @@ label.wb-file-btn {
   line-height: 1.4;
 }
 
-/* --- Save As Dialog Input --- */
-input.wb-save-as-input {
+/* --- Dialog Text Input --- */
+input.wb-dialog-input {
   display: block;
   width: 100%;
   margin-top: 0.45rem;

@@ -451,5 +451,20 @@ start = choice / opt / fixed / list
         check(parseDart(code).declarations).isNotEmpty;
       },
     );
+
+    test('exports min-0 trailing separated safely without lone separator', () {
+      const peg = '''
+grammar TrailZero(dart)
+list = (letter % ',').trailing()
+zero = (letter %{0} ',').trailing()
+start = list / zero
+''';
+      final code = exportDartGrammar(parsePeg(peg));
+      check(code).contains(
+        ".plusSeparated(char(',')).skip(after: char(',').optional()).optional()",
+      );
+      check(code).contains('epsilon()');
+      check(parseDart(code).declarations).isNotEmpty;
+    });
   });
 }

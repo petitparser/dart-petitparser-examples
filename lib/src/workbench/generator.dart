@@ -363,6 +363,8 @@ final class _ParserGenerator {
   final int maxRepeat;
   final int maxLookaheadRetries;
   final Map<CharacterPredicate, List<int>> _poolCache;
+  final Map<Parser, (Parser<Object?>, _StepGuard)> _verifierCache =
+      Map.identity();
 
   static const _hardCallLimit = 8000;
   int _calls = 0;
@@ -538,7 +540,12 @@ final class _ParserGenerator {
               break;
             }
             if (!node.limit.accept(candidate) &&
-                !_createsLimitMatch(soFar, candidate, node.limit)) {
+                !_createsLimitMatch(
+                  soFar,
+                  candidate,
+                  node.limit,
+                  _verifierCache,
+                )) {
               part = candidate;
               break;
             }
@@ -638,7 +645,7 @@ final class _ParserGenerator {
         for (var retry = 0; retry < maxLookaheadRetries; retry++) {
           final candidate = _genSequence(remaining, rng, depth);
           if (candidate == null) continue;
-          if (!_acceptBounded(current.delegate, candidate)) {
+          if (!_acceptBounded(current.delegate, candidate, _verifierCache)) {
             tail = candidate;
             break;
           }
@@ -654,7 +661,7 @@ final class _ParserGenerator {
         for (var retry = 0; retry < maxLookaheadRetries; retry++) {
           final candidate = _genSequence(remaining, rng, depth);
           if (candidate == null) continue;
-          if (_acceptBounded(current.delegate, candidate)) {
+          if (_acceptBounded(current.delegate, candidate, _verifierCache)) {
             tail = candidate;
             break;
           }
@@ -666,7 +673,11 @@ final class _ParserGenerator {
           for (var retry = 0; retry < maxLookaheadRetries; retry++) {
             final candidate = _gen(current.delegate, rng, depth);
             if (candidate == null) continue;
-            final res = _parseBounded(remainingParser, candidate);
+            final res = _parseBounded(
+              remainingParser,
+              candidate,
+              _verifierCache,
+            );
             if (res is Success && res.position == candidate.length) {
               tail = candidate;
               break;
@@ -720,11 +731,22 @@ final class _ParserGenerator {
 
 const _lookaheadStepBudget = 5000;
 
-bool _acceptBounded(Parser parser, String input) =>
-    _parseBounded(parser, input) is Success;
+bool _acceptBounded(
+  Parser parser,
+  String input,
+  Map<Parser, (Parser<Object?>, _StepGuard)> cache,
+) => _parseBounded(parser, input, cache) is Success;
 
-Result<Object?>? _parseBounded(Parser parser, String input) {
-  final (guarded, guard) = _buildVerifier(parser, _lookaheadStepBudget);
+Result<Object?>? _parseBounded(
+  Parser parser,
+  String input,
+  Map<Parser, (Parser<Object?>, _StepGuard)> cache,
+) {
+  final (guarded, guard) = cache.putIfAbsent(
+    parser,
+    () => _buildVerifier(parser, _lookaheadStepBudget),
+  );
+  guard.steps = 0;
   try {
     return guarded.parse(input);
   } on _VerifyBudgetExceeded {
@@ -734,13 +756,18 @@ Result<Object?>? _parseBounded(Parser parser, String input) {
   }
 }
 
-bool _createsLimitMatch(String prefix, String candidate, Parser limit) {
+bool _createsLimitMatch(
+  String prefix,
+  String candidate,
+  Parser limit,
+  Map<Parser, (Parser<Object?>, _StepGuard)> cache,
+) {
   if (prefix.isEmpty) return false;
   final start = math.max(0, prefix.length - 8);
   final combined = '${prefix.substring(start)}$candidate';
   final prefixLen = prefix.length - start;
   for (var i = 0; i < prefixLen; i++) {
-    if (_acceptBounded(limit, combined.substring(i))) {
+    if (_acceptBounded(limit, combined.substring(i), cache)) {
       return true;
     }
   }

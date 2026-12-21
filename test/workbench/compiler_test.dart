@@ -357,11 +357,9 @@ wrap(item) = item ',' item
       check(digitRefs.single.column).equals(7);
       check(digitRefs.single.snippet).equals('expr = digit / atom');
 
-      // Parameter references inside a parameterized rule body.
+      // Shadowed parameter names are not top-level rule references.
       final paramRefs = findRuleReferencesInRule(source, 'wrap', 'item');
-      check(paramRefs).length.equals(2);
-      check(paramRefs[0].column).equals(13);
-      check(paramRefs[1].column).equals(22);
+      check(paramRefs).isEmpty;
 
       // Unknown rule returns empty list.
       check(findRuleReferencesInRule(source, 'missing', 'expr')).isEmpty;
@@ -530,6 +528,44 @@ farthest = ('a' 'b' / 'c').failureJoiner(selectFarthest) eof
       check(runPlayground(compiledTrail, 'a,b').succeeded).isTrue;
       check(runPlayground(compiledTrail, 'a,b,').succeeded).isTrue;
       check(runPlayground(compiledTrail, 'a,,b').succeeded).isFalse;
+
+      final optTrailModel = parsePeg("start = (letter % ',').trailing() eof");
+      final compiledOptTrail = compileGrammar(optTrailModel);
+      check(runPlayground(compiledOptTrail, '').succeeded).isTrue;
+      check(runPlayground(compiledOptTrail, 'a').succeeded).isTrue;
+      check(runPlayground(compiledOptTrail, 'a,').succeeded).isTrue;
+      check(runPlayground(compiledOptTrail, 'a,b,').succeeded).isTrue;
+      check(runPlayground(compiledOptTrail, ',').succeeded).isFalse;
+    });
+
+    test('describeParser formats composite parsers without runtimeType', () {
+      check(describeParser([char('a'), char('b')].toChoiceParser()))
+          .equals('choice(2)');
+      check(describeParser(seq2(char('a'), char('b')))).equals('sequence(2)');
+      check(describeParser(char('a').optional())).equals('optional');
+      check(describeParser(char('a').flatten())).equals('.flatten');
+      check(describeParser(char('a').trim())).equals('.trim');
+      check(describeParser(char('a').token())).equals('.token');
+      check(describeParser(char('a').end())).equals('.end');
+      check(describeParser(char('a').skip(before: char(' ')))).equals('.skip');
+      check(describeParser(char('a').and())).equals('&');
+      check(describeParser(char('a').not())).equals('!');
+      check(describeParser(char('a').starSeparated(char(','))))
+          .equals('separated(0..*)');
+      check(describeParser(char('a').starLazy(char('b')))).equals('lazy(0..*)');
+      check(describeParser(char('a').starGreedy(char('b'))))
+          .equals('greedy(0..*)');
+      check(describeParser(char('a').plus())).equals('repeat(1..*)');
+      check(describeParser(char('a').map((v) => v))).equals('.map');
+      check(describeParser(char('a').where((v) => true))).equals('.where');
+      check(describeParser(char('a').cast<String>())).equals('.cast');
+      check(describeParser(char('a').star().castList<String>()))
+          .equals('.castList');
+      check(describeParser(char('a').constant(1))).equals('.constant');
+      check(describeParser(char('a').star().pick(0))).equals('.pick(0)');
+      check(describeParser(char('a').star().permute([1, 0])))
+          .equals('.permute(1, 0)');
+      check(describeParser(undefined())).equals('ref');
     });
   });
 }

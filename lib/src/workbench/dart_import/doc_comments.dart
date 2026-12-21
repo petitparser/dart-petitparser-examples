@@ -15,6 +15,7 @@ final class ExtractedDartDocs {
 ExtractedDartDocs extractDartDocComments(Iterable<String> sources) {
   final typeDocs = <String, String>{};
   final memberDocs = <String, String>{};
+  final stubMembers = <String>{};
 
   for (final source in sources) {
     final len = source.length;
@@ -152,7 +153,29 @@ ExtractedDartDocs extractDartDocComments(Iterable<String> sources) {
         }
         memberDocs.putIfAbsent(idents.last, () => doc);
       } else if (depth == 1) {
-        memberDocs.putIfAbsent(idents.last, () => doc);
+        final memberName = idents.last;
+        var isAbstractStub = false;
+        if (p < len) {
+          var tail = p;
+          if (source.codeUnitAt(tail) == 0x28 /* ( */ ) {
+            tail = skipBalanced(tail, 0x28, 0x29);
+            while (tail < len && _isSpaceCode(source.codeUnitAt(tail))) {
+              tail++;
+            }
+          }
+          isAbstractStub =
+              tail < len && source.codeUnitAt(tail) == 0x3B /* ; */;
+        }
+        final prevIsStub = stubMembers.contains(memberName);
+        if (!memberDocs.containsKey(memberName) ||
+            (prevIsStub && !isAbstractStub)) {
+          memberDocs[memberName] = doc;
+          if (isAbstractStub) {
+            stubMembers.add(memberName);
+          } else {
+            stubMembers.remove(memberName);
+          }
+        }
       }
     }
 

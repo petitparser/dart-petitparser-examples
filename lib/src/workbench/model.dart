@@ -319,7 +319,7 @@ final class GrammarModel {
     diagnostics: diagnostics ?? this.diagnostics,
   );
 
-  /// Serializes this model to a JSON-compatible map (schema version 1).
+  /// Serializes this model to a JSON-compatible map.
   Map<String, Object?> toJson() => {
     'version': 1,
     'name': name,
@@ -1579,7 +1579,7 @@ String encodeGrammarJson(GrammarModel model, {bool pretty = true}) => pretty
 /// Decodes a JSON IR string produced by [encodeGrammarJson] into a
 /// [GrammarModel].
 ///
-/// Throws a [FormatException] if [source] is not valid v1 grammar JSON.
+/// Throws a [FormatException] if [source] is not valid grammar JSON.
 GrammarModel decodeGrammarJson(String source) {
   final decoded = jsonDecode(source);
   if (decoded is! Map<String, Object?>) {

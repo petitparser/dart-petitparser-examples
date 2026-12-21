@@ -292,5 +292,50 @@ start = wrap(digit, letter) eof
             .throws<ArgumentError>();
       },
     );
+
+    test('preserves next rule doc comments on extraction', () {
+      const src = '''start = 'a' 'b' eof
+
+// Documentation for next rule.
+next = 'x'
+''';
+      const sub = "'a' 'b'";
+      final start = src.indexOf(sub);
+      final updated = extractProductionInPeg(
+        src,
+        start,
+        start + sub.length,
+        'pair',
+      );
+      check(updated).contains(
+        "start = pair eof\n\npair = 'a' 'b'\n\n// Documentation for next rule.\nnext = 'x'",
+      );
+    });
+
+    test('rejects selections that cross operator precedence boundaries', () {
+      const choiceSrc = "start = 'a' / 'b' 'c' eof\n";
+      const badChoice = "'a' / 'b'";
+      final cStart = choiceSrc.indexOf(badChoice);
+      check(
+        () => extractProductionInPeg(
+          choiceSrc,
+          cStart,
+          cStart + badChoice.length,
+          'bad',
+        ),
+      ).throws<ArgumentError>();
+
+      const repeatSrc = 'start = digit letter+ eof\n';
+      const badRepeat = 'digit letter';
+      final rStart = repeatSrc.indexOf(badRepeat);
+      check(
+        () => extractProductionInPeg(
+          repeatSrc,
+          rStart,
+          rStart + badRepeat.length,
+          'bad',
+        ),
+      ).throws<ArgumentError>();
+    });
   });
 }

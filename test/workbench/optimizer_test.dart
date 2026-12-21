@@ -236,5 +236,41 @@ b: String = (/* note */ 'x' 'y').map { (p, q) => p + q }
         check(applyOptimizationChange(compiled, opt, 9999)).equals(model);
       },
     );
+
+    test(
+      'optimizeRuleParser caches label-preserving parsers for non-start rules',
+      () {
+        final model = parsePeg('''
+start = used eof
+used = 'a' 'b' / 'c'
+unused = ('x' / 'y' / 'z') '!'
+''');
+        final compiled = compileGrammar(model);
+        final opt = optimizeGrammar(compiled);
+
+        final startParser = optimizeRuleParser(compiled, opt, 'start');
+        check(identical(startParser, opt.optimizedParser)).isTrue;
+
+        final usedFirst = optimizeRuleParser(compiled, opt, 'used');
+        final usedSecond = optimizeRuleParser(compiled, opt, 'used');
+        check(identical(usedFirst, usedSecond)).isTrue;
+        check(usedFirst.accept('ab')).isTrue;
+        check(usedFirst.accept('c')).isTrue;
+
+        final unusedFirst = optimizeRuleParser(compiled, opt, 'unused');
+        final unusedSecond = optimizeRuleParser(compiled, opt, 'unused');
+        check(identical(unusedFirst, unusedSecond)).isTrue;
+        check(unusedFirst.accept('y!')).isTrue;
+        final trace = runPlayground(
+          compiled,
+          'y!',
+          ruleName: 'unused',
+          customParser: unusedFirst,
+          labeledOnlyTrace: true,
+        );
+        check(trace.succeeded).isTrue;
+        check(trace.traceEntries.any((e) => e.label == 'unused')).isTrue;
+      },
+    );
   });
 }

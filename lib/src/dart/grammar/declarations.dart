@@ -61,11 +61,11 @@ mixin DartDeclarationGrammar
     ref0(partToken),
     ref0(ofToken),
     [
-      ref0(simpleStringLiteral).map((s) => s.value),
-      ref0(qualifiedIdentifier),
+      ref0(simpleStringLiteral).map((s) => (s.value, true)),
+      ref0(qualifiedIdentifier).map((id) => (id, false)),
     ].toChoiceParser(),
     ref1(token, ';'),
-  ).map4((_, _, lib, _) => PartOfDirectiveNode(lib));
+  ).map4((_, _, lib, _) => PartOfDirectiveNode(lib.$1, isUri: lib.$2));
 
   Parser<PartDirectiveNode> partDirective() => seq3(
     ref0(partToken),

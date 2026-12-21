@@ -109,36 +109,13 @@ List<PegToken> lexPeg(String source) {
   var line = 0;
   PegTokenKind? lastNonWsKind;
   String? lastNonWsText;
-  var parenDepth = 0;
-  var trailingBlockParenDepth = -1;
-  var justClosedTrailingBlockParen = false;
 
   void emit(PegTokenKind kind, int start, int end, int startLine) {
     if (end <= start) return;
     tokens.add(PegToken(kind, start, end, line: startLine));
     if (kind != PegTokenKind.whitespace && kind != PegTokenKind.comment) {
-      final text = source.substring(start, end);
-      if (kind == PegTokenKind.operator && text == '(') {
-        if (lastNonWsKind == PegTokenKind.dotMember &&
-            (lastNonWsText == 'map' || lastNonWsText == 'where') &&
-            trailingBlockParenDepth < 0) {
-          trailingBlockParenDepth = parenDepth;
-        }
-        parenDepth++;
-        justClosedTrailingBlockParen = false;
-      } else if (kind == PegTokenKind.operator && text == ')') {
-        if (parenDepth > 0) parenDepth--;
-        if (parenDepth == trailingBlockParenDepth) {
-          trailingBlockParenDepth = -1;
-          justClosedTrailingBlockParen = true;
-        } else {
-          justClosedTrailingBlockParen = false;
-        }
-      } else {
-        justClosedTrailingBlockParen = false;
-      }
       lastNonWsKind = kind;
-      lastNonWsText = text;
+      lastNonWsText = source.substring(start, end);
     }
   }
 
@@ -343,7 +320,6 @@ List<PegToken> lexPeg(String source) {
     // Balanced code block `{ ... }` vs quantifier `{m,n}`
     if (ch == 0x7B /* { */ ) {
       final expectsBlock =
-          justClosedTrailingBlockParen ||
           (lastNonWsKind == PegTokenKind.keyword &&
               (lastNonWsText == 'header' || lastNonWsText == 'member')) ||
           (lastNonWsKind == PegTokenKind.dotMember &&
@@ -352,6 +328,7 @@ List<PegToken> lexPeg(String source) {
                 'where',
                 'constant',
                 'callCC',
+                'optionalWith',
               }.contains(lastNonWsText)) ||
           (lastNonWsKind == PegTokenKind.operator &&
               (lastNonWsText == '(' || lastNonWsText == ',')) ||
@@ -582,15 +559,20 @@ List<PegToken> lexPeg(String source) {
 
 /// Scans [source] for all production rule definitions with their name, byte
 /// offset, zero-based line number, and formal parameter names.
-List<PegRuleDefinition> scanPegRuleDefinitions(String source) {
-  final tokens = lexPeg(source);
+///
+/// Reuses [tokens] when already lexed for [source].
+List<PegRuleDefinition> scanPegRuleDefinitions(
+  String source, {
+  List<PegToken>? tokens,
+}) {
+  final tokList = tokens ?? lexPeg(source);
   final defs = <PegRuleDefinition>[];
-  for (var idx = 0; idx < tokens.length; idx++) {
-    final token = tokens[idx];
+  for (var idx = 0; idx < tokList.length; idx++) {
+    final token = tokList[idx];
     if (token.kind != PegTokenKind.ruleDef) continue;
     final params = <String>{};
-    for (var j = idx + 1; j < tokens.length; j++) {
-      final next = tokens[j];
+    for (var j = idx + 1; j < tokList.length; j++) {
+      final next = tokList[j];
       if (next.kind == PegTokenKind.assign) break;
       if (next.kind == PegTokenKind.param) {
         params.add(next.text(source));
@@ -610,20 +592,23 @@ List<PegRuleDefinition> scanPegRuleDefinitions(String source) {
 /// on a rule reference (including rules that shadow built-in names) or rule
 /// definition (ignoring comments, strings, character classes, code blocks,
 /// types, and dot members).
+///
+/// Reuses [tokens] when already lexed for [source].
 String? pegProductionRefAt(
   String source,
   int caret, {
   Set<String>? declaredRules,
+  List<PegToken>? tokens,
 }) {
   final clamped = caret.clamp(0, source.length);
-  final tokens = lexPeg(source);
+  final tokList = tokens ?? lexPeg(source);
   final declared =
       declaredRules ??
       {
-        for (final token in tokens)
+        for (final token in tokList)
           if (token.kind == PegTokenKind.ruleDef) token.text(source),
       };
-  for (final token in tokens) {
+  for (final token in tokList) {
     if (token.start > clamped) break;
     if (clamped >= token.start && clamped <= token.end) {
       if (token.kind == PegTokenKind.ref ||

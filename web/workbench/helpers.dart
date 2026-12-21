@@ -109,7 +109,7 @@ final _antlrRulePattern = RegExp(
 /// Auto-detects the input grammar format (`'json'`, `'peg'`, `'dart'`,
 /// `'antlr'`, or `'abnf'`).
 ///
-/// Recognizes v1 PEG files containing Dart `header { ... }` / `member { ... }`
+/// Recognizes PEG files containing Dart `header { ... }` / `member { ... }`
 /// blocks or `grammar Name(lang)` headers before checking raw Dart patterns.
 String detectImportFormat(String source) {
   final trimmed = source.trimLeft();

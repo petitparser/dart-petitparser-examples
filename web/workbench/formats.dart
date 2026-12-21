@@ -83,7 +83,7 @@ Future<String> exportGrammarAsync({
     case 'peg':
       return printPeg(targetModel, includeActions: includeActions);
     case 'json':
-      return encodeGrammarJson(model);
+      return encodeGrammarJson(targetModel);
     case 'svg':
       return currentRailroadSvg();
     case 'deps-svg':

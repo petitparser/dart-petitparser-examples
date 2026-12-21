@@ -175,6 +175,37 @@ final class WorkbenchPermuteParser extends DelegateParser<Object?, Object?> {
   String toString() => '${super.toString()}[.permute(${indexes.join(', ')})]';
 }
 
+/// Transparent [DelegateParser] that carries an [OptionalExpr.defaultValue]
+/// through compilation, optimization, and decompilation without altering live
+/// Playground parsing.
+@internal
+final class WorkbenchOptionalDefaultParser
+    extends DelegateParser<Object?, Object?> {
+  /// Creates a [WorkbenchOptionalDefaultParser].
+  new(super.delegate, this.defaultValue);
+
+  /// Host-language default value expression.
+  final String defaultValue;
+
+  @override
+  Result<Object?> parseOn(Context context) => delegate.parseOn(context);
+
+  @override
+  int fastParseOn(String buffer, int position) =>
+      delegate.fastParseOn(buffer, position);
+
+  @override
+  WorkbenchOptionalDefaultParser copy() =>
+      WorkbenchOptionalDefaultParser(delegate, defaultValue);
+
+  @override
+  bool hasEqualProperties(WorkbenchOptionalDefaultParser other) =>
+      super.hasEqualProperties(other) && defaultValue == other.defaultValue;
+
+  @override
+  String toString() => '${super.toString()}[.optionalWith($defaultValue)]';
+}
+
 /// Compiled, statically analyzed representation of a [GrammarModel].
 final class CompiledGrammar {
   /// Creates a [CompiledGrammar].
@@ -238,6 +269,11 @@ final class CompiledGrammar {
   /// Whether executing [parser] is free of fatal lint errors.
   bool get isSafeToRun =>
       !lintIssues.any((issue) => issue.type == LinterType.error);
+
+  /// Returns any already-computed [RuleAnalysis] for [ruleName] without
+  /// triggering FIRST/FOLLOW computation.
+  RuleAnalysis? cachedRuleAnalysis(String ruleName) =>
+      _ruleAnalysisCache[ruleName];
 
   /// Returns static analysis details for [ruleName], or `null` if unavailable.
   ///
@@ -595,15 +631,24 @@ CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
       failure<Object?>(message: 'Undefined start rule "$effectiveStart"');
   final resolved = resolve<Object?>(rawRoot);
 
+  // Track already-resolved parser nodes so reachable rules don't trigger O(R×N)
+  // redundant full-graph `resolve()` traversals.
+  final resolvedSet = Set<Parser>.identity()..addAll(allParser(resolved));
+
   // Use the exact wrapper created per rule so user `.label('x')` inside
   // another rule can never hijack `labeledRules['x']`.
   final labeledRules = <String, LabeledParser<Object?>>{};
   for (final entry in ruleWrappers.entries) {
     final wrapper = entry.value;
-    final resolvedWrapper = resolve<Object?>(wrapper);
-    labeledRules[entry.key] = resolvedWrapper is LabeledParser<Object?>
-        ? resolvedWrapper
-        : wrapper;
+    if (resolvedSet.contains(wrapper)) {
+      labeledRules[entry.key] = wrapper;
+    } else {
+      final resolvedWrapper = resolve<Object?>(wrapper);
+      resolvedSet.addAll(allParser(resolvedWrapper));
+      labeledRules[entry.key] = resolvedWrapper is LabeledParser<Object?>
+          ? resolvedWrapper
+          : wrapper;
+    }
   }
 
   final analyzer = Analyzer(resolved);
@@ -893,6 +938,15 @@ final class _ExprCompiler {
           env: env,
           depth: depth + 1,
         );
+        if (optionalSeparatorAtEnd && min == 0) {
+          if (max == 0) return epsilon();
+          final nonEmpty = elemParser.repeatSeparated(
+            sepParser,
+            1,
+            max ?? unbounded,
+          );
+          return nonEmpty.skip(after: sepParser.optional()).optional();
+        }
         final repeated = elemParser.repeatSeparated(
           sepParser,
           min,
@@ -902,13 +956,16 @@ final class _ExprCompiler {
             ? repeated.skip(after: sepParser.optional())
             : repeated;
 
-      case OptionalExpr(:final child):
-        return compile(
+      case OptionalExpr(:final child, :final defaultValue):
+        final opt = compile(
           child,
           currentRule: currentRule,
           env: env,
           depth: depth + 1,
         ).optional();
+        return defaultValue != null && defaultValue.trim().isNotEmpty
+            ? WorkbenchOptionalDefaultParser(opt, defaultValue)
+            : opt;
 
       case LookaheadExpr(:final child, :final positive):
         final inner = compile(
@@ -1186,7 +1243,8 @@ Parser<String> patternParser(String classBody) {
   return pattern(normalized);
 }
 
-/// Formats a parser into a concise, readable terminal or node description.
+/// Formats a parser into a concise, readable terminal or node description
+/// without falling back to `runtimeType` (safe under dart2js minification).
 String describeParser(Parser parser) {
   if (parser is LabeledParser) return parser.label;
   if (parser is StringParser) {
@@ -1200,6 +1258,7 @@ String describeParser(Parser parser) {
   if (parser is EpsilonParser) return 'ε';
   if (parser is NewlineParser) return 'newline';
   if (parser is PositionParser) return 'position';
+  if (parser is WorkbenchOptionalDefaultParser) return '.optionalWith';
   if (parser is WorkbenchPickParser) return '.pick(${parser.index})';
   if (parser is WorkbenchPermuteParser) {
     return '.permute(${parser.indexes.join(', ')})';
@@ -1214,8 +1273,54 @@ String describeParser(Parser parser) {
     }
     return msg;
   }
+  if (parser is RepeatingCharacterParser) {
+    final max = parser.max == unbounded ? '*' : '${parser.max}';
+    return 'chars(${parser.min}..$max)';
+  }
+  if (parser is ChoiceParser) return 'choice(${parser.children.length})';
+  if (parser is OptionalParser) return 'optional';
+  if (parser is FlattenParser) return '.flatten';
+  if (parser is TrimmingParser) return '.trim';
+  if (parser is TokenParser) return '.token';
+  if (parser is SkipParser) {
+    return parser.before is EpsilonParser && parser.after is EndOfInputParser
+        ? '.end'
+        : '.skip';
+  }
+  if (parser is AndParser) return '&';
+  if (parser is NotParser) return '!';
+  if (parser is SeparatedRepeatingParser) {
+    final max = parser.max == unbounded ? '*' : '${parser.max}';
+    return 'separated(${parser.min}..$max)';
+  }
+  if (parser is LazyRepeatingParser) {
+    final max = parser.max == unbounded ? '*' : '${parser.max}';
+    return 'lazy(${parser.min}..$max)';
+  }
+  if (parser is GreedyRepeatingParser) {
+    final max = parser.max == unbounded ? '*' : '${parser.max}';
+    return 'greedy(${parser.min}..$max)';
+  }
+  if (parser is PossessiveRepeatingParser) {
+    final max = parser.max == unbounded ? '*' : '${parser.max}';
+    return 'repeat(${parser.min}..$max)';
+  }
+  if (parser is MapParser) return '.map';
+  if (parser is WhereParser) return '.where';
+  if (parser is CastParser) return '.cast';
+  if (parser is CastListParser) return '.castList';
+  if (parser is ConstantParser) return '.constant';
+  if (parser is PickParser) return '.pick(${parser.index})';
+  if (parser is PermuteParser) {
+    return '.permute(${parser.indexes.join(', ')})';
+  }
+  if (parser is SettableParser) return 'ref';
+  if (parser is DelegateParser) return 'delegate';
+  if (parser is SequentialParser) {
+    return 'sequence(${parser.children.length})';
+  }
   if (parser == Analyzer.sentinel) return 'ε';
-  return parser.toString();
+  return 'parser';
 }
 
 List<TerminalSetEntry> _collectTerminalSetEntries(

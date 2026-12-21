@@ -90,7 +90,17 @@ void main() {
 
         const partOf = PartOfDirectiveNode('parent_lib');
         check(partOf.library).equals('parent_lib');
+        check(partOf.isUri).isFalse;
         check(partOf.toString()).equals('PartOfDirectiveNode(parent_lib)');
+        check(printDartDirective(partOf)).equals('part of parent_lib;');
+
+        final parsedUriPartOf =
+            parseDart("part of 'parent.dart';").directives.single
+                as PartOfDirectiveNode;
+        check(parsedUriPartOf.library).equals('parent.dart');
+        check(parsedUriPartOf.isUri).isTrue;
+        check(printDartDirective(parsedUriPartOf))
+            .equals("part of 'parent.dart';");
 
         const part = PartDirectiveNode('foo.dart');
         check(part.uri).equals('foo.dart');

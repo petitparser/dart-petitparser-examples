@@ -10,14 +10,6 @@ String escapeHtmlText(String text) => text
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
 
-/// Escapes a single UTF-16 code unit for HTML text content.
-String escapeHtmlCodeUnit(int code) => switch (code) {
-  0x26 => '&amp;',
-  0x3C => '&lt;',
-  0x3E => '&gt;',
-  _ => String.fromCharCode(code),
-};
-
 /// Escapes text for HTML/SVG attribute values (`&`, `<`, `>`, `"`, `'`).
 String escapeHtmlAttr(String text) => text
     .replaceAll('&', '&amp;')

@@ -77,10 +77,13 @@ final class LibraryDirectiveNode extends DirectiveNode {
 /// A part-of directive (`part of foo;` or `part of 'foo.dart';`).
 final class PartOfDirectiveNode extends DirectiveNode {
   /// Creates a [PartOfDirectiveNode].
-  const new(this.library);
+  const new(this.library, {this.isUri = false});
 
-  /// The library.
+  /// The library name or URI string.
   final String library;
+
+  /// Whether [library] was written as a quoted URI string.
+  final bool isUri;
 
   @override
   String toString() => 'PartOfDirectiveNode($library)';

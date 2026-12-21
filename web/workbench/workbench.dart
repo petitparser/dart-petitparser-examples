@@ -393,9 +393,11 @@ final class _WorkbenchApp {
   String _sourceKind = 'example';
   String _exportKind = 'dart';
   int _exportRequestToken = 0;
-  int _optRequestToken = 0;
+  int _toolsOptRequestToken = 0;
+  int _propsOptRequestToken = 0;
   int _genRequestToken = 0;
   int _pgRunToken = 0;
+  Future<OptimizationResult?>? _inFlightOptFuture;
   ({int line, int column})? _syntaxErrorLocation;
   Completer<bool>? _confirmCompleter;
 
@@ -501,10 +503,10 @@ final class _WorkbenchApp {
     _resetHistory();
   }
 
-  void _applyModel(GrammarModel model) {
+  void _applyModel(GrammarModel model, {bool autoScopeRailroad = false}) {
     _grammarEditor.value = printPeg(model);
     _updateHighlightImmediate();
-    _compileModel(model);
+    _compileModel(model, autoScopeRailroad: autoScopeRailroad);
   }
 
   void _compileFromEditor({String? name, bool autoScopeRailroad = false}) {
@@ -543,6 +545,7 @@ final class _WorkbenchApp {
     _compiled = compiled;
     _depGraph = depGraph;
     _optimization = null;
+    _inFlightOptFuture = null;
     _lastPlayground = null;
     _testResults = {};
     _updateTestsBadge();
@@ -694,6 +697,8 @@ final class _WorkbenchApp {
     );
     _grammarEditor.value = payload.grammar;
     _pgInput.value = payload.input;
+    _testCases = [];
+    _testResults = {};
     _compileFromEditor(name: _currentGrammarName, autoScopeRailroad: true);
     _autoSave();
     return true;

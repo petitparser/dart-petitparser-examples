@@ -222,7 +222,17 @@ _Box _terminalBox(
 _Box _layoutExpr(GrammarExpr expr) {
   switch (expr) {
     case RefExpr(:final name, :final arguments):
-      final label = arguments.isEmpty ? name : '$name(${arguments.length})';
+      final String label;
+      if (arguments.isEmpty) {
+        label = name;
+      } else {
+        final argsText = [for (final arg in arguments) _shortExprLabel(arg)]
+            .join(', ');
+        final preview = argsText.length > 24
+            ? '${argsText.substring(0, 21)}…'
+            : argsText;
+        label = '$name($preview)';
+      }
       return _terminalBox(
         label,
         cssClass: 'rr-nonterm',
@@ -362,41 +372,7 @@ _Box _layoutExpr(GrammarExpr expr) {
       );
 
     case OptionalExpr(:final child):
-      final inner = _layoutExpr(child);
-      const bypassGap = 16.0;
-      const railPad = _curve * 2;
-      final fullW = inner.width + railPad * 2;
-      final entryY = inner.entryY;
-      final bypassY = inner.height + bypassGap * 0.5;
-      return _Box(
-        width: fullW,
-        height: inner.height + bypassGap,
-        entryY: entryY,
-        draw: (out, x, y) {
-          final mainY = y + entryY;
-          final byY = y + bypassY;
-          final itemX = x + railPad;
-          final rightX = x + fullW;
-          out
-            ..writeln(
-              '<path class="rr-track" d="M${_fmt(x)} ${_fmt(mainY)} H${_fmt(itemX)}"/>',
-            )
-            ..writeln(
-              '<path class="rr-track" d="M${_fmt(itemX + inner.width)} ${_fmt(mainY)} H${_fmt(rightX)}"/>',
-            )
-            ..writeln(
-              '<path class="rr-track" d="M${_fmt(x)} ${_fmt(mainY)} '
-              'Q${_fmt(x + _curve)} ${_fmt(mainY)} ${_fmt(x + _curve)} ${_fmt(mainY + _curve)} '
-              'V${_fmt(byY - _curve)} '
-              'Q${_fmt(x + _curve)} ${_fmt(byY)} ${_fmt(x + _curve * 2)} ${_fmt(byY)} '
-              'H${_fmt(rightX - _curve * 2)} '
-              'Q${_fmt(rightX - _curve)} ${_fmt(byY)} ${_fmt(rightX - _curve)} ${_fmt(byY - _curve)} '
-              'V${_fmt(mainY + _curve)} '
-              'Q${_fmt(rightX - _curve)} ${_fmt(mainY)} ${_fmt(rightX)} ${_fmt(mainY)}"/>',
-            );
-          inner.draw(out, itemX, y);
-        },
-      );
+      return _wrapOptionalBypass(_layoutExpr(child));
 
     case RepeatExpr(
       :final child,

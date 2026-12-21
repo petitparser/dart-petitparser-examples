@@ -551,6 +551,7 @@ extension _WorkbenchInspector on _WorkbenchApp {
         final target = pegProductionRefAt(
           _grammarEditor.value,
           _grammarEditor.selectionStart,
+          tokens: _tokensForEditor(),
         );
         if (target != null && _model?.ruleByName(target) != null) {
           event.preventDefault();
@@ -744,13 +745,26 @@ extension _WorkbenchInspector on _WorkbenchApp {
     });
   }
 
-  Future<OptimizationResult?> _ensureOptimizationAsync() async {
-    if (_optimization != null) return _optimization;
-    if (!_optimizerLibLoaded) {
-      await optimizer_lib.loadLibrary();
-      _optimizerLibLoaded = true;
-    }
-    return _ensureOptimizationSync();
+  Future<OptimizationResult?> _ensureOptimizationAsync() {
+    if (_optimization != null) return Future.value(_optimization);
+    final inFlight = _inFlightOptFuture;
+    if (inFlight != null) return inFlight;
+    final compiled = _compiled;
+    final future = () async {
+      if (!_optimizerLibLoaded) {
+        await optimizer_lib.loadLibrary();
+        _optimizerLibLoaded = true;
+      }
+      if (!identical(_compiled, compiled)) return null;
+      return _ensureOptimizationSync();
+    }();
+    _inFlightOptFuture = future;
+    future.whenComplete(() {
+      if (identical(_inFlightOptFuture, future)) {
+        _inFlightOptFuture = null;
+      }
+    });
+    return future;
   }
 
   OptimizationResult? _ensureOptimizationSync() {
@@ -866,7 +880,10 @@ extension _WorkbenchInspector on _WorkbenchApp {
       _pushHistoryBeforeEdit();
       writeActiveSavedName(null);
       _setGrammarIdentity(null, displayName: model.name, sourceKind: 'unsaved');
-      _applyModel(model);
+      _testCases = [];
+      _testResults = {};
+      _pgInput.value = '';
+      _applyModel(model, autoScopeRailroad: true);
       _pushHistorySnapshot();
       _autoSave();
       _showToast(
@@ -1233,7 +1250,7 @@ extension _WorkbenchInspector on _WorkbenchApp {
           '<p class="wb-muted">Compile a grammar to run optimize().</p>'.toJS;
       return;
     }
-    final token = ++_optRequestToken;
+    final token = ++_toolsOptRequestToken;
     if (!_optimizerLibLoaded) {
       _optStats.textContent = 'Loading optimizer…';
       _optApplyBtn.disabled = true;
@@ -1242,7 +1259,7 @@ extension _WorkbenchInspector on _WorkbenchApp {
       await optimizer_lib.loadLibrary();
       _optimizerLibLoaded = true;
     }
-    if (token != _optRequestToken) return;
+    if (token != _toolsOptRequestToken) return;
     final opt = _ensureOptimizationSync();
     if (opt == null) return;
 
@@ -1441,10 +1458,11 @@ extension _WorkbenchInspector on _WorkbenchApp {
         if (ruleName == null || ruleName == compiled.startRule) {
           customParser = opt.optimizedParser;
         } else {
-          final targetRuleParser = compiled.rules[ruleName];
-          if (targetRuleParser != null) {
-            customParser = optimize(targetRuleParser);
-          }
+          customParser = optimizer_lib.optimizeRuleParser(
+            compiled,
+            opt,
+            ruleName,
+          );
         }
       }
     }
@@ -1486,8 +1504,17 @@ extension _WorkbenchInspector on _WorkbenchApp {
         _exportKind == 'java' ||
         _exportKind == 'kotlin' ||
         _exportKind == 'peg';
-    _exportOptionsBar.hidden = (!isCodeExport).toJS;
-    final useOptimized = isCodeExport && _exportOptimized.checked;
+    final supportsOptimized =
+        isCodeExport ||
+        _exportKind == 'json' ||
+        _exportKind == 'svg' ||
+        _exportKind == 'deps-svg' ||
+        _exportKind == 'dot' ||
+        _exportKind == 'mermaid';
+    _exportOptionsBar.hidden = (!supportsOptimized).toJS;
+    (_exportIncludeActions.parentElement as HTMLElement?)?.hidden =
+        (!isCodeExport).toJS;
+    final useOptimized = supportsOptimized && _exportOptimized.checked;
     final includeActions = _exportIncludeActions.checked;
 
     if (_exportKind == 'share') {
@@ -1518,17 +1545,24 @@ extension _WorkbenchInspector on _WorkbenchApp {
         ? ((await _ensureOptimizationAsync())?.optimizedModel ?? model)
         : model;
     if (token != _exportRequestToken) return;
+    final targetDepGraph = useOptimized
+        ? buildDependencyGraph(targetModel)
+        : dg;
 
     try {
       final output = await exportGrammarAsync(
         kind: _exportKind,
         model: model,
         targetModel: targetModel,
-        depGraph: dg,
+        depGraph: targetDepGraph,
         includeActions: includeActions,
         useOptimized: useOptimized,
-        currentRailroadSvg: _fullGrammarRailroadSvg,
-        currentGraphSvg: _currentDependencyGraphSvg,
+        currentRailroadSvg: () => useOptimized
+            ? renderGrammarRailroadSvg(targetModel)
+            : _fullGrammarRailroadSvg(),
+        currentGraphSvg: () => useOptimized
+            ? renderDependencyGraphSvg(targetDepGraph)
+            : _currentDependencyGraphSvg(),
       );
       if (token == _exportRequestToken) {
         _exportTextarea.value = output;

@@ -57,7 +57,8 @@ String printDartCompilationUnit(CompilationUnitNode unit) {
 String printDartDirective(DirectiveNode directive) => switch (directive) {
   LibraryDirectiveNode(:final name) =>
     name == null || name.isEmpty ? 'library;' : 'library $name;',
-  PartOfDirectiveNode(:final library) => 'part of $library;',
+  PartOfDirectiveNode(:final library, :final isUri) =>
+    isUri ? "part of '${_escapeSingleQuote(library)}';" : 'part of $library;',
   PartDirectiveNode(:final uri) => "part '${_escapeSingleQuote(uri)}';",
   ImportDirectiveNode(
     :final uri,

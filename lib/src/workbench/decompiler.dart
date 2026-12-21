@@ -18,16 +18,21 @@ final List<(CharacterPredicate, BuiltinChar, String)> _canonicalPredicates = [
     (parser.predicate, kind, parser.message),
 ];
 
+final _defaultWhitespacePredicate =
+    (whitespace() as SingleCharacterParser).predicate;
+
 final _invalidRuleNameChars = RegExp(r'[^A-Za-z0-9_-]');
 
 /// Decompiles any live PetitParser [root] graph into a finite [GrammarModel].
 ///
-/// Promotes [root], every [LabeledParser], and shared or cyclic composite
-/// nodes into named [GrammarRule]s so cyclic graphs always serialize cleanly.
+/// Promotes [root], every [LabeledParser] (or only those in [ruleNames] when
+/// provided), and shared or cyclic composite nodes into named [GrammarRule]s so
+/// cyclic graphs always serialize cleanly.
 GrammarModel decompileParser(
   Parser<Object?> root, {
   String name = 'DecompiledGrammar',
   List<String>? preferredRuleOrder,
+  Set<String>? ruleNames,
 }) {
   final nodes = allParser(root).toList();
 
@@ -47,10 +52,21 @@ GrammarModel decompileParser(
   // Always promote root first.
   promoted[root] = allocateName(root is LabeledParser ? root.label : 'start');
 
-  // Promote labeled parsers next.
+  // Promote labeled parsers next. When `ruleNames` is provided, only promote
+  // top-level rule labels (at most once per rule name) so inline `.label('x')`
+  // wrappers stay inline as ModifierExpr(label).
+  final promotedRuleNames = <String>{};
+  if (root is LabeledParser) {
+    promotedRuleNames.add(root.label);
+  }
   for (final node in nodes) {
     if (node == root) continue;
     if (node is LabeledParser) {
+      if (ruleNames != null &&
+          (!ruleNames.contains(node.label) ||
+              !promotedRuleNames.add(node.label))) {
+        continue;
+      }
       promoted[node] = allocateName(node.label);
     }
   }
@@ -63,6 +79,7 @@ GrammarModel decompileParser(
   for (final node in nodes) {
     if (node is ActionMarkerParser ||
         node is CommentMarkerParser ||
+        node is WorkbenchOptionalDefaultParser ||
         node is WorkbenchPickParser ||
         node is WorkbenchPermuteParser ||
         node is PickParser ||
@@ -203,7 +220,11 @@ final class _ParserDecompiler {
     if (node is LabeledParser) {
       final child = node.children.firstOrNull;
       if (child == null) return const BuiltinCharExpr(BuiltinChar.epsilon);
-      return convertNode(child);
+      return ModifierExpr(
+        convertNode(child),
+        GrammarModifier.label,
+        label: node.label,
+      );
     }
 
     if (node is SettableParser) {
@@ -281,8 +302,37 @@ final class _ParserDecompiler {
       return PermuteExpr(convertNode(node.delegate), node.indexes);
     }
 
+    if (node is WorkbenchOptionalDefaultParser) {
+      final inner = node.delegate;
+      if (inner is OptionalParser) {
+        return OptionalExpr(
+          convertNode(inner.delegate),
+          defaultValue: node.defaultValue,
+        );
+      }
+      return OptionalExpr(convertNode(inner), defaultValue: node.defaultValue);
+    }
+
     if (node is OptionalParser) {
-      return OptionalExpr(convertNode(node.delegate));
+      final inner = node.delegate;
+      if (inner is SkipParser &&
+          inner.before is EpsilonParser &&
+          inner.delegate is SeparatedRepeatingParser &&
+          inner.after is OptionalParser) {
+        final sepRep = inner.delegate as SeparatedRepeatingParser;
+        final afterOpt = inner.after as OptionalParser;
+        if (sepRep.min == 1 && afterOpt.delegate.isEqualTo(sepRep.separator)) {
+          final max = sepRep.max == unbounded ? null : sepRep.max;
+          return SeparatedExpr(
+            convertNode(sepRep.delegate),
+            convertNode(sepRep.separator),
+            min: 0,
+            max: max,
+            optionalSeparatorAtEnd: true,
+          );
+        }
+      }
+      return OptionalExpr(convertNode(inner));
     }
 
     if (node is AndParser) {
@@ -307,13 +357,16 @@ final class _ParserDecompiler {
 
     if (node is TrimmingParser) {
       final inner = convertNode(node.delegate);
-      final wsPred = (whitespace() as SingleCharacterParser).predicate;
       final leftIsWs =
           node.left is SingleCharacterParser &&
-          (node.left as SingleCharacterParser).predicate.isEqualTo(wsPred);
+          (node.left as SingleCharacterParser).predicate.isEqualTo(
+            _defaultWhitespacePredicate,
+          );
       final rightIsWs =
           node.right is SingleCharacterParser &&
-          (node.right as SingleCharacterParser).predicate.isEqualTo(wsPred);
+          (node.right as SingleCharacterParser).predicate.isEqualTo(
+            _defaultWhitespacePredicate,
+          );
       if (leftIsWs && rightIsWs) {
         return ModifierExpr(inner, GrammarModifier.trim);
       }
@@ -328,9 +381,31 @@ final class _ParserDecompiler {
     if (node is SkipParser) {
       final hasBefore = node.before is! EpsilonParser;
       final hasAfter = node.after is! EpsilonParser;
-      final afterIsEof = node.after is EndOfInputParser;
-      if (!hasBefore && afterIsEof) {
-        return ModifierExpr(convertNode(node.delegate), GrammarModifier.end);
+      final afterNode = node.after;
+      if (!hasBefore && afterNode is EndOfInputParser) {
+        final customMsg = afterNode.message == 'end of input expected'
+            ? null
+            : afterNode.message;
+        return ModifierExpr(
+          convertNode(node.delegate),
+          GrammarModifier.end,
+          message: customMsg,
+        );
+      }
+      if (!hasBefore &&
+          node.delegate is SeparatedRepeatingParser &&
+          afterNode is OptionalParser) {
+        final sepRep = node.delegate as SeparatedRepeatingParser;
+        if (afterNode.delegate.isEqualTo(sepRep.separator)) {
+          final max = sepRep.max == unbounded ? null : sepRep.max;
+          return SeparatedExpr(
+            convertNode(sepRep.delegate),
+            convertNode(sepRep.separator),
+            min: sepRep.min,
+            max: max,
+            optionalSeparatorAtEnd: true,
+          );
+        }
       }
       if (!hasBefore && !hasAfter) {
         return convertNode(node.delegate);
@@ -339,7 +414,7 @@ final class _ParserDecompiler {
         convertNode(node.delegate),
         GrammarModifier.skip,
         before: hasBefore ? convertNode(node.before) : null,
-        after: hasAfter ? convertNode(node.after) : null,
+        after: hasAfter ? convertNode(afterNode) : null,
       );
     }
 
@@ -405,15 +480,6 @@ final class _ParserDecompiler {
 
     if (node is PickParser) {
       return PickExpr(convertNode(node.delegate), node.index);
-    }
-
-    if (node is MapParser ||
-        node is WhereParser ||
-        node is CastParser ||
-        node is CastListParser ||
-        node is ConstantParser ||
-        node is ContinuationParser) {
-      return convertNode((node as DelegateParser).delegate);
     }
 
     if (node is DelegateParser) {

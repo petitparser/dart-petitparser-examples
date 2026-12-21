@@ -31,6 +31,7 @@ final class _FastRemoveDuplicate extends OptimizeRule {
     WorkbenchPermuteParser() => parser.indexes.length,
     ActionMarkerParser() => (parser.kind, parser.code),
     CommentMarkerParser() => parser.comment,
+    WorkbenchOptionalDefaultParser() => parser.defaultValue,
     _ => null,
   };
 
@@ -130,6 +131,73 @@ final List<OptimizeRule> _labelPreservingRules = () {
   return List<OptimizeRule>.unmodifiable(kept);
 }();
 
+Map<Parser, String> _indexRuleOwners(
+  Parser root,
+  String startRule,
+  Set<String> ruleNames,
+) {
+  final ownerOf = Map<Parser, String>.identity();
+  final visited = Set<Parser>.identity();
+  void walk(Parser node, String? currentRule) {
+    if (!visited.add(node)) return;
+    final rule = node is LabeledParser && ruleNames.contains(node.label)
+        ? node.label
+        : currentRule;
+    if (rule != null) {
+      ownerOf[node] = rule;
+    }
+    for (final child in node.children) {
+      walk(child, rule);
+    }
+  }
+
+  walk(root, startRule);
+  return ownerOf;
+}
+
+final _optimizedRuleParserCache = Expando<Map<String, Parser<Object?>>>();
+
+/// Returns a cached, label-preserving optimized parser for [ruleName].
+///
+/// Reuses the labeled rule node inside [opt]'s optimized parser when reachable;
+/// otherwise clones [compiled]'s rule parser and optimizes it with the fast
+/// label-preserving rule set.
+Parser<Object?> optimizeRuleParser(
+  CompiledGrammar compiled,
+  OptimizationResult opt,
+  String ruleName,
+) {
+  if (ruleName == compiled.startRule) return opt.optimizedParser;
+  var cache = _optimizedRuleParserCache[opt];
+  if (cache == null) {
+    cache = <String, Parser<Object?>>{};
+    final ruleNames = compiled.rules.keys.toSet();
+    final visited = Set<Parser>.identity();
+    void index(Parser node) {
+      if (!visited.add(node)) return;
+      if (node is LabeledParser<Object?> &&
+          ruleNames.contains(node.label) &&
+          !cache!.containsKey(node.label)) {
+        cache[node.label] = node;
+      }
+      for (final child in node.children) {
+        index(child);
+      }
+    }
+
+    index(opt.optimizedParser);
+    _optimizedRuleParserCache[opt] = cache;
+  }
+  final existing = cache[ruleName];
+  if (existing != null) return existing;
+  final target = compiled.rules[ruleName];
+  if (target == null) return opt.optimizedParser;
+  final cloned = transformParser(target, <P>(p) => p);
+  final optimized = optimize(cloned, rules: _labelPreservingRules);
+  cache[ruleName] = optimized;
+  return optimized;
+}
+
 /// Optimizes a cloned copy of [compiled]'s parser graph via `optimize()`,
 /// decompiles the optimized graph back into a [GrammarModel], and computes
 /// node-count metrics and rule-by-rule diffs.
@@ -147,27 +215,8 @@ OptimizationResult optimizeGrammar(
 
   // Map each node in `cloned` to its nearest enclosing rule label for
   // attributing `optimize()` rewrites.
-  final ownerOf = Map<Parser, String>.identity();
   final ruleNames = compiled.rules.keys.toSet();
-  void indexOwners(Parser root) {
-    final visited = Set<Parser>.identity();
-    void walk(Parser node, String? currentRule) {
-      if (!visited.add(node)) return;
-      final rule = node is LabeledParser && ruleNames.contains(node.label)
-          ? node.label
-          : currentRule;
-      if (rule != null) {
-        ownerOf[node] = rule;
-      }
-      for (final child in node.children) {
-        walk(child, rule);
-      }
-    }
-
-    walk(root, compiled.startRule);
-  }
-
-  indexOwners(cloned);
+  final ownerOf = _indexRuleOwners(cloned, compiled.startRule, ruleNames);
 
   final changes = <OptimizationChange>[];
   final selectedRules = removeLabels
@@ -204,6 +253,7 @@ OptimizationResult optimizeGrammar(
     optimized,
     name: compiled.model.name,
     preferredRuleOrder: originalOrder,
+    ruleNames: ruleNames,
   );
   final optimizedModel = _restoreModelMetadata(
     rawOptimizedModel,
@@ -229,6 +279,7 @@ OptimizationResult optimizeGrammar(
       compiled.parser,
       name: compiled.model.name,
       preferredRuleOrder: originalOrder,
+      ruleNames: ruleNames,
     ),
     compiled.model,
     beforeMap,
@@ -457,27 +508,8 @@ GrammarModel applyOptimizationChange(
   }
 
   final cloned = transformParser(compiled.parser, <P>(p) => p);
-  final ownerOf = Map<Parser, String>.identity();
   final ruleNames = compiled.rules.keys.toSet();
-  void indexOwners(Parser root) {
-    final visited = Set<Parser>.identity();
-    void walk(Parser node, String? currentRule) {
-      if (!visited.add(node)) return;
-      final rule = node is LabeledParser && ruleNames.contains(node.label)
-          ? node.label
-          : currentRule;
-      if (rule != null) {
-        ownerOf[node] = rule;
-      }
-      for (final child in node.children) {
-        walk(child, rule);
-      }
-    }
-
-    walk(root, compiled.startRule);
-  }
-
-  indexOwners(cloned);
+  final ownerOf = _indexRuleOwners(cloned, compiled.startRule, ruleNames);
 
   // Strip settable wrappers first so owner mapping matches `optimizeGrammar`.
   final unwrapped = optimize(
@@ -522,6 +554,7 @@ GrammarModel applyOptimizationChange(
     optimized,
     name: compiled.model.name,
     preferredRuleOrder: originalOrder,
+    ruleNames: ruleNames,
   );
   final restored = _restoreModelMetadata(
     rawModel,

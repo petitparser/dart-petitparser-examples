@@ -509,9 +509,27 @@ start = choice / opt / list
 ''';
         final java = exportJavaGrammar(parsePeg(peg));
         check(java).contains('/* failureJoiner: selectFarthest */');
-        check(java).contains(".optionalWith('0')");
+        check(java)
+            .contains(".optional().map(value -> value != null ? value : '0')");
         check(java).contains(".skip(null, CharacterParser.of(',').optional())");
       },
     );
+
+    test('exports min-0 trailing separated without lone sep and sanitizes foreign optionalWith', () {
+      const peg = '''
+grammar IrExtJava2(dart)
+opt = digit.optionalWith { 'a*/b' }
+list = (letter % ',').trailing()
+zero = (letter %{0} ',').trailing()
+start = opt / list / zero
+''';
+      final java = exportJavaGrammar(parsePeg(peg));
+      check(java).contains(
+        ".plusSeparated(CharacterParser.of(',')).skip(null, CharacterParser.of(',').optional()).optional()",
+      );
+      check(java).contains('new EpsilonParser()');
+      check(java).contains("/* dart .optionalWith { 'a* /b' } */");
+      check(java.contains('a*/b')).isFalse;
+    });
   });
 }

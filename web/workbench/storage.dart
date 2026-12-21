@@ -259,9 +259,8 @@ void clearDraft() {
   }
 }
 
-/// Builds a canonical compressed `#g=` share URL (falling back to `#g0=`
-/// uncompressed base64url when `CompressionStream` is unavailable) without
-/// mutating `window.location.hash`.
+/// Builds a canonical compressed `#g=` share URL without mutating
+/// `window.location.hash`.
 Future<String> buildShareUrl({
   required String name,
   required String grammar,
@@ -270,29 +269,20 @@ Future<String> buildShareUrl({
   final payloadJson = jsonEncode({'n': name, 'g': grammar, 'i': input});
   final payloadBytes = Uint8List.fromList(utf8.encode(payloadJson));
   final base = window.location.href.split('#').first;
-  try {
-    final compressed = await _compressDeflateRaw(payloadBytes);
-    final encoded = base64Url.encode(compressed);
-    return '$base#g=$encoded';
-  } on Object {
-    final encoded = base64Url.encode(payloadBytes);
-    return '$base#g0=$encoded';
-  }
+  final compressed = await _compressDeflateRaw(payloadBytes);
+  final encoded = base64Url.encode(compressed);
+  return '$base#g=$encoded';
 }
 
-/// Decodes a canonical compressed `#g=` or uncompressed `#g0=` URL hash.
+/// Decodes a canonical compressed `#g=` URL hash.
 Future<SharePayload?> decodeShareHash(String hash) async {
-  final isCompressed = hash.startsWith('#g=');
-  final isUncompressed = hash.startsWith('#g0=');
-  if (!isCompressed && !isUncompressed) return null;
+  if (!hash.startsWith('#g=')) return null;
   try {
-    final rawEncoded = hash.substring(isCompressed ? 3 : 4);
+    final rawEncoded = hash.substring(3);
     final bytes = Uint8List.fromList(
       base64Url.decode(base64Url.normalize(rawEncoded)),
     );
-    final payloadBytes = isCompressed
-        ? await _decompressDeflateRaw(bytes)
-        : bytes;
+    final payloadBytes = await _decompressDeflateRaw(bytes);
     final decoded = jsonDecode(utf8.decode(payloadBytes));
     if (decoded is Map<String, Object?>) {
       final g = decoded['g'];

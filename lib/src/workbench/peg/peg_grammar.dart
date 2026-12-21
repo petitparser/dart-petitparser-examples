@@ -30,7 +30,7 @@ const Map<String, BuiltinChar> _builtins = {
   'position': BuiltinChar.position,
 };
 
-/// Grammar definition for the PetitParser Workbench PEG/EBNF notation (v1).
+/// Grammar definition for the PetitParser Workbench PEG/EBNF notation.
 ///
 /// Supports native file declarations (`grammar Name(lang)`, `header { ... }`,
 /// `member { ... }`), typed/generic/parameterized rules
@@ -385,16 +385,16 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
   ).map2((_, type) => type);
 
   Parser<List<GrammarParameter>> paramList() => seq3(
-    ref1(hiddenTok, char('(')),
-    ref0(paramDecl).plusSeparated(ref1(hiddenTok, char(','))),
-    seq2(ref1(hiddenTok, char(',')).optional(), ref1(hwsTok, char(')'))),
+    hiddenTok(char('(')),
+    ref0(paramDecl).plusSeparated(hiddenTok(char(','))),
+    seq2(hiddenTok(char(',')).optional(), ref1(hwsTok, char(')'))),
   ).map3((_, list, _) => list.elements);
 
   Parser<GrammarParameter> paramDecl() => seq2(
-    ref1(hiddenTok, ref0(identifier)),
+    hiddenTok(ref0(identifier)),
     seq2(
-      ref1(hiddenTok, char(':')),
-      ref1(hiddenTok, ref0(paramTypeExpr)),
+      hiddenTok(char(':')),
+      hiddenTok(ref0(paramTypeExpr)),
     ).map2((_, type) => type).optional(),
   ).map2((name, type) => GrammarParameter(name, type: type));
 
@@ -493,15 +493,15 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
         [
           char('+').map((_) => (1, null as int?)),
           seq3(
-            ref1(hiddenTok, char('{')),
+            hiddenTok(char('{')),
             seq2(
-              ref1(hiddenTok, ref0(integer)),
+              hiddenTok(ref0(integer)),
               seq2(
-                ref1(hiddenTok, char(',')),
-                ref1(hiddenTok, ref0(integer)).optional(),
+                hiddenTok(char(',')),
+                hiddenTok(ref0(integer)).optional(),
               ).optional(),
             ),
-            ref1(hiddenTok, char('}')),
+            hiddenTok(char('}')),
           ).map3((_, bounds, _) {
             final (min, maxPart) = bounds;
             if (maxPart == null) return (min, min as int?);
@@ -516,10 +516,22 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
       });
 
   /// Postfix operators: quantifiers and dot-chained modifiers/actions.
-  Parser<GrammarExpr> postfix() => seq2(
-    ref0(primary),
-    ref0(postfixOp).star(),
-  ).map2((expr, ops) => ops.fold(expr, (current, op) => op(current)));
+  Parser<GrammarExpr> postfix() => seq2(ref0(primary), ref0(postfixOp).star())
+      .where(
+        (pair) {
+          var current = pair.$1;
+          for (final op in pair.$2) {
+            if (identical(op, _applyTrailing) && current is! SeparatedExpr) {
+              return false;
+            }
+            current = op(current);
+          }
+          return true;
+        },
+        message:
+            '.trailing() can only be applied to a separated expression (%)',
+      )
+      .map2((expr, ops) => ops.fold(expr, (current, op) => op(current)));
 
   Parser<GrammarExpr Function(GrammarExpr)> postfixOp() => [
     ref1(hwsTok, char('*')).map(
@@ -540,12 +552,12 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
 
   Parser<GrammarExpr Function(GrammarExpr)> repeatRangeOp() =>
       seq3(
-        ref1(hiddenTok, char('{')),
+        hiddenTok(char('{')),
         seq2(
-          ref1(hiddenTok, ref0(integer)),
+          hiddenTok(ref0(integer)),
           seq2(
-            ref1(hiddenTok, char(',')),
-            ref1(hiddenTok, ref0(integer)).optional(),
+            hiddenTok(char(',')),
+            hiddenTok(ref0(integer)).optional(),
           ).optional(),
         ),
         ref1(hwsTok, char('}')),
@@ -585,9 +597,9 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
             [
               ref0(codeBlock),
               seq3(
-                ref1(hiddenTok, char('(')),
-                ref1(hiddenTok, ref0(codeValue)),
-                seq2(ref1(hiddenTok, char(',')).optional(), char(')')),
+                hiddenTok(char('(')),
+                hiddenTok(ref0(codeValue)),
+                seq2(hiddenTok(char(',')).optional(), char(')')),
               ).map3((_, code, _) => code),
             ].toChoiceParser(),
           )
@@ -602,7 +614,7 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
       seq2(
             string('failureJoiner').skip(after: ref0(identBoundary)),
             seq3(
-              ref1(hiddenTok, char('(')),
+              hiddenTok(char('(')),
               ref1(
                 hiddenTok,
                 [
@@ -629,30 +641,16 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
 
   /// `.trailing()` marks a [SeparatedExpr] as accepting an optional trailing
   /// separator after its last element.
-  Parser<GrammarExpr Function(GrammarExpr)> trailingOp() =>
-      seq2(
-            string('trailing').skip(after: ref0(identBoundary)),
-            seq2(ref1(hiddenTok, char('(')), char(')')),
-          )
-          .skip(after: ref0(hws))
-          .map(
-            (_) =>
-                (GrammarExpr e) => e is SeparatedExpr
-                ? SeparatedExpr(
-                    e.element,
-                    e.separator,
-                    min: e.min,
-                    max: e.max,
-                    optionalSeparatorAtEnd: true,
-                  )
-                : e,
-          );
+  Parser<GrammarExpr Function(GrammarExpr)> trailingOp() => seq2(
+    string('trailing').skip(after: ref0(identBoundary)),
+    seq2(hiddenTok(char('(')), char(')')),
+  ).skip(after: ref0(hws)).map((_) => _applyTrailing);
 
   Parser<GrammarExpr Function(GrammarExpr)> pickOp() =>
       seq2(
             string('pick').skip(after: ref0(identBoundary)),
             ref0(signedInteger).skip(
-              before: ref1(hiddenTok, char('(')),
+              before: hiddenTok(char('(')),
               after: seq2(ref0(hidden), char(')')),
             ),
           )
@@ -666,7 +664,7 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
       seq2(
             string('permute').skip(after: ref0(identBoundary)),
             seq3(
-              ref1(hiddenTok, char('(')),
+              hiddenTok(char('(')),
               ref0(permuteIndexList),
               seq2(ref0(hidden), char(')')),
             ).map3((_, indexes, _) => indexes),
@@ -677,21 +675,12 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
                 (GrammarExpr e) => PermuteExpr(e, indexes),
           );
 
-  Parser<List<int>> permuteIndexList() => [
-    seq3(
-      ref1(hiddenTok, char('[')),
-      ref0(signedInteger)
-          .skip(after: ref0(hidden))
-          .plusSeparated(ref1(hiddenTok, char(','))),
-      seq2(ref1(hiddenTok, char(',')).optional(), char(']')),
-    ).map3((_, list, _) => list.elements),
-    seq2(
-      ref0(signedInteger)
-          .skip(after: ref0(hidden))
-          .plusSeparated(ref1(hiddenTok, char(','))),
-      ref1(hiddenTok, char(',')).optional(),
-    ).map2((list, _) => list.elements),
-  ].toChoiceParser();
+  Parser<List<int>> permuteIndexList() => seq2(
+    ref0(signedInteger)
+        .skip(after: ref0(hidden))
+        .plusSeparated(hiddenTok(char(','))),
+    hiddenTok(char(',')).optional(),
+  ).map2((list, _) => list.elements);
 
   /// `.cast<T>()` and `.castList<T>()`.
   Parser<GrammarExpr Function(GrammarExpr)> castActionOp() =>
@@ -700,8 +689,8 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
           string('castList'),
           string('cast'),
         ].toChoiceParser().skip(after: ref0(identBoundary)),
-        ref1(hiddenTok, ref0(angleGroup)),
-        seq2(ref1(hiddenTok, char('(')), char(')')),
+        hiddenTok(ref0(angleGroup)),
+        seq2(hiddenTok(char('(')), char(')')),
       ).skip(after: ref0(hws)).map3((name, typeText, _) {
         final kind = name == 'castList' ? ActionKind.castList : ActionKind.cast;
         return (GrammarExpr e) => ActionExpr(e, kind, typeText);
@@ -711,20 +700,13 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
   Parser<String> codeValue() =>
       [ref0(codeBlock), ref0(pegString)].toChoiceParser();
 
-  /// `.map { ... }`, `.map({ ... })`, `.map({ ... }, arity: 2)`, or
-  /// `.map(arity: 2) { ... }`.
+  /// `.map { ... }`, `.map({ ... })`, or `.map({ ... }, arity: 2)`.
   Parser<GrammarExpr Function(GrammarExpr)> mapActionOp() =>
       seq2(
         string('map').skip(after: ref0(identBoundary)).skip(after: ref0(hws)),
         [
           ref0(codeBlock).map((code) => (code, null as int?)),
-          seq2(
-            ref0(mapParenArgs),
-            ref0(codeBlock).skip(before: ref0(hws)).optional(),
-          ).map2((parsed, trailingBlock) {
-            final (parenCode, arity) = parsed;
-            return (parenCode ?? trailingBlock ?? '', arity);
-          }),
+          ref0(mapParenArgs),
         ].toChoiceParser(),
       ).skip(after: ref0(hws)).map2((_, parsed) {
         final (code, arity) = parsed;
@@ -732,49 +714,47 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
             ActionExpr(e, ActionKind.map, code, arity: arity);
       });
 
-  Parser<(String?, int?)> mapParenArgs() =>
+  Parser<(String, int?)> mapParenArgs() =>
       seq3(
-        ref1(hiddenTok, char('(')),
-        ref0(mapArg).plusSeparated(ref1(hiddenTok, char(','))),
-        seq2(ref1(hiddenTok, char(',')).optional(), char(')')),
-      ).map3((_, list, _) {
-        String? code;
-        int? arity;
-        for (final (key, val) in list.elements) {
-          if (key == 'arity' && val is int) {
-            arity = val;
-          } else if (val is String) {
-            code = val;
-          }
-        }
-        return (code, arity);
-      });
+            hiddenTok(char('(')),
+            ref0(mapArg).plusSeparated(hiddenTok(char(','))),
+            seq2(hiddenTok(char(',')).optional(), char(')')),
+          )
+          .where(
+            (triple) => triple.$2.elements.any((arg) => arg.$1 == null),
+            message: '.map(...) requires a function body argument',
+          )
+          .map3((_, list, _) {
+            var code = '';
+            int? arity;
+            for (final (key, val) in list.elements) {
+              if (key == 'arity' && val is int) {
+                arity = val;
+              } else if (val is String) {
+                code = val;
+              }
+            }
+            return (code, arity);
+          });
 
   Parser<(String?, Object)> mapArg() => [
     seq3(
       string('arity')
           .skip(after: ref0(identBoundary))
           .skip(after: ref0(hidden)),
-      ref1(hiddenTok, char(':')),
-      ref1(hiddenTok, ref0(integer)),
+      hiddenTok(char(':')),
+      hiddenTok(ref0(integer)),
     ).map3((_, _, n) => ('arity', n as Object)),
-    ref1(hiddenTok, ref0(codeValue)).map((code) => (null, code as Object)),
+    hiddenTok(ref0(codeValue)).map((code) => (null, code as Object)),
   ].toChoiceParser();
 
-  /// `.where { ... }`, `.where({ ... })`, `.where({ ... }, message: '...')`, or
-  /// `.where(message: '...') { ... }`.
+  /// `.where { ... }`, `.where({ ... })`, or `.where({ ... }, message: '...')`.
   Parser<GrammarExpr Function(GrammarExpr)> whereActionOp() =>
       seq2(
         string('where').skip(after: ref0(identBoundary)).skip(after: ref0(hws)),
         [
           ref0(codeBlock).map((code) => (code, null as String?)),
-          seq2(
-            ref0(whereParenArgs),
-            ref0(codeBlock).skip(before: ref0(hws)).optional(),
-          ).map2((parsed, trailingBlock) {
-            final (parenCode, message) = parsed;
-            return (parenCode ?? trailingBlock ?? '', message);
-          }),
+          ref0(whereParenArgs),
         ].toChoiceParser(),
       ).skip(after: ref0(hws)).map2((_, parsed) {
         final (code, message) = parsed;
@@ -782,23 +762,28 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
             ActionExpr(e, ActionKind.where, code, message: message);
       });
 
-  Parser<(String?, String?)> whereParenArgs() =>
+  Parser<(String, String?)> whereParenArgs() =>
       seq3(
-        ref1(hiddenTok, char('(')),
-        ref0(whereArg).plusSeparated(ref1(hiddenTok, char(','))),
-        seq2(ref1(hiddenTok, char(',')).optional(), char(')')),
-      ).map3((_, list, _) {
-        String? code;
-        String? message;
-        for (final (key, val) in list.elements) {
-          if (key == 'message') {
-            message = val;
-          } else {
-            code = val;
-          }
-        }
-        return (code, message);
-      });
+            hiddenTok(char('(')),
+            ref0(whereArg).plusSeparated(hiddenTok(char(','))),
+            seq2(hiddenTok(char(',')).optional(), char(')')),
+          )
+          .where(
+            (triple) => triple.$2.elements.any((arg) => arg.$1 == null),
+            message: '.where(...) requires a predicate body argument',
+          )
+          .map3((_, list, _) {
+            var code = '';
+            String? message;
+            for (final (key, val) in list.elements) {
+              if (key == 'message') {
+                message = val;
+              } else {
+                code = val;
+              }
+            }
+            return (code, message);
+          });
 
   Parser<(String?, String)> whereArg() => [
     seq3(
@@ -822,9 +807,9 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
         [
           ref0(codeBlock),
           seq3(
-            ref1(hiddenTok, char('(')),
-            ref1(hiddenTok, ref0(codeValue)),
-            seq2(ref1(hiddenTok, char(',')).optional(), char(')')),
+            hiddenTok(char('(')),
+            hiddenTok(ref0(codeValue)),
+            seq2(hiddenTok(char(',')).optional(), char(')')),
           ).map3((_, code, _) => code),
         ].toChoiceParser(),
       ).skip(after: ref0(hws)).map2((name, code) {
@@ -1030,12 +1015,12 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
       });
 
   Parser<List<(String?, GrammarExpr)>> modifierParenArgs() => seq3(
-    ref1(hiddenTok, char('(')),
+    hiddenTok(char('(')),
     ref0(modifierArg)
-        .plusSeparated(ref1(hiddenTok, char(',')))
+        .plusSeparated(hiddenTok(char(',')))
         .map((list) => list.elements)
         .optional(),
-    seq2(ref1(hiddenTok, char(',')).optional(), char(')')),
+    seq2(hiddenTok(char(',')).optional(), char(')')),
   ).map3((_, args, _) => args ?? const <(String?, GrammarExpr)>[]);
 
   Parser<(String?, GrammarExpr)> modifierArg() => seq2(
@@ -1153,7 +1138,7 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
     ref1(
       hiddenTok,
       ref0(pegString),
-    ).skip(before: ref1(hiddenTok, char('(')), after: ref1(hwsTok, char(')'))),
+    ).skip(before: hiddenTok(char('(')), after: ref1(hwsTok, char(')'))),
   ).map2((_, message) => FailureExpr(message));
 
   Parser<GrammarExpr> builtinTerminal() =>
@@ -1172,12 +1157,9 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
           .map2((name, args) => RefExpr(name, arguments: args ?? const []));
 
   Parser<List<GrammarExpr>> argList() => ref0(choice)
-      .plusSeparated(ref1(hiddenTok, char(',')))
+      .plusSeparated(hiddenTok(char(',')))
       .map((list) => list.elements)
-      .skip(
-        before: ref1(hiddenTok, char('(')),
-        after: seq2(ref0(hidden), char(')')),
-      );
+      .skip(before: hiddenTok(char('(')), after: seq2(ref0(hidden), char(')')));
 
   Parser<String> identifier() => seq2(
     [letter(), char('_')].toChoiceParser(),
@@ -1321,6 +1303,16 @@ String _cleanBlockComment(String raw) {
   }
   return cleaned.join('\n');
 }
+
+GrammarExpr _applyTrailing(GrammarExpr e) => e is SeparatedExpr
+    ? SeparatedExpr(
+        e.element,
+        e.separator,
+        min: e.min,
+        max: e.max,
+        optionalSeparatorAtEnd: true,
+      )
+    : e;
 
 bool _isBuiltinWrapperExpr(GrammarExpr expr, String builtinName) =>
     switch (expr) {

@@ -14,7 +14,10 @@ extension _WorkbenchEditor on _WorkbenchApp {
     final text = _grammarEditor.value;
     if (_cachedDefsSource != text) {
       _cachedDefsSource = text;
-      _cachedRuleDefs = scanPegRuleDefinitions(text);
+      _cachedRuleDefs = scanPegRuleDefinitions(
+        text,
+        tokens: _tokensForEditor(),
+      );
     }
     return _cachedRuleDefs;
   }

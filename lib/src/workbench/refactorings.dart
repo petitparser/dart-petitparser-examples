@@ -339,8 +339,11 @@ String extractProductionInPeg(
   }
 
   final enclosingDef = defs[enclosingIdx];
-  final ruleEnd = enclosingIdx + 1 < defs.length
+  final rawNextRuleOffset = enclosingIdx + 1 < defs.length
       ? defs[enclosingIdx + 1].offset
+      : source.length;
+  final ruleEnd = enclosingIdx + 1 < defs.length
+      ? _leadingCommentStart(source, enclosingDef.offset, rawNextRuleOffset)
       : source.length;
   final ruleSlice = source.substring(enclosingDef.offset, ruleEnd);
   final ruleTokens = lexPeg(ruleSlice);
@@ -350,10 +353,17 @@ String extractProductionInPeg(
   if (assignTok == null || start < enclosingDef.offset + assignTok.end) {
     throw ArgumentError('Selection must be strictly after the rule "=".');
   }
+  if (end > ruleEnd) {
+    throw ArgumentError('Selection must stay within the enclosing rule.');
+  }
 
   final selectedExpr = source.substring(start, end);
+  final GrammarExpr extractedExpr;
   try {
-    parsePeg('$newRuleName = $selectedExpr');
+    extractedExpr = parsePeg('$newRuleName = $selectedExpr')
+        .rules
+        .first
+        .expression;
   } on ParserException catch (error) {
     throw ArgumentError(
       'Selected text is not a valid PEG expression: ${error.message}',
@@ -379,15 +389,105 @@ String extractProductionInPeg(
   final callSite = '$newRuleName$paramSuffix';
   final newRuleDecl = '$newRuleName$paramSuffix = $selectedExpr';
 
+  final rewrittenRuleSlice =
+      '${source.substring(enclosingDef.offset, start)}'
+      '$callSite'
+      '${source.substring(end, ruleEnd)}';
+  try {
+    final origRule = parsePeg(ruleSlice).rules.first;
+    final rewrittenRule = parsePeg(rewrittenRuleSlice).rules.first;
+    final inlined = transformExpr(
+      rewrittenRule.expression,
+      (node) => switch (node) {
+        RefExpr(:final name, :final arguments)
+            when name == newRuleName &&
+                arguments.length == forwardedParams.length =>
+          extractedExpr,
+        _ => node,
+      },
+    );
+    if (_normalizeGrouping(origRule.expression) !=
+        _normalizeGrouping(inlined)) {
+      throw ArgumentError(
+        'Selected text crosses operator precedence boundaries. '
+        'Adjust or parenthesize the selection.',
+      );
+    }
+  } on ParserException catch (error) {
+    throw ArgumentError(
+      'Extracting selection produced an invalid rule: ${error.message}',
+    );
+  }
+
   final beforeInsert =
-      '${source.substring(0, start)}$callSite${source.substring(end, ruleEnd)}';
+      '${source.substring(0, enclosingDef.offset)}$rewrittenRuleSlice';
   final afterInsert = source.substring(ruleEnd);
   final trimmedBefore = beforeInsert.replaceFirst(RegExp(r'\s+$'), '');
   if (afterInsert.isEmpty) {
     return '$trimmedBefore\n$newRuleDecl\n';
   }
   final normalizedAfter = afterInsert.replaceFirst(RegExp(r'^\s+'), '');
-  return '$trimmedBefore\n$newRuleDecl\n\n$normalizedAfter';
+  return '$trimmedBefore\n\n$newRuleDecl\n\n$normalizedAfter';
+}
+
+/// Flattens associative nested [SequenceExpr] and [ChoiceExpr] nodes (with
+/// matching `failureJoiner`) so precedence validation accepts valid sub-slices
+/// while rejecting slices that change parse grouping.
+GrammarExpr _normalizeGrouping(GrammarExpr expr) => transformExpr(
+  expr,
+  (node) => switch (node) {
+    SequenceExpr(:final children) => SequenceExpr([
+      for (final child in children)
+        if (child is SequenceExpr) ...child.children else child,
+    ]),
+    ChoiceExpr(:final children, :final failureJoiner) => ChoiceExpr([
+      for (final child in children)
+        if (child is ChoiceExpr && child.failureJoiner == failureJoiner)
+          ...child.children
+        else
+          child,
+    ], failureJoiner: failureJoiner),
+    _ => node,
+  },
+);
+
+/// Finds the earliest offset of any contiguous leading comment lines directly
+/// attached to the rule starting at [nextRuleOffset].
+int _leadingCommentStart(String source, int minOffset, int nextRuleOffset) {
+  final slice = source.substring(minOffset, nextRuleOffset);
+  final tokens = lexPeg(slice);
+  var boundary = nextRuleOffset;
+  var cursor = nextRuleOffset - minOffset;
+  for (var i = tokens.length - 1; i >= 0; i--) {
+    final tok = tokens[i];
+    if (tok.kind == PegTokenKind.whitespace) {
+      cursor = tok.start;
+      continue;
+    }
+    if (tok.kind == PegTokenKind.comment && tok.end <= cursor) {
+      // Only treat comment as belonging to the next rule when it begins on
+      // its own line (preceded only by horizontal whitespace after a newline).
+      var lineStart = tok.start;
+      while (lineStart > 0) {
+        final prev = slice.codeUnitAt(lineStart - 1);
+        if (prev == 0x20 || prev == 0x09) {
+          lineStart--;
+          continue;
+        }
+        break;
+      }
+      final atOwnLine =
+          lineStart == 0 ||
+          slice.codeUnitAt(lineStart - 1) == 0x0A ||
+          slice.codeUnitAt(lineStart - 1) == 0x0D;
+      if (!atOwnLine) break;
+      boundary = minOffset + lineStart;
+      cursor = lineStart;
+      continue;
+    }
+    break;
+  }
+  return boundary;
 }
 
 bool _isWsCodeUnit(int code) =>

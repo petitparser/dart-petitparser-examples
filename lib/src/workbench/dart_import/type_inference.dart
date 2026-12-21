@@ -108,9 +108,14 @@ String? inferExprDartType(GrammarExpr expr, Map<String, String> knownTypes) =>
       },
       RefExpr(:final name, :final arguments) when arguments.isEmpty =>
         knownTypes[name],
-      OptionalExpr(:final child) => () {
+      OptionalExpr(:final child, :final defaultValue) => () {
         final inner = inferExprDartType(child, knownTypes);
         if (inner == null) return null;
+        if (defaultValue != null &&
+            defaultValue.trim().isNotEmpty &&
+            defaultValue.trim() != 'null') {
+          return inner;
+        }
         return inner.endsWith('?') ? inner : '$inner?';
       }(),
       SequenceExpr(:final children)
@@ -142,22 +147,6 @@ String? inferExprDartType(GrammarExpr expr, Map<String, String> knownTypes) =>
       CommentExpr(:final child) => inferExprDartType(child, knownTypes),
       _ => null,
     };
-
-/// Formats a Dart lambda supplying [defaultNode] when an optional value is
-/// `null`.
-String formatDefaultValueMap(ExpressionNode defaultNode) {
-  final code = printDartExpression(defaultNode);
-  final needsParens =
-      defaultNode is BinaryExpressionNode ||
-      defaultNode is ConditionalExpressionNode ||
-      defaultNode is IfNullExpressionNode ||
-      defaultNode is CascadeExpressionNode;
-  return needsParens
-      ? r'($v) => $v ?? ('
-            '$code)'
-      : r'($v) => $v ?? '
-            '$code';
-}
 
 /// Extracts the type argument `T` from `ExpressionBuilder<T>()`.
 String? extractExpressionBuilderType(ExpressionNode init) {

@@ -3,7 +3,7 @@ import 'peg_lexer.dart';
 
 const _wrapThreshold = 80;
 
-/// Formats a [GrammarModel] as readable, round-trip-safe v1 PEG/EBNF text.
+/// Formats a [GrammarModel] as readable, round-trip-safe PEG/EBNF text.
 ///
 /// When [includeActions] is `true` (default), file declarations (`grammar`,
 /// `header { ... }`, `member { ... }`), rule/parameter type annotations, and
@@ -57,7 +57,7 @@ String printPeg(GrammarModel model, {bool includeActions = true}) {
   return buffer.toString();
 }
 
-/// Formats a single [GrammarRule] as v1 PEG/EBNF text.
+/// Formats a single [GrammarRule] as PEG/EBNF text.
 String printPegRule(GrammarRule rule, {bool includeActions = true}) {
   final buffer = StringBuffer();
   _writeRule(buffer, rule, includeActions: includeActions);
@@ -111,6 +111,21 @@ void _writeRule(
         singleLine.contains('\n') ||
         headerStr.length + 3 + singleLine.length > _wrapThreshold;
     if (shouldBreak) {
+      if (expr.failureJoiner != ChoiceFailureJoiner.selectLast) {
+        buffer.writeln('$headerStr = (');
+        for (var i = 0; i < expr.children.length; i++) {
+          final prefix = i == 0 ? '    ' : '  / ';
+          final formatted = _formatTopLevelExpr(
+            expr.children[i],
+            _precChoice + 1,
+            indent: 4,
+            includeActions: includeActions,
+          );
+          buffer.writeln('$prefix$formatted');
+        }
+        buffer.writeln(').failureJoiner(${expr.failureJoiner.name})');
+        return;
+      }
       buffer.writeln('$headerStr =');
       for (var i = 0; i < expr.children.length; i++) {
         final prefix = i == 0 ? '    ' : '  / ';
@@ -332,7 +347,10 @@ String _formatExpr(
           _precPostfix,
           includeActions: includeActions,
         );
-        final body = '$inner.optionalWith { $defaultValue }';
+        final suffix = _canUseBareBlock(defaultValue)
+            ? '.optionalWith ${_formatCodeBlock(defaultValue, indent: 0)}'
+            : '.optionalWith(${formatPegString(defaultValue)})';
+        final body = '$inner$suffix';
         return parentPrec > _precPostfix ? '($body)' : body;
       }
       final body =

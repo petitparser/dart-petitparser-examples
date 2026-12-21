@@ -191,5 +191,32 @@ void main() {
           .equals(ChoiceFailureJoiner.selectFarthest);
       check(printPeg(model)).contains('.failureJoiner(selectFarthest)');
     });
+
+    test('preserves optionalWith, trailing separated, end message, and inline labels', () {
+      const peg = '''
+start = (opt / list / zeroList / tagged).end('must finish')
+opt = digit.optionalWith { '0' }
+list = (letter %+ ',').trailing()
+zeroList = (letter % ',').trailing()
+tagged = 'hi'.label('greeting')
+''';
+      final model = parsePeg(peg);
+      final compiled = compileGrammar(model);
+      final decompiled = decompileParser(
+        compiled.parser,
+        ruleNames: compiled.rules.keys.toSet(),
+      );
+      check(decompiled.ruleByName('greeting')).isNull;
+      check(printPegRule(decompiled.ruleByName('opt')!))
+          .contains(".optionalWith { '0' }");
+      check(printPegRule(decompiled.ruleByName('list')!))
+          .contains("(letter %+ ',').trailing()");
+      check(printPegRule(decompiled.ruleByName('zeroList')!))
+          .contains("(letter % ',').trailing()");
+      check(printPegRule(decompiled.ruleByName('start')!))
+          .contains(".end('must finish')");
+      check(printPegRule(decompiled.ruleByName('tagged')!))
+          .contains(".label('greeting')");
+    });
   });
 }

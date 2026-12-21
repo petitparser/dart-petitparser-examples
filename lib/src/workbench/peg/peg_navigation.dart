@@ -101,6 +101,7 @@ List<PegSourceLocation> findRuleReferencesInRule(
   final idx = defs.indexWhere((d) => d.name == enclosingRule);
   if (idx < 0) return const [];
   final def = defs[idx];
+  if (def.params.contains(targetRule)) return const [];
   final endOffset = idx + 1 < defs.length
       ? defs[idx + 1].offset
       : source.length;

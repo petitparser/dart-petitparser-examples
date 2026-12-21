@@ -596,9 +596,27 @@ start = choice / opt / list
 ''';
         final kt = exportKotlinGrammar(parsePeg(peg));
         check(kt).contains('/* failureJoiner: selectFarthest */');
-        check(kt).contains(".optionalWith('0')");
+        check(kt).contains('import org.petitparser.core.parser.action.map');
+        check(kt).contains(".optional().map { it ?: '0' }");
         check(kt).contains(".skip(after = char(',').optional())");
       },
     );
+
+    test('exports min-0 trailing separated without lone sep and sanitizes foreign optionalWith', () {
+      const peg = '''
+grammar IrExtKt2(dart)
+opt = digit.optionalWith { 'a*/b' }
+list = (letter % ',').trailing()
+zero = (letter %{0} ',').trailing()
+start = opt / list / zero
+''';
+      final kt = exportKotlinGrammar(parsePeg(peg));
+      check(kt).contains(
+        ".plusSeparated(char(',')).skip(after = char(',').optional()).optional()",
+      );
+      check(kt).contains('EpsilonParser()');
+      check(kt).contains("/* dart .optionalWith { 'a* /b' } */");
+      check(kt.contains('a*/b')).isFalse;
+    });
   });
 }

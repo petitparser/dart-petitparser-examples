@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:petitparser/petitparser.dart' show ParserException;
 import 'package:petitparser/reflection.dart';
 import 'package:petitparser_examples/src/workbench/peg/peg_printer.dart'
     show formatPegString;
@@ -466,7 +467,7 @@ grammar(x) = x
   .trim()
 list = 'a' /* sep */ % ','
 action = 'b'.map { foo_r'\'' }
-trailing = ('a' 'b').map(arity: 2) { 1 }
+parenArgs = ('a' 'b').map({ 1 }, arity: 2)
 ''';
       final model = parsePeg(peg);
       check(model.ruleByName('grammar')).isNotNull();
@@ -474,15 +475,15 @@ trailing = ('a' 'b').map(arity: 2) { 1 }
       check(model.ruleByName('list')!.expression).isA<SeparatedExpr>();
       check((model.ruleByName('action')!.expression as ActionExpr).code)
           .equals(r"foo_r'\''");
-
-      // Lexer must classify trailing `{ 1 }` after `.map(arity: 2)` as codeBlock,
-      // not as a quantifier brace.
-      final tokens = lexPeg(peg);
-      final trailingCodeBlocks = [
-        for (final t in tokens)
-          if (t.kind == PegTokenKind.codeBlock) t.text(peg),
-      ];
-      check(trailingCodeBlocks).contains('{ 1 }');
+      final parenAction =
+          model.ruleByName('parenArgs')!.expression as ActionExpr;
+      check(parenAction.code).equals('1');
+      check(parenAction.arity).equals(2);
+      // Dropped legacy trailing-block form after parens is rejected.
+      check(() => parsePeg("bad = ('a' 'b').map(arity: 2) { 1 }"))
+          .throws<ParserException>();
+      check(() => parsePeg("bad = ('a' 'b').permute([1, 0])"))
+          .throws<ParserException>();
     });
 
     test('handles wrapped builtin-shadowing rules and navigation', () {
@@ -559,6 +560,38 @@ start = choice / joined / first / opt / list
 
       final reprinted = printPeg(model);
       check(parsePeg(reprinted)).equals(model);
+    });
+
+    test('preserves failureJoiner on multi-line choices, escapes optionalWith, and rejects invalid trailing', () {
+      const longPeg = '''
+choice = (
+    'first_alternative_one'
+  / 'second_alternative_two'
+  / 'third_alternative_three'
+  / 'fourth_alternative_four'
+).failureJoiner(selectFarthest)
+optQuoted = digit.optionalWith('unbalanced {')
+optBlock = digit.optionalWith { 1 + 2 }
+start = choice / optQuoted / optBlock
+''';
+      final model = parsePeg(longPeg);
+      final printed = printPeg(model);
+      check(printed).contains('.failureJoiner(selectFarthest)');
+      check(printed).contains(".optionalWith('unbalanced {')");
+      check(printed).contains('.optionalWith { 1 + 2 }');
+      check(parsePeg(printed)).equals(model);
+
+      final optBlockTokens = lexPeg('start = digit.optionalWith { 42 }');
+      final codeBlocks = [
+        for (final t in optBlockTokens)
+          if (t.kind == PegTokenKind.codeBlock)
+            t.text('start = digit.optionalWith { 42 }'),
+      ];
+      check(codeBlocks).deepEquals(['{ 42 }']);
+
+      check(() => parsePeg("start = 'a'.trailing()")).throws<ParserException>();
+      check(() => parsePeg("start = letter %+ ','.trailing()"))
+          .throws<ParserException>();
     });
   });
 }
