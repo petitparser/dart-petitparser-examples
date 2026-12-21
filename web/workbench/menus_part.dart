@@ -538,6 +538,26 @@ extension _WorkbenchMenus on _WorkbenchApp {
       _exportDialog.showModal();
     });
 
+    _menuShareBtn.onClick.listen((_) {
+      _closeMenus();
+      unawaited(_copyShareLinkAsync());
+    });
+
+    _pgSettingsPopover.addEventListener(
+      'toggle',
+      ((Event _) {
+        final open = _isPopoverOpen(_pgSettingsPopover);
+        _pgSettingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open && !_supportsAnchorPositioning()) {
+          _positionPopoverFallback(
+            _pgSettingsBtn,
+            _pgSettingsPopover,
+            isSubmenu: false,
+          );
+        }
+      }).toJS,
+    );
+
     document.addEventListener(
       'keydown',
       ((Event event) {

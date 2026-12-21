@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:math' as math;
 
@@ -26,6 +27,7 @@ final class PlaygroundViews {
     required this.onActivateInspectorTab,
     required this.onActivateSubtab,
     required this.onToggleProfileBadges,
+    this.onAddTestFromInput,
     required this.selectedRuleGetter,
   });
 
@@ -41,6 +43,7 @@ final class PlaygroundViews {
   final void Function(String tabName) onActivateInspectorTab;
   final void Function(String subtabName) onActivateSubtab;
   final void Function(bool show) onToggleProfileBadges;
+  final void Function()? onAddTestFromInput;
   final String? Function() selectedRuleGetter;
 
   CompiledGrammar? _compiled;
@@ -52,6 +55,7 @@ final class PlaygroundViews {
   bool _astTreeMode = true;
   String _traceFilterQuery = '';
   bool _traceFailuresOnly = false;
+  Timer? _traceFilterTimer;
 
   final Set<String> _dirtySubtabs = {
     'result',
@@ -171,6 +175,10 @@ final class PlaygroundViews {
           _applyResultViewMode(result);
         }
       }
+      return;
+    }
+    if (target.closest('#result-add-test-btn') != null) {
+      onAddTestFromInput?.call();
       return;
     }
     if (target.closest('#result-expand-all') != null) {
@@ -505,6 +513,11 @@ final class PlaygroundViews {
           '$expandDisabledAttr>$collapseAllIconSvg</button>'
           '<span class="wb-toolbar-sep" aria-hidden="true"></span>'
           '</span>';
+      final addTestBtn = onAddTestFromInput == null
+          ? ''
+          : '<button type="button" class="wb-icon-action wb-icon-sm" '
+                'id="result-add-test-btn" title="Save input as a test case" '
+                'aria-label="Save input as a test case">$addTestIconSvg</button>';
       final toolbarHtml = isTreeCapable
           ? '<span class="wb-result-toolbar">'
                 '$treeActionsHtml'
@@ -520,8 +533,11 @@ final class PlaygroundViews {
                 'title="Raw view" aria-label="Raw view">'
                 '$rawViewIconSvg</button>'
                 '</span>'
+                '${addTestBtn.isEmpty ? '' : '<span class="wb-toolbar-sep" aria-hidden="true"></span>$addTestBtn'}'
                 '</span>'
-          : '';
+          : (addTestBtn.isEmpty
+                ? ''
+                : '<span class="wb-result-toolbar">$addTestBtn</span>');
       final bodyHtml = isTreeCapable && _astTreeMode
           ? _formatResultTreeHtml(result.value)
           : '<pre>${_formatResultValueHtml(result.value)}</pre>';
@@ -570,6 +586,13 @@ final class PlaygroundViews {
           'View Trace</button>',
         );
       }
+      final addTestBtn = onAddTestFromInput == null
+          ? ''
+          : '<span class="wb-result-toolbar">'
+                '<button type="button" class="wb-icon-action wb-icon-sm" '
+                'id="result-add-test-btn" title="Save input as a test case" '
+                'aria-label="Save input as a test case">$addTestIconSvg</button>'
+                '</span>';
       pgResult.innerHTML =
           '<div class="wb-pg-toolbar wb-pg-header">'
                   '<span class="wb-trace-fail"><strong>$kindLabel</strong></span>'
@@ -578,6 +601,7 @@ final class PlaygroundViews {
                   '${escapeHtmlText(effectiveRule)}</button>'
                   '$locBtn'
                   '$actions'
+                  '$addTestBtn'
                   '</div>'
                   '<div class="wb-pg-scroll"><pre>${escapeHtmlText(result.failureMessage ?? '')}</pre></div>'
               .toJS;
@@ -616,7 +640,11 @@ final class PlaygroundViews {
       _traceFilterQuery = (target as HTMLInputElement).value
           .trim()
           .toLowerCase();
-      _applyTraceFilter();
+      _traceFilterTimer?.cancel();
+      _traceFilterTimer = Timer(
+        const Duration(milliseconds: 100),
+        _applyTraceFilter,
+      );
     }
   }
 

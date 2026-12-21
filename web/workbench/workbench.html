@@ -44,6 +44,7 @@
                 <hr class="wb-menu-divider" aria-hidden="true">
                 <button id="menu-import-btn" type="button" class="wb-menu-item" role="menuitem">Import…</button>
                 <button id="menu-export-btn" type="button" class="wb-menu-item" role="menuitem">Export…</button>
+                <button id="menu-share-btn" type="button" class="wb-menu-item" role="menuitem">Copy Share Link</button>
               </div>
             </div>
           </div>
@@ -175,19 +176,19 @@
       <section id="wb-inspector" class="wb-inspector-pane" aria-label="Inspector and Tools">
         <div class="wb-inspector-header">
           <div class="tab-buttons wb-tab-bar" role="tablist" id="inspector-tabs">
-            <button type="button" class="tab-button active" data-tab="railroad" role="tab" aria-selected="true" tabindex="0">Railroad</button>
+            <button type="button" class="tab-button active" data-tab="playground" role="tab" aria-selected="true" tabindex="0">Playground</button>
+            <button type="button" class="tab-button" data-tab="railroad" role="tab" aria-selected="false" tabindex="-1">Railroad</button>
             <button type="button" class="tab-button" data-tab="deps" role="tab" aria-selected="false" tabindex="-1">Graph</button>
             <button type="button" class="tab-button" data-tab="linter" role="tab" aria-selected="false" tabindex="-1">Problems <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
             <button type="button" class="tab-button" data-tab="optimizer" role="tab" aria-selected="false" tabindex="-1">Optimizer <span id="opt-badge" class="wb-pill">–</span></button>
             <button type="button" class="tab-button" data-tab="examples" role="tab" aria-selected="false" tabindex="-1">Generator</button>
-            <button type="button" class="tab-button" data-tab="playground" role="tab" aria-selected="false" tabindex="-1">Playground</button>
           </div>
           <button id="close-right-btn" type="button" class="wb-icon-btn wb-inspector-close" title="Hide Tools" aria-label="Hide Tools">&times;</button>
         </div>
 
         <div class="tab-bodies wb-tab-bodies">
           <!-- Railroad Diagram -->
-          <div class="tab-body active" data-panel="railroad">
+          <div class="tab-body" data-panel="railroad">
             <div class="wb-panel-controls">
               <span class="wb-field">
                 <label class="wb-inline-label" for="rr-scope">Scope</label>
@@ -212,6 +213,14 @@
           <div class="tab-body" data-panel="deps">
             <div class="wb-panel-controls">
               <span class="wb-field">
+                <label class="wb-inline-label" for="dg-scope">Scope</label>
+                <select id="dg-scope" class="wb-select">
+                  <option value="all" selected>All rules</option>
+                  <option value="1">Selected &plusmn;1 hop</option>
+                  <option value="2">Selected &plusmn;2 hops</option>
+                </select>
+              </span>
+              <span class="wb-field">
                 <label class="wb-inline-label" for="dg-layout">Layout</label>
                 <select id="dg-layout" class="wb-select">
                   <option value="layered">Layered</option>
@@ -233,11 +242,19 @@
                 <button id="dg-zoom-in" type="button" class="button button-outline button-sm wb-zoom-step" title="Zoom in" aria-label="Zoom in dependency graph">+</button>
                 <button id="dg-zoom-fit" type="button" class="button button-outline button-sm" title="Fit graph in view">Fit</button>
               </span>
-              <button id="dg-copy-dot-btn" type="button" class="wb-icon-action" title="Copy Graphviz DOT" aria-label="Copy Graphviz DOT">
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <button id="dg-copy-dot-btn" type="button" class="wb-btn-icon-label" title="Copy Graphviz DOT" aria-label="Copy Graphviz DOT">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="6" y="6" width="8" height="8" rx="1.5"/>
                   <path d="M4 10H3.5A1.5 1.5 0 0 1 2 8.5v-5A1.5 1.5 0 0 1 3.5 2h5A1.5 1.5 0 0 1 10 3.5V4"/>
                 </svg>
+                <span>DOT</span>
+              </button>
+              <button id="dg-copy-mermaid-btn" type="button" class="wb-btn-icon-label" title="Copy Mermaid diagram" aria-label="Copy Mermaid diagram">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="6" width="8" height="8" rx="1.5"/>
+                  <path d="M4 10H3.5A1.5 1.5 0 0 1 2 8.5v-5A1.5 1.5 0 0 1 3.5 2h5A1.5 1.5 0 0 1 10 3.5V4"/>
+                </svg>
+                <span>Mermaid</span>
               </button>
             </div>
             <div id="deps-output" class="wb-svg-canvas"></div>
@@ -312,23 +329,37 @@
           </div>
 
           <!-- Playground -->
-          <div id="wb-playground-panel" class="tab-body" data-panel="playground">
-            <div class="wb-panel-controls">
+          <div id="wb-playground-panel" class="tab-body active" data-panel="playground">
+            <div class="wb-panel-controls wb-pg-controls">
               <span class="wb-field">
                 <label class="wb-inline-label" for="pg-rule-select">Entry</label>
                 <select id="pg-rule-select" class="wb-select"></select>
               </span>
-              <label class="checkbox-label wb-checkbox"><input id="pg-rules-only" type="checkbox" checked> Rules only</label>
               <label class="checkbox-label wb-checkbox" title="Overlay per-character re-parse heatmap on the input"><input id="pg-heatmap-toggle" type="checkbox" checked> Heatmap</label>
               <label class="checkbox-label wb-checkbox" title="Run the optimized parser graph to compare steps and timing"><input id="pg-optimized" type="checkbox"> Optimized</label>
-              <span class="wb-field" title="Maximum parser activation step budget">
-                <label class="wb-inline-label" for="pg-max-steps">Steps</label>
-                <select id="pg-max-steps" class="wb-select">
-                  <option value="100000" selected>100k</option>
-                  <option value="500000">500k</option>
-                  <option value="1000000">1M</option>
-                </select>
-              </span>
+              <button id="pg-settings-btn" type="button" class="wb-icon-action wb-icon-sm wb-anchor-pg-settings" popovertarget="pg-settings-popover" aria-haspopup="true" aria-expanded="false" title="Playground settings" aria-label="Playground settings">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.25 4.5h5M10.75 4.5h3"/>
+                  <circle cx="9" cy="4.5" r="1.5"/>
+                  <path d="M2.25 8h1.5M7.25 8h6.5"/>
+                  <circle cx="5.5" cy="8" r="1.5"/>
+                  <path d="M2.25 11.5h7M12.75 11.5h1"/>
+                  <circle cx="11" cy="11.5" r="1.5"/>
+                </svg>
+              </button>
+              <div id="pg-settings-popover" class="wb-menu-popover wb-pg-settings-popover" popover="auto">
+                <div class="wb-pg-settings-body">
+                  <label class="checkbox-label wb-checkbox"><input id="pg-rules-only" type="checkbox" checked> Trace rules only</label>
+                  <label class="wb-pg-settings-row" for="pg-max-steps">
+                    <span class="wb-inline-label">Max steps</span>
+                    <select id="pg-max-steps" class="wb-select">
+                      <option value="100000" selected>100k</option>
+                      <option value="500000">500k</option>
+                      <option value="1000000">1M</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
               <span class="wb-spacer"></span>
               <span id="pg-stats" class="wb-muted"></span>
             </div>
@@ -439,17 +470,25 @@
         <button type="button" class="wb-icon-btn wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
       </div>
       <div class="wb-dialog-body">
-        <div class="tab-buttons wb-tab-bar" role="tablist" id="export-tabs">
-          <button type="button" class="tab-button active" data-export="dart" role="tab" aria-selected="true" tabindex="0">Dart 3</button>
-          <button type="button" class="tab-button" data-export="java" role="tab" aria-selected="false" tabindex="-1">Java</button>
-          <button type="button" class="tab-button" data-export="kotlin" role="tab" aria-selected="false" tabindex="-1">Kotlin</button>
-          <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false" tabindex="-1">PEG / EBNF</button>
-          <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false" tabindex="-1">JSON IR</button>
-          <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false" tabindex="-1">Railroad SVG</button>
-          <button type="button" class="tab-button" data-export="deps-svg" role="tab" aria-selected="false" tabindex="-1">Graph SVG</button>
-          <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false" tabindex="-1">Graphviz DOT</button>
-          <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false" tabindex="-1">Mermaid</button>
-          <button type="button" class="tab-button" data-export="share" role="tab" aria-selected="false" tabindex="-1">Share URL</button>
+        <div class="tab-buttons wb-tab-bar wb-export-tabs-grouped" role="tablist" id="export-tabs">
+          <div class="wb-export-group">
+            <span class="wb-export-group-label" aria-hidden="true">Code</span>
+            <button type="button" class="tab-button active" data-export="dart" role="tab" aria-selected="true" tabindex="0">Dart 3</button>
+            <button type="button" class="tab-button" data-export="java" role="tab" aria-selected="false" tabindex="-1">Java</button>
+            <button type="button" class="tab-button" data-export="kotlin" role="tab" aria-selected="false" tabindex="-1">Kotlin</button>
+          </div>
+          <div class="wb-export-group">
+            <span class="wb-export-group-label" aria-hidden="true">Grammar</span>
+            <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false" tabindex="-1">PEG / EBNF</button>
+            <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false" tabindex="-1">JSON IR</button>
+          </div>
+          <div class="wb-export-group">
+            <span class="wb-export-group-label" aria-hidden="true">Diagrams</span>
+            <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false" tabindex="-1">Railroad SVG</button>
+            <button type="button" class="tab-button" data-export="deps-svg" role="tab" aria-selected="false" tabindex="-1">Graph SVG</button>
+            <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false" tabindex="-1">Graphviz DOT</button>
+            <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false" tabindex="-1">Mermaid</button>
+          </div>
         </div>
         <div id="export-options-bar" class="wb-dialog-controls">
           <label class="checkbox-label wb-checkbox"><input id="export-optimized" type="checkbox"> Use optimized grammar</label>

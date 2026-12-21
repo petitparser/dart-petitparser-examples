@@ -34,13 +34,35 @@ import 'storage.dart';
 import 'tabs_a11y.dart';
 
 part 'editor_part.dart';
+part 'import_export_part.dart';
 part 'inspector_part.dart';
 part 'layout_part.dart';
 part 'menus_part.dart';
 part 'properties_part.dart';
+part 'tests_part.dart';
 
 const _maxUndoEntries = 200;
 const _autoSelectRailroadThreshold = 40;
+
+enum _TestStatus { pass, fail, warning }
+
+final class _TestRunOutcome {
+  const new({
+    required this.status,
+    required this.succeeded,
+    required this.steps,
+    required this.elapsedUs,
+    required this.detail,
+    this.partial = false,
+  });
+
+  final _TestStatus status;
+  final bool succeeded;
+  final int steps;
+  final int elapsedUs;
+  final String detail;
+  final bool partial;
+}
 
 final class _UndoSnapshot {
   const new({
@@ -49,7 +71,6 @@ final class _UndoSnapshot {
     required this.selectedRule,
     required this.selectionStart,
     required this.selectionEnd,
-    this.testCases = const [],
   });
 
   final String grammar;
@@ -57,7 +78,6 @@ final class _UndoSnapshot {
   final String? selectedRule;
   final int selectionStart;
   final int selectionEnd;
-  final List<GrammarTestCase> testCases;
 }
 
 extension _SafeMouseCoords on MouseEvent {
@@ -170,6 +190,8 @@ final class _WorkbenchApp {
       document.getElementById('menu-import-btn') as HTMLButtonElement;
   final _menuExportBtn =
       document.getElementById('menu-export-btn') as HTMLButtonElement;
+  final _menuShareBtn =
+      document.getElementById('menu-share-btn') as HTMLButtonElement;
   final _savedList = document.getElementById('saved-list') as HTMLElement;
 
   final _undoBtn = document.getElementById('undo-btn') as HTMLButtonElement;
@@ -271,6 +293,7 @@ final class _WorkbenchApp {
   final _railroadOutput =
       document.getElementById('railroad-output') as HTMLElement;
 
+  final _dgScope = document.getElementById('dg-scope') as HTMLSelectElement;
   final _dgLayout = document.getElementById('dg-layout') as HTMLSelectElement;
   final _dgZoomOut =
       document.getElementById('dg-zoom-out') as HTMLButtonElement;
@@ -281,6 +304,8 @@ final class _WorkbenchApp {
       document.getElementById('dg-zoom-fit') as HTMLButtonElement;
   final _dgCopyDotBtn =
       document.getElementById('dg-copy-dot-btn') as HTMLButtonElement;
+  final _dgCopyMermaidBtn =
+      document.getElementById('dg-copy-mermaid-btn') as HTMLButtonElement;
   final _depsOutput = document.getElementById('deps-output') as HTMLElement;
 
   final _linterOutput = document.getElementById('linter-output') as HTMLElement;
@@ -312,6 +337,10 @@ final class _WorkbenchApp {
       document.getElementById('pg-optimized') as HTMLInputElement;
   final _pgMaxSteps =
       document.getElementById('pg-max-steps') as HTMLSelectElement;
+  final _pgSettingsBtn =
+      document.getElementById('pg-settings-btn') as HTMLButtonElement;
+  final _pgSettingsPopover =
+      document.getElementById('pg-settings-popover') as HTMLElement;
   final _pgStats = document.getElementById('pg-stats') as HTMLElement;
   final _pgInputHighlight =
       document.getElementById('pg-input-highlight') as HTMLElement;
@@ -374,11 +403,11 @@ final class _WorkbenchApp {
   PlaygroundResult? _lastPlayground;
   List<GeneratedExample> _lastExamples = const [];
   List<GrammarTestCase> _testCases = [];
-  Map<
-    int,
-    ({bool passed, bool succeeded, int steps, int elapsedUs, String summary})
-  >
-  _testResults = {};
+  Map<int, _TestRunOutcome> _testResults = {};
+  bool _dirtyTests = false;
+  bool _testsStale = false;
+  bool _testsFailedOnly = false;
+  Timer? _testEditTimer;
   (int start, int end)? _pendingExtractRange;
   int _dragDepth = 0;
   String _lastExamplesRule = '';
@@ -429,6 +458,7 @@ final class _WorkbenchApp {
   int _depsRenderToken = 0;
   int _exampleLoadToken = 0;
   bool _rrScopeManualOverride = false;
+  bool _dgScopeManualOverride = false;
 
   // Layout & mobile drawer state.
   bool _leftVisible = true;
@@ -465,6 +495,7 @@ final class _WorkbenchApp {
       onActivateInspectorTab: _activateInspectorTab,
       onActivateSubtab: _activatePlaygroundTab,
       onToggleProfileBadges: (_) => _patchRuleHitBadges(),
+      onAddTestFromInput: _addTestCaseFromPlaygroundInput,
       selectedRuleGetter: () => _selectedRule,
     );
     _playgroundViews.wireDelegatedEvents();
@@ -555,6 +586,11 @@ final class _WorkbenchApp {
           ? 'selected'
           : 'all';
     }
+    if (autoScopeRailroad || !_dgScopeManualOverride) {
+      _dgScope.value = model.rules.length > _autoSelectRailroadThreshold
+          ? '1'
+          : 'all';
+    }
 
     final prevSelected = _selectedRule;
     if (_selectedRule == null || model.ruleByName(_selectedRule!) == null) {
@@ -620,9 +656,11 @@ final class _WorkbenchApp {
     if (_isRightPaneVisible() &&
         _activeInspectorTabName() == 'playground' &&
         _activePlaygroundSubtabName() == 'tests') {
-      _runAllTestCases();
+      unawaited(_runAllTestCasesAsync());
     } else {
-      _renderTestCases();
+      _dirtyTests = true;
+      _testsStale = true;
+      _updateTestsBadge();
     }
   }
 
@@ -646,6 +684,9 @@ final class _WorkbenchApp {
         _syncRailroadSelection(name, scrollToSelected: true);
       }
       _syncDependencyGraphSelection(name);
+      if (_dgScope.value != 'all') {
+        _dirtyDeps = true;
+      }
 
       _dirtyRuleProps = true;
       _dirtyPlaygroundSelection = true;
@@ -697,8 +738,10 @@ final class _WorkbenchApp {
     );
     _grammarEditor.value = payload.grammar;
     _pgInput.value = payload.input;
-    _testCases = [];
+    _testCases = List<GrammarTestCase>.of(payload.testCases);
     _testResults = {};
+    _dirtyTests = true;
+    _testsStale = _testCases.isNotEmpty;
     _compileFromEditor(name: _currentGrammarName, autoScopeRailroad: true);
     _autoSave();
     return true;

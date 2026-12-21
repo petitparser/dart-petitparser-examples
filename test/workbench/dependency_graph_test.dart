@@ -44,6 +44,34 @@ void main() {
       check(renderDependencyGraphSvg(dg)).contains('No rules to display');
     });
 
+    test('scopeDependencyGraph extracts incoming and outgoing hops', () {
+      final model = parsePeg('''
+        start = a
+        a = b
+        b = c
+        c = d
+        d = 'x'
+        dead = 'y'
+      ''');
+      final dg = buildDependencyGraph(model);
+
+      final hop1 = scopeDependencyGraph(dg, 'b', maxHops: 1);
+      check(hop1.graph.vertices.toSet()).deepEquals({'a', 'b', 'c'});
+      check(hop1.startRule).isNull;
+      check(hop1.graph.successorsOf('a').toSet()).deepEquals({'b'});
+      check(hop1.graph.successorsOf('b').toSet()).deepEquals({'c'});
+      check(hop1.graph.successorsOf('c')).isEmpty;
+
+      final hop2 = scopeDependencyGraph(dg, 'b', maxHops: 2);
+      check(hop2.graph.vertices.toSet())
+          .deepEquals({'start', 'a', 'b', 'c', 'd'});
+      check(hop2.startRule).equals('start');
+      check(hop2.unreachableRules).isEmpty;
+
+      final unknown = scopeDependencyGraph(dg, 'nonexistent', maxHops: 1);
+      check(identical(unknown, dg)).isTrue;
+    });
+
     test(
       'connects multi-layer routed edges to source and target node borders',
       () {

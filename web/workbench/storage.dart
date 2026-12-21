@@ -79,11 +79,17 @@ final class LayoutPreferences {
 
 /// Decoded payload from a `#g=` share URL.
 final class SharePayload {
-  const new({required this.grammar, required this.input, this.name});
+  const new({
+    required this.grammar,
+    required this.input,
+    this.name,
+    this.testCases = const [],
+  });
 
   final String grammar;
   final String input;
   final String? name;
+  final List<GrammarTestCase> testCases;
 }
 
 /// Reads saved layout preferences from `localStorage`, returning `null` if
@@ -265,8 +271,14 @@ Future<String> buildShareUrl({
   required String name,
   required String grammar,
   required String input,
+  List<GrammarTestCase> testCases = const [],
 }) async {
-  final payloadJson = jsonEncode({'n': name, 'g': grammar, 'i': input});
+  final payloadJson = jsonEncode({
+    'n': name,
+    'g': grammar,
+    'i': input,
+    if (testCases.isNotEmpty) 't': [for (final tc in testCases) tc.toJson()],
+  });
   final payloadBytes = Uint8List.fromList(utf8.encode(payloadJson));
   final base = window.location.href.split('#').first;
   final compressed = await _compressDeflateRaw(payloadBytes);
@@ -288,11 +300,21 @@ Future<SharePayload?> decodeShareHash(String hash) async {
       final g = decoded['g'];
       final i = decoded['i'];
       final n = decoded['n'];
+      final t = decoded['t'];
+      final testCases = <GrammarTestCase>[];
+      if (t is List) {
+        for (final item in t) {
+          if (item is Map<String, Object?>) {
+            testCases.add(GrammarTestCase.fromJson(item));
+          }
+        }
+      }
       if (g is String && g.trim().isNotEmpty) {
         return SharePayload(
           grammar: g,
           input: i is String ? i : '',
           name: n is String && n.trim().isNotEmpty ? n.trim() : null,
+          testCases: testCases,
         );
       }
     }

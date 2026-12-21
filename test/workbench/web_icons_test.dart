@@ -15,6 +15,16 @@ void main() {
     'collapseAllIconSvg': collapseAllIconSvg,
     'treeViewIconSvg': treeViewIconSvg,
     'rawViewIconSvg': rawViewIconSvg,
+    'plusIconSvg': plusIconSvg,
+    'openInNewIconSvg': openInNewIconSvg,
+    'checkCircleIconSvg': checkCircleIconSvg,
+    'xCircleIconSvg': xCircleIconSvg,
+    'alertTriangleIconSvg': alertTriangleIconSvg,
+    'pendingCircleIconSvg': pendingCircleIconSvg,
+    'checkSmallIconSvg': checkSmallIconSvg,
+    'xSmallIconSvg': xSmallIconSvg,
+    'addTestIconSvg': addTestIconSvg,
+    'slidersIconSvg': slidersIconSvg,
   };
 
   test('all icons share consistent accessible 16x16 stroke markup', () {

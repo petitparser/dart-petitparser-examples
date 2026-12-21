@@ -255,7 +255,6 @@ extension _WorkbenchEditor on _WorkbenchApp {
     selectedRule: _selectedRule,
     selectionStart: _grammarEditor.selectionStart,
     selectionEnd: _grammarEditor.selectionEnd,
-    testCases: List<GrammarTestCase>.of(_testCases),
   );
 
   void _resetHistory() {
@@ -321,8 +320,6 @@ extension _WorkbenchEditor on _WorkbenchApp {
     _undoCoalesceTimer?.cancel();
     _grammarEditor.value = snap.grammar;
     _pgInput.value = snap.input;
-    _testCases = List<GrammarTestCase>.of(snap.testCases);
-    _testResults = {};
     _selectedRule = snap.selectedRule;
     _updateHighlightImmediate();
     _compileFromEditor(name: _currentGrammarName);
@@ -457,6 +454,17 @@ extension _WorkbenchEditor on _WorkbenchApp {
       newName,
     );
     _selectedRule = newName;
+    for (var i = 0; i < _testCases.length; i++) {
+      final tc = _testCases[i];
+      if (tc.ruleName == oldName) {
+        _testCases[i] = GrammarTestCase(
+          name: tc.name,
+          input: tc.input,
+          shouldPass: tc.shouldPass,
+          ruleName: newName,
+        );
+      }
+    }
     _grammarEditor.value = updated;
     _updateHighlightImmediate();
     _compileFromEditor();

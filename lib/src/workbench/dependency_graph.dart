@@ -130,6 +130,57 @@ DependencyGraphModel buildDependencyGraph(GrammarModel model) {
   );
 }
 
+/// Returns a neighborhood subgraph centered on [centerRule] containing every
+/// vertex reachable within [maxHops] incoming or outgoing edges.
+///
+/// Returns [model] unchanged when [centerRule] is not in [model] or
+/// [maxHops] is negative.
+DependencyGraphModel scopeDependencyGraph(
+  DependencyGraphModel model,
+  String centerRule, {
+  int maxHops = 1,
+}) {
+  if (maxHops < 0 || !model.graph.vertices.contains(centerRule)) {
+    return model;
+  }
+  final kept = <String>{centerRule};
+  final queue = Queue<(String, int)>()..add((centerRule, 0));
+  while (queue.isNotEmpty) {
+    final (vertex, depth) = queue.removeFirst();
+    if (depth >= maxHops) continue;
+    for (final next in model.graph.successorsOf(vertex)) {
+      if (kept.add(next)) {
+        queue.add((next, depth + 1));
+      }
+    }
+    for (final prev in model.graph.predecessorsOf(vertex)) {
+      if (kept.add(prev)) {
+        queue.add((prev, depth + 1));
+      }
+    }
+  }
+  final sub = Graph<String, int>(isDirected: true);
+  for (final v in model.graph.vertices) {
+    if (kept.contains(v)) sub.addVertex(v);
+  }
+  for (final edge in model.graph.edges) {
+    if (kept.contains(edge.source) && kept.contains(edge.target)) {
+      sub.addEdge(edge.source, edge.target, value: edge.value);
+    }
+  }
+  return DependencyGraphModel(
+    graph: sub,
+    startRule: kept.contains(model.startRule) ? model.startRule : null,
+    cycleRules: model.cycleRules.intersection(kept),
+    unreachableRules: model.unreachableRules.intersection(kept),
+    undefinedRules: model.undefinedRules.intersection(kept),
+    sccIndex: {
+      for (final entry in model.sccIndex.entries)
+        if (kept.contains(entry.key)) entry.key: entry.value,
+    },
+  );
+}
+
 void _collectRefs(
   GrammarExpr expr,
   Set<String> params,
