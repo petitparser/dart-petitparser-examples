@@ -124,6 +124,12 @@ final class _WorkbenchApp {
   final _ruleFilter =
       document.getElementById('rule-filter') as HTMLInputElement;
   final _ruleList = document.getElementById('rule-list') as HTMLElement;
+  final _ruleProps =
+      document.getElementById('rule-properties') as HTMLDetailsElement;
+  final _rulePropsName =
+      document.getElementById('rule-props-name') as HTMLElement;
+  final _rulePropsBody =
+      document.getElementById('rule-props-body') as HTMLElement;
 
   final _grammarNameInput =
       document.getElementById('grammar-name-input') as HTMLInputElement;
@@ -158,8 +164,6 @@ final class _WorkbenchApp {
       document.getElementById('dg-copy-dot-btn') as HTMLButtonElement;
   final _depsOutput = document.getElementById('deps-output') as HTMLElement;
 
-  final _analysisOutput =
-      document.getElementById('analysis-output') as HTMLElement;
   final _linterOutput = document.getElementById('linter-output') as HTMLElement;
 
   final _optStats = document.getElementById('opt-stats') as HTMLElement;
@@ -230,6 +234,7 @@ final class _WorkbenchApp {
   String _lastExamplesRule = '';
   List<String>? _importedFileContents;
   String? _selectedRule;
+  String? _lastRulePropsName;
   String _currentGrammarName = 'Arithmetic';
   String? _savedName;
   String _exportKind = 'dart';
@@ -241,9 +246,9 @@ final class _WorkbenchApp {
 
   // Lazy per-panel dirty flags.
   bool _dirtyRuleList = true;
+  bool _dirtyRuleProps = true;
   bool _dirtyRailroad = true;
   bool _dirtyDeps = true;
-  bool _dirtyAnalysis = true;
   bool _dirtyLinter = true;
   bool _dirtyOptimizer = true;
   bool _dirtyExamples = true;
@@ -720,8 +725,11 @@ final class _WorkbenchApp {
       }
       final name = item.getAttribute('data-rule');
       if (name == null) return;
+      final wasSelected = name == _selectedRule;
       _selectRule(name);
-      if (_isMobileViewport() && event.detail == 1) {
+      if (_isMobileViewport() &&
+          event.detail == 1 &&
+          (!_ruleProps.open || wasSelected)) {
         _closeMobileDrawer();
       }
     });
@@ -733,6 +741,52 @@ final class _WorkbenchApp {
       if (name == null) return;
       event.stopPropagation();
       _startInlineRename(item, name);
+    });
+
+    // Production properties expando links (cycle rules & linter shortcut).
+    _rulePropsBody.onClick.listen((event) {
+      final target = event.target as Element?;
+      if (target == null) return;
+      final ruleEl = target.closest('[data-rule]');
+      if (ruleEl != null) {
+        final name = ruleEl.getAttribute('data-rule');
+        if (name != null) _selectRule(name);
+        return;
+      }
+      final tabEl = target.closest('[data-open-tab]');
+      if (tabEl != null) {
+        final tab = tabEl.getAttribute('data-open-tab');
+        if (tab != null) {
+          if (tab == 'linter') {
+            var filtersChanged = false;
+            if (tabEl.getAttribute('data-lint-errors') == 'true' &&
+                !_lintFilterError.checked) {
+              _lintFilterError.checked = true;
+              filtersChanged = true;
+            }
+            if (tabEl.getAttribute('data-lint-warnings') == 'true' &&
+                !_lintFilterWarning.checked) {
+              _lintFilterWarning.checked = true;
+              filtersChanged = true;
+            }
+            if (filtersChanged) _dirtyLinter = true;
+          }
+          if (!_isRightPaneVisible()) {
+            _toggleRightPane();
+          }
+          _activateInspectorTab(tab);
+          if (tab == 'linter' && _selectedRule != null) {
+            final cards = _linterOutput.querySelectorAll('.wb-lint-item');
+            for (var i = 0; i < cards.length; i++) {
+              final card = cards.item(i) as HTMLElement;
+              if (card.getAttribute('data-owner') == _selectedRule) {
+                card.scrollIntoView();
+                break;
+              }
+            }
+          }
+        }
+      }
     });
 
     // Railroad & Dependency SVG canvases.
@@ -934,9 +988,18 @@ final class _WorkbenchApp {
   }
 
   void _flushLeftPane() {
-    if (!_isLeftPaneVisible() || !_dirtyRuleList) return;
-    _dirtyRuleList = false;
-    _renderRuleList();
+    if (!_isLeftPaneVisible()) return;
+    if (_dirtyRuleList) {
+      _dirtyRuleList = false;
+      _renderRuleList();
+    }
+    _flushRuleProperties();
+  }
+
+  void _flushRuleProperties() {
+    if (!_isLeftPaneVisible() || !_ruleProps.open || !_dirtyRuleProps) return;
+    _dirtyRuleProps = false;
+    _renderRuleProperties();
   }
 
   void _flushActiveInspectorTab() {
@@ -951,11 +1014,6 @@ final class _WorkbenchApp {
         if (_dirtyDeps) {
           _dirtyDeps = false;
           _scheduleDependencyGraphRender();
-        }
-      case 'analysis':
-        if (_dirtyAnalysis) {
-          _dirtyAnalysis = false;
-          _renderAnalysis();
         }
       case 'linter':
         if (_dirtyLinter) {
@@ -1191,6 +1249,13 @@ final class _WorkbenchApp {
       _dirtyRuleList = false;
       _renderRuleList();
     });
+
+    _ruleProps.addEventListener(
+      'toggle',
+      ((Event _) {
+        if (_ruleProps.open) _flushRuleProperties();
+      }).toJS,
+    );
 
     _dgLayout.onChange.listen((_) {
       _dirtyDeps = false;
@@ -1754,6 +1819,7 @@ final class _WorkbenchApp {
     _selectedRuleStatus.textContent = _selectedRule == null
         ? ''
         : 'Rule: $_selectedRule';
+    _updateRulePropsHeader(_selectedRule);
 
     final errors = compiled.lintIssues
         .where((i) => i.type == LinterType.error)
@@ -1792,9 +1858,9 @@ final class _WorkbenchApp {
     );
 
     _dirtyRuleList = true;
+    _dirtyRuleProps = true;
     _dirtyRailroad = true;
     _dirtyDeps = true;
-    _dirtyAnalysis = true;
     _dirtyLinter = true;
     _dirtyOptimizer = true;
     _dirtyExamples = true;
@@ -2083,6 +2149,7 @@ final class _WorkbenchApp {
     final previous = _selectedRule;
     _selectedRule = name;
     _selectedRuleStatus.textContent = 'Rule: $name';
+    _updateRulePropsHeader(name);
 
     if (previous != name) {
       _syncHighlightSelectedRule(previous, name);
@@ -2090,7 +2157,7 @@ final class _WorkbenchApp {
       _syncRailroadSelection(name, scrollToSelected: true);
       _syncDependencyGraphSelection(name);
 
-      _dirtyAnalysis = true;
+      _dirtyRuleProps = true;
       _dirtyPlaygroundSelection = true;
       if (_model?.ruleByName(name)?.parameters.isEmpty == true &&
           _exRuleSelect.value != name) {
@@ -2099,14 +2166,15 @@ final class _WorkbenchApp {
       }
 
       _lazyAnalysisTimer?.cancel();
-      if (_isRightPaneVisible()) {
-        final tab = _activeInspectorTabName();
-        if (tab == 'analysis' || tab == 'examples' || tab == 'playground') {
-          _lazyAnalysisTimer = Timer(
-            const Duration(milliseconds: 60),
-            _flushActiveInspectorTab,
-          );
-        }
+      final needsRuleProps = _isLeftPaneVisible() && _ruleProps.open;
+      final tab = _activeInspectorTabName();
+      final needsInspector =
+          _isRightPaneVisible() && (tab == 'examples' || tab == 'playground');
+      if (needsRuleProps || needsInspector) {
+        _lazyAnalysisTimer = Timer(const Duration(milliseconds: 60), () {
+          _flushRuleProperties();
+          if (_isRightPaneVisible()) _flushActiveInspectorTab();
+        });
       }
     } else {
       _syncRailroadSelection(name, scrollToSelected: true);
@@ -2295,39 +2363,222 @@ final class _WorkbenchApp {
     _depsOutput.scrollTop = prevTop;
   }
 
-  void _renderAnalysis() {
+  void _updateRulePropsHeader(String? name) {
+    final valid =
+        name != null && name.isNotEmpty && (_model?.ruleByName(name) != null);
+    final label = valid ? name : '';
+    _rulePropsName.textContent = label;
+    _rulePropsName.title = label;
+  }
+
+  void _renderRuleProperties() {
     final compiled = _compiled;
+    final depGraph = _depGraph;
     final name = _selectedRule;
-    if (compiled == null || name == null) {
-      _analysisOutput.innerHTML = '<p class="wb-muted">Select a rule.</p>'.toJS;
-      return;
-    }
-    final analysis = compiled.analyzeRule(name);
-    if (analysis == null) {
-      _analysisOutput.innerHTML =
-          '<p class="wb-muted">No compiled analysis for '
-                  '<code>${escapeHtmlText(name)}</code> (parameterized or unreachable).</p>'
+    final rule = name == null ? null : compiled?.model.ruleByName(name);
+    if (compiled == null || name == null || rule == null) {
+      _lastRulePropsName = null;
+      _updateRulePropsHeader(null);
+      _rulePropsBody.innerHTML =
+          '<p class="wb-muted wb-rule-props-empty">Select a production.</p>'
               .toJS;
+      _rulePropsBody.scrollTop = 0;
       return;
     }
-    String pills(List<String> items, String empty) => items.isEmpty
+
+    final switchedRule = _lastRulePropsName != name;
+    _lastRulePropsName = name;
+    _updateRulePropsHeader(name);
+    final analysis = compiled.analyzeRule(name);
+    final isStart = name == compiled.startRule;
+    final isParameterized = rule.parameters.isNotEmpty;
+    final isUnreachable = depGraph?.unreachableRules.contains(name) == true;
+    final isCycle = depGraph?.cycleRules.contains(name) == true;
+
+    var ruleErrorCount = 0;
+    var ruleWarnCount = 0;
+    for (final issue in compiled.lintIssues) {
+      if (issue.type == LinterType.info) continue;
+      if (compiled.owningRuleOf(issue.parser) != name) continue;
+      if (issue.type == LinterType.error) {
+        ruleErrorCount++;
+      } else {
+        ruleWarnCount++;
+      }
+    }
+    final lintCount = ruleErrorCount + ruleWarnCount;
+
+    final flags = <String>[];
+    if (isStart) {
+      flags.add(
+        '<span class="wb-pill wb-pill-start" title="Start production">start</span>',
+      );
+    }
+    if (analysis != null) {
+      flags.add(
+        analysis.isNullable
+            ? '<span class="wb-pill wb-pill-null" title="Can match empty input (ε)">nullable (ε)</span>'
+            : '<span class="wb-pill" title="Always consumes input">non-nullable</span>',
+      );
+    }
+    if (isParameterized) {
+      flags.add(
+        '<span class="wb-pill" title="Parameterized macro production">parameterized</span>',
+      );
+    }
+    if (isUnreachable) {
+      flags.add(
+        '<span class="wb-pill" title="Not reachable from the start rule">unreachable</span>',
+      );
+    }
+    if (isCycle) {
+      flags.add(
+        '<span class="wb-pill wb-pill-cycle" title="Participates in a recursion cycle">cyclic ↺</span>',
+      );
+    }
+    if (lintCount > 0) {
+      final severityCls = ruleErrorCount > 0 ? 'wb-pill-error' : 'wb-pill-warn';
+      final titleParts = <String>[
+        if (ruleErrorCount > 0) '$ruleErrorCount error(s)',
+        if (ruleWarnCount > 0) '$ruleWarnCount warning(s)',
+      ];
+      flags.add(
+        '<button type="button" class="wb-pill $severityCls wb-pill-btn" '
+        'data-open-tab="linter" '
+        'data-lint-errors="${ruleErrorCount > 0}" '
+        'data-lint-warnings="${ruleWarnCount > 0}" '
+        'title="${escapeHtmlAttr(titleParts.join(', '))} — Inspect in Linter">'
+        '$lintCount lint</button>',
+      );
+    }
+
+    final out = StringBuffer();
+    if (flags.isNotEmpty) {
+      out
+        ..writeln('<div class="wb-prop-flags">')
+        ..writeAll(flags)
+        ..writeln('</div>');
+    }
+
+    final generic = rule.generic;
+    if (generic != null && generic.isNotEmpty) {
+      final genericLabel = '<$generic>';
+      out.writeln(
+        '<div class="wb-prop-inline">'
+        '<span class="wb-prop-label">Generic</span>'
+        '<code class="wb-prop-type" title="${escapeHtmlAttr(genericLabel)}">'
+        '${escapeHtmlText(genericLabel)}</code>'
+        '</div>',
+      );
+    }
+
+    final returnType = rule.type;
+    if (returnType != null && returnType.isNotEmpty) {
+      out.writeln(
+        '<div class="wb-prop-inline">'
+        '<span class="wb-prop-label">Type</span>'
+        '<code class="wb-prop-type" title="${escapeHtmlAttr(returnType)}">'
+        '${escapeHtmlText(returnType)}</code>'
+        '</div>',
+      );
+    }
+
+    if (analysis == null) {
+      if (isParameterized) {
+        out
+          ..writeln('<div class="wb-prop-section">')
+          ..writeln(
+            '<div class="wb-prop-label">Parameters '
+            '<span class="wb-prop-count">(${rule.parameters.length})</span></div>',
+          )
+          ..writeln('<div class="wb-set-pills">');
+        for (final param in rule.parameters) {
+          out.write(
+            '<span class="wb-term-pill">${escapeHtmlText(param.toString())}</span>',
+          );
+        }
+        out
+          ..writeln('</div></div>')
+          ..writeln(
+            '<p class="wb-muted wb-rule-props-note">'
+            'FIRST / FOLLOW sets are computed at call sites.</p>',
+          );
+      } else {
+        out.writeln(
+          '<p class="wb-muted wb-rule-props-note">'
+          'No compiled analysis for <code>${escapeHtmlText(name)}</code>.</p>',
+        );
+      }
+      _rulePropsBody.innerHTML = out.toString().toJS;
+      if (switchedRule) _rulePropsBody.scrollTop = 0;
+      return;
+    }
+
+    String termPills(List<String> items, String empty) => items.isEmpty
         ? '<span class="wb-muted">$empty</span>'
         : '<div class="wb-set-pills">'
               '${items.map((t) => '<span class="wb-term-pill">${escapeHtmlText(t)}</span>').join()}'
               '</div>';
 
-    _analysisOutput.innerHTML =
-        '''
-      <h3>Rule: <code>${escapeHtmlText(analysis.ruleName)}</code></h3>
-      <p>Nullable: <span class="wb-pill ${analysis.isNullable ? 'wb-pill-null' : ''}">${analysis.isNullable ? 'yes (ε)' : 'no'}</span></p>
-      <h3>FIRST set (${analysis.firstSet.length})</h3>
-      ${pills(analysis.firstSet, 'empty')}
-      <h3>FOLLOW set (${analysis.followSet.length})</h3>
-      ${pills(analysis.followSet, 'empty (or EOF)')}
-      <h3>Left-Recursion Cycle Set</h3>
-      ${pills(analysis.cycleSet, 'No left-recursion cycle detected')}
-    '''
-            .toJS;
+    out
+      ..writeln('<div class="wb-prop-section">')
+      ..writeln(
+        '<div class="wb-prop-label">FIRST '
+        '<span class="wb-prop-count">(${analysis.firstSet.length})</span></div>',
+      )
+      ..writeln(termPills(analysis.firstSet, 'empty'))
+      ..writeln('</div>')
+      ..writeln('<div class="wb-prop-section">')
+      ..writeln(
+        '<div class="wb-prop-label">FOLLOW '
+        '<span class="wb-prop-count">(${analysis.followSet.length})</span></div>',
+      )
+      ..writeln(
+        termPills(
+          analysis.followSet,
+          isUnreachable ? 'empty (unreachable)' : 'empty (or EOF)',
+        ),
+      )
+      ..writeln('</div>');
+
+    if (analysis.cycleSet.isNotEmpty) {
+      out
+        ..writeln('<div class="wb-prop-section">')
+        ..writeln(
+          '<div class="wb-prop-label wb-prop-label-danger">Left-recursion '
+          '<span class="wb-prop-count">(${analysis.cycleSet.length})</span></div>',
+        )
+        ..writeln('<div class="wb-set-pills">');
+      for (final item in analysis.cycleSet) {
+        if (item != name && compiled.model.ruleByName(item) != null) {
+          out.write(
+            '<button type="button" class="wb-term-pill wb-term-pill-danger wb-term-pill-btn" '
+            'data-rule="${escapeHtmlAttr(item)}" title="Jump to ${escapeHtmlAttr(item)}">'
+            '${escapeHtmlText(item)}</button>',
+          );
+        } else if (item == name) {
+          out.write(
+            '<span class="wb-term-pill wb-term-pill-danger wb-term-pill-self" '
+            'title="Current production">${escapeHtmlText(item)}</span>',
+          );
+        } else {
+          out.write(
+            '<span class="wb-term-pill wb-term-pill-danger">${escapeHtmlText(item)}</span>',
+          );
+        }
+      }
+      out.writeln('</div></div>');
+    } else {
+      out.writeln(
+        '<div class="wb-prop-inline">'
+        '<span class="wb-prop-label">Left-recursion</span>'
+        '<span class="wb-muted">none</span>'
+        '</div>',
+      );
+    }
+
+    _rulePropsBody.innerHTML = out.toString().toJS;
+    if (switchedRule) _rulePropsBody.scrollTop = 0;
   }
 
   void _renderLinter() {

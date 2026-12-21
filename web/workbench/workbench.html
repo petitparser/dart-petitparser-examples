@@ -113,6 +113,13 @@
           <input id="rule-filter" type="search" placeholder="Filter rules…" aria-label="Filter rules">
         </div>
         <ul id="rule-list" class="wb-rule-list"></ul>
+        <details id="rule-properties" class="wb-rule-props" open>
+          <summary class="wb-rule-props-summary">
+            <span class="wb-rule-props-title">Properties</span>
+            <code id="rule-props-name" class="wb-rule-props-name"></code>
+          </summary>
+          <div id="rule-props-body" class="wb-rule-props-body"></div>
+        </details>
       </aside>
 
       <div id="resizer-left" class="wb-resizer" role="separator" aria-orientation="vertical" aria-label="Resize Productions sidebar" tabindex="0"></div>
@@ -158,7 +165,6 @@
           <div class="tab-buttons wb-tab-bar" role="tablist" id="inspector-tabs">
             <button type="button" class="tab-button active" data-tab="railroad" role="tab" aria-selected="true">Railroad</button>
             <button type="button" class="tab-button" data-tab="deps" role="tab" aria-selected="false">Dependencies</button>
-            <button type="button" class="tab-button" data-tab="analysis" role="tab" aria-selected="false">First / Follow</button>
             <button type="button" class="tab-button" data-tab="linter" role="tab" aria-selected="false">Linter <span id="lint-badge" class="wb-pill wb-pill-ok">0</span></button>
             <button type="button" class="tab-button" data-tab="optimizer" role="tab" aria-selected="false">Optimizer <span id="opt-badge" class="wb-pill">–</span></button>
             <button type="button" class="tab-button" data-tab="examples" role="tab" aria-selected="false">Examples</button>
@@ -195,11 +201,6 @@
               <button id="dg-copy-dot-btn" type="button" class="button button-outline button-sm">Copy DOT</button>
             </div>
             <div id="deps-output" class="wb-svg-canvas"></div>
-          </div>
-
-          <!-- First / Follow / Cycles -->
-          <div class="tab-body" data-panel="analysis">
-            <div id="analysis-output" class="wb-scroll-pad"></div>
           </div>
 
           <!-- Linter -->

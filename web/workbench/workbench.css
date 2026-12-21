@@ -620,6 +620,280 @@ input.wb-rename-input {
 .wb-pill-ok { background: #dcfce7; color: #166534; }
 .wb-pill-hits { background: #e0f2fe; color: #075985; font-family: var(--font-mono); }
 
+button.wb-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  line-height: 1.2;
+  margin: 0;
+  padding: 0.12rem 0.48rem;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 700;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+button.wb-pill-btn.wb-pill-warn:hover {
+  background: #fde68a;
+  color: #78350f;
+}
+
+button.wb-pill-btn.wb-pill-error:hover {
+  background: #fecaca;
+  color: #7f1d1d;
+}
+
+button.wb-pill-btn:focus-visible,
+button.wb-term-pill-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+button.wb-pill-btn:active {
+  transform: none;
+}
+
+/* --- Production Properties Expando (Sidebar Footer) --- */
+.wb-rule-props {
+  flex: none;
+  min-width: 0;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.wb-rule-props-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 3.1rem;
+  padding: 0 1rem;
+  background: var(--color-code-bg);
+  cursor: pointer;
+  user-select: none;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.wb-rule-props-summary::-webkit-details-marker {
+  display: none;
+}
+
+.wb-rule-props-summary:hover {
+  background: #e9eff6;
+  color: var(--color-primary);
+}
+
+.wb-rule-props-summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.wb-rule-props[open] > .wb-rule-props-summary {
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.wb-rule-props-summary::before {
+  content: "";
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  flex: none;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat center / contain;
+  rotate: -90deg;
+}
+
+.wb-rule-props[open] > .wb-rule-props-summary::before {
+  rotate: 0deg;
+}
+
+.wb-rule-props::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.wb-rule-props:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wb-rule-props-summary::before {
+    transition: rotate 0.18s ease;
+  }
+
+  .wb-rule-props::details-content {
+    transition: block-size 0.2s ease, content-visibility 0.2s ease, display 0.2s ease;
+    transition-behavior: allow-discrete;
+  }
+}
+
+.wb-rule-props-title {
+  flex: none;
+}
+
+code.wb-rule-props-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--color-primary);
+  background: transparent;
+}
+
+.wb-rule-props-body {
+  max-height: clamp(7rem, calc(45dvh - 8rem), 26rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem 1rem 0.9rem;
+  font-size: 1.2rem;
+  line-height: 1.4;
+}
+
+.wb-rule-props-empty {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.wb-rule-props-note {
+  margin: 0.55rem 0 0;
+  font-size: 1.15rem;
+}
+
+.wb-rule-props-note:first-child {
+  margin-top: 0;
+}
+
+.wb-prop-flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.65rem;
+}
+
+.wb-prop-section {
+  margin-top: 0.6rem;
+}
+
+.wb-prop-section:first-child {
+  margin-top: 0;
+}
+
+.wb-prop-label {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  margin-bottom: 0.3rem;
+}
+
+.wb-prop-label-danger {
+  color: var(--color-error-text);
+}
+
+.wb-prop-count {
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.wb-prop-inline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.55rem;
+}
+
+.wb-prop-inline > .wb-prop-label {
+  flex: none;
+  margin-bottom: 0;
+}
+
+code.wb-prop-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.1rem;
+  padding: 0.08rem 0.4rem;
+  color: #953800;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+}
+
+.wb-set-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.wb-term-pill {
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  line-height: 1.3;
+  padding: 0.12rem 0.45rem;
+  border-radius: 3px;
+  background: #e6f2fa;
+  border: 1px solid #bcd7ea;
+  color: var(--color-primary);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.wb-term-pill-danger {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.wb-term-pill-self {
+  font-weight: 600;
+}
+
+button.wb-term-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  height: auto;
+  line-height: 1.3;
+  margin: 0;
+  padding: 0.12rem 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  font-weight: 600;
+  border-radius: 3px;
+  background: #fee2e2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  cursor: pointer;
+}
+
+button.wb-term-pill-btn:hover {
+  background: #fecaca;
+  border-color: #f87171;
+  color: #7f1d1d;
+}
+
+button.wb-term-pill-btn:active {
+  transform: none;
+}
+
 /* --- Editor Pane --- */
 .wb-diagnostics {
   flex: none;
@@ -913,22 +1187,6 @@ button.wb-seed-dice:active {
 
 .wb-scroll-pad h3:first-child {
   margin-top: 0;
-}
-
-.wb-set-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.wb-term-pill {
-  font-family: var(--font-mono);
-  font-size: 1.2rem;
-  padding: 0.2rem 0.6rem;
-  border-radius: 4px;
-  background: #e6f2fa;
-  border: 1px solid #bcd7ea;
-  color: var(--color-primary);
 }
 
 .wb-lint-item {
