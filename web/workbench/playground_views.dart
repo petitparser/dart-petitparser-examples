@@ -339,20 +339,42 @@ final class PlaygroundViews {
     if (rule != null) onSelectRule(rule);
   }
 
+  static const _maxResultDepth = 12;
+  static const _maxResultNodes = 500;
+
   String _formatResultValueHtml(Object? value) {
-    if (value is Token) {
-      return '<button type="button" class="wb-result-token" '
-          'data-start="${value.start}" data-stop="${value.stop}" '
-          'title="Select input [${value.start}..${value.stop}]">'
-          '${escapeHtmlText(value.toString())}</button>';
+    var nodes = 0;
+    String format(Object? v, int depth) {
+      if (nodes >= _maxResultNodes) {
+        return '<span class="wb-muted">…</span>';
+      }
+      nodes++;
+      if (v is Token) {
+        return '<button type="button" class="wb-result-token" '
+            'data-start="${v.start}" data-stop="${v.stop}" '
+            'title="Select input [${v.start}..${v.stop}]">'
+            '${escapeHtmlText(v.toString())}</button>';
+      }
+      if (v is SeparatedList || v is List) {
+        final items = v is SeparatedList ? v.sequential.toList() : v as List;
+        if (depth >= _maxResultDepth) {
+          return '<span class="wb-muted">[… ${items.length} item(s)]</span>';
+        }
+        final parts = <String>[];
+        for (var i = 0; i < items.length; i++) {
+          if (nodes >= _maxResultNodes) {
+            final remaining = items.length - i;
+            parts.add('<span class="wb-muted">… (+$remaining more)</span>');
+            break;
+          }
+          parts.add(format(items[i], depth + 1));
+        }
+        return '[${parts.join(', ')}]';
+      }
+      return escapeHtmlText(v.toString());
     }
-    if (value is SeparatedList) {
-      return '[${value.sequential.map(_formatResultValueHtml).join(', ')}]';
-    }
-    if (value is List) {
-      return '[${value.map(_formatResultValueHtml).join(', ')}]';
-    }
-    return escapeHtmlText(value.toString());
+
+    return format(value, 0);
   }
 
   void _renderResult(
@@ -394,7 +416,7 @@ final class PlaygroundViews {
       if (result.blockedByLintErrors) {
         actions.write(
           '<button type="button" class="wb-action-link" data-open-tab="linter">'
-          'Inspect in Linter</button>',
+          'Inspect in Problems</button>',
         );
       }
       if (result.diagnoseEntries.isNotEmpty) {

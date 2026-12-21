@@ -19,10 +19,79 @@ enum DiagnosticSeverity {
   error,
 }
 
+String _reqString(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value is String) return value;
+  throw FormatException('Expected string for "$key", got $value.');
+}
+
+String? _optString(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is String) return value;
+  throw FormatException('Expected string or null for "$key", got $value.');
+}
+
+int _reqInt(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value is int) return value;
+  throw FormatException('Expected int for "$key", got $value.');
+}
+
+int? _optInt(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is int) return value;
+  throw FormatException('Expected int or null for "$key", got $value.');
+}
+
+bool _reqBool(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value is bool) return value;
+  throw FormatException('Expected bool for "$key", got $value.');
+}
+
+bool? _optBool(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is bool) return value;
+  throw FormatException('Expected bool or null for "$key", got $value.');
+}
+
+Map<String, Object?> _reqMap(Object? value, String label) {
+  if (value is Map<String, Object?>) return value;
+  throw FormatException('Expected JSON object for $label, got $value.');
+}
+
+List<Object?> _reqList(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value is List<Object?>) return value;
+  throw FormatException('Expected array for "$key", got $value.');
+}
+
+List<Object?>? _optList(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is List<Object?>) return value;
+  throw FormatException('Expected array or null for "$key", got $value.');
+}
+
+T _reqEnum<T extends Enum>(
+  List<T> values,
+  Map<String, Object?> json,
+  String key,
+) {
+  final raw = _reqString(json, key);
+  for (final v in values) {
+    if (v.name == raw) return v;
+  }
+  throw FormatException('Unknown $key value "$raw".');
+}
+
 /// A diagnostic emitted while importing, parsing, or compiling a grammar.
 @immutable
-final class ImportDiagnostic {
-  /// Creates an [ImportDiagnostic].
+final class GrammarDiagnostic {
+  /// Creates a [GrammarDiagnostic].
   const new(this.severity, this.message, {this.ruleName});
 
   /// Severity level.
@@ -41,17 +110,17 @@ final class ImportDiagnostic {
     if (ruleName != null) 'ruleName': ruleName,
   };
 
-  /// Deserializes an [ImportDiagnostic] from a JSON map.
-  factory fromJson(Map<String, Object?> json) => ImportDiagnostic(
-    DiagnosticSeverity.values.byName(json['severity'] as String),
-    json['message'] as String,
-    ruleName: json['ruleName'] as String?,
+  /// Deserializes a [GrammarDiagnostic] from a JSON map.
+  factory fromJson(Map<String, Object?> json) => GrammarDiagnostic(
+    _reqEnum(DiagnosticSeverity.values, json, 'severity'),
+    _reqString(json, 'message'),
+    ruleName: _optString(json, 'ruleName'),
   );
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is ImportDiagnostic &&
+      other is GrammarDiagnostic &&
           severity == other.severity &&
           message == other.message &&
           ruleName == other.ruleName;
@@ -91,8 +160,8 @@ final class GrammarParameter {
     if (json is String) return GrammarParameter(json);
     if (json is Map<String, Object?>) {
       return GrammarParameter(
-        json['name'] as String,
-        type: json['type'] as String?,
+        _reqString(json, 'name'),
+        type: _optString(json, 'type'),
       );
     }
     throw FormatException(
@@ -160,7 +229,7 @@ final class GrammarModel {
   final String? startRule;
 
   /// Diagnostics collected during import or transformation.
-  final List<ImportDiagnostic> diagnostics;
+  final List<GrammarDiagnostic> diagnostics;
 
   late final Map<String, GrammarRule> _ruleMap = _indexRules(rules);
 
@@ -176,11 +245,18 @@ final class GrammarModel {
   GrammarRule? ruleByName(String ruleName) => _ruleMap[ruleName];
 
   /// Returns the effective start rule name: [startRule], `'start'` if present,
-  /// or the first declared rule's name.
+  /// or the first declared non-parameterized rule's name.
   String? get effectiveStartRule {
     final explicit = startRule;
-    if (explicit != null && ruleByName(explicit) != null) return explicit;
-    if (ruleByName('start') != null) return 'start';
+    if (explicit != null) {
+      final target = ruleByName(explicit);
+      if (target != null && target.parameters.isEmpty) return explicit;
+    }
+    final defaultStart = ruleByName('start');
+    if (defaultStart != null && defaultStart.parameters.isEmpty) return 'start';
+    for (final rule in rules) {
+      if (rule.parameters.isEmpty) return rule.name;
+    }
     return rules.firstOrNull?.name;
   }
 
@@ -224,7 +300,7 @@ final class GrammarModel {
     Object? docComment = _unset,
     List<GrammarRule>? rules,
     Object? startRule = _unset,
-    List<ImportDiagnostic>? diagnostics,
+    List<GrammarDiagnostic>? diagnostics,
   }) => GrammarModel(
     name: name ?? this.name,
     definitionName: identical(definitionName, _unset)
@@ -269,33 +345,46 @@ final class GrammarModel {
         'Unsupported grammar JSON version "$version" (expected 1).',
       );
     }
-    final rawRules = json['rules'];
-    if (rawRules is! List) {
-      throw const FormatException('Expected "rules" array in grammar JSON.');
-    }
-    final rawHeaders = json['headers'];
-    final rawMembers = json['members'];
-    final rawDiags = json['diagnostics'];
+    final rawRules = _reqList(json, 'rules');
+    final rawHeaders = _optList(json, 'headers');
+    final rawMembers = _optList(json, 'members');
+    final rawDiags = _optList(json, 'diagnostics');
     return GrammarModel(
-      name: (json['name'] as String?) ?? 'Grammar',
-      definitionName: json['definitionName'] as String?,
-      language: json['language'] as String?,
-      headers: rawHeaders is List
-          ? [for (final h in rawHeaders) h as String]
+      name: _optString(json, 'name') ?? 'Grammar',
+      definitionName: _optString(json, 'definitionName'),
+      language: _optString(json, 'language'),
+      headers: rawHeaders != null
+          ? [
+              for (final h in rawHeaders)
+                if (h is String)
+                  h
+                else
+                  throw FormatException(
+                    'Expected string in "headers", got $h.',
+                  ),
+            ]
           : const [],
-      members: rawMembers is List
-          ? [for (final m in rawMembers) m as String]
+      members: rawMembers != null
+          ? [
+              for (final m in rawMembers)
+                if (m is String)
+                  m
+                else
+                  throw FormatException(
+                    'Expected string in "members", got $m.',
+                  ),
+            ]
           : const [],
-      docComment: json['docComment'] as String?,
-      startRule: json['startRule'] as String?,
+      docComment: _optString(json, 'docComment'),
+      startRule: _optString(json, 'startRule'),
       rules: [
         for (final item in rawRules)
-          GrammarRule.fromJson(item as Map<String, Object?>),
+          GrammarRule.fromJson(_reqMap(item, 'rule')),
       ],
-      diagnostics: rawDiags is List
+      diagnostics: rawDiags != null
           ? [
               for (final item in rawDiags)
-                ImportDiagnostic.fromJson(item as Map<String, Object?>),
+                GrammarDiagnostic.fromJson(_reqMap(item, 'diagnostic')),
             ]
           : const [],
     );
@@ -327,7 +416,7 @@ final class GrammarModel {
     docComment,
     startRule,
     const ListEquality<GrammarRule>().hash(rules),
-    const ListEquality<ImportDiagnostic>().hash(diagnostics),
+    const ListEquality<GrammarDiagnostic>().hash(diagnostics),
   );
 
   @override
@@ -403,21 +492,21 @@ final class GrammarRule {
   };
 
   /// Deserializes a [GrammarRule] from a JSON map.
-  factory fromJson(Map<String, Object?> json) => GrammarRule(
-    name: json['name'] as String,
-    parameters: json['parameters'] is List
-        ? [
-            for (final p in json['parameters'] as List)
-              GrammarParameter.fromJson(p),
-          ]
-        : const [],
-    expression: GrammarExpr.fromJson(
-      json['expression'] as Map<String, Object?>,
-    ),
-    docComment: json['docComment'] as String?,
-    type: json['type'] as String?,
-    generic: json['generic'] as String?,
-  );
+  factory fromJson(Map<String, Object?> json) {
+    final rawParams = _optList(json, 'parameters');
+    return GrammarRule(
+      name: _reqString(json, 'name'),
+      parameters: rawParams != null
+          ? [for (final p in rawParams) GrammarParameter.fromJson(p)]
+          : const [],
+      expression: GrammarExpr.fromJson(
+        _reqMap(json['expression'], 'rule expression'),
+      ),
+      docComment: _optString(json, 'docComment'),
+      type: _optString(json, 'type'),
+      generic: _optString(json, 'generic'),
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -555,90 +644,92 @@ sealed class GrammarExpr {
 
   /// Deserializes a [GrammarExpr] from a JSON map.
   factory fromJson(Map<String, Object?> json) {
-    final type = json['type'];
+    final type = _reqString(json, 'type');
     return switch (type) {
       'ref' => RefExpr(
-        json['name'] as String,
-        arguments: json['arguments'] is List
-            ? [
-                for (final arg in json['arguments'] as List)
-                  GrammarExpr.fromJson(arg as Map<String, Object?>),
-              ]
-            : const [],
+        _reqString(json, 'name'),
+        arguments: [
+          for (final arg in _optList(json, 'arguments') ?? const [])
+            GrammarExpr.fromJson(_reqMap(arg, 'ref argument')),
+        ],
       ),
       'string' => StringLiteralExpr(
-        json['value'] as String,
-        ignoreCase: (json['ignoreCase'] as bool?) ?? false,
+        _reqString(json, 'value'),
+        ignoreCase: _optBool(json, 'ignoreCase') ?? false,
       ),
-      'charClass' => CharClassExpr(json['pattern'] as String),
-      'builtin' => BuiltinCharExpr(
-        BuiltinChar.values.byName(json['kind'] as String),
-      ),
-      'failure' => FailureExpr(json['message'] as String),
+      'charClass' => CharClassExpr(_reqString(json, 'pattern')),
+      'builtin' => BuiltinCharExpr(_reqEnum(BuiltinChar.values, json, 'kind')),
+      'failure' => FailureExpr(_reqString(json, 'message')),
       'sequence' => SequenceExpr([
-        for (final c in json['children'] as List)
-          GrammarExpr.fromJson(c as Map<String, Object?>),
+        for (final c in _reqList(json, 'children'))
+          GrammarExpr.fromJson(_reqMap(c, 'sequence child')),
       ]),
       'choice' => ChoiceExpr([
-        for (final c in json['children'] as List)
-          GrammarExpr.fromJson(c as Map<String, Object?>),
+        for (final c in _reqList(json, 'children'))
+          GrammarExpr.fromJson(_reqMap(c, 'choice child')),
       ]),
       'repeat' => RepeatExpr(
-        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
-        json['min'] as int,
-        json['max'] as int?,
-        mode: json['mode'] is String
-            ? RepeatMode.values.byName(json['mode'] as String)
+        GrammarExpr.fromJson(_reqMap(json['child'], 'repeat child')),
+        _reqInt(json, 'min'),
+        _optInt(json, 'max'),
+        mode: json['mode'] != null
+            ? _reqEnum(RepeatMode.values, json, 'mode')
             : RepeatMode.possessive,
-        limit: json['limit'] is Map<String, Object?>
-            ? GrammarExpr.fromJson(json['limit'] as Map<String, Object?>)
+        limit: json['limit'] != null
+            ? GrammarExpr.fromJson(_reqMap(json['limit'], 'repeat limit'))
             : null,
-        asString: (json['asString'] as bool?) ?? false,
-        message: json['message'] as String?,
+        asString: _optBool(json, 'asString') ?? false,
+        message: _optString(json, 'message'),
       ),
       'separated' => SeparatedExpr(
-        GrammarExpr.fromJson(json['element'] as Map<String, Object?>),
-        GrammarExpr.fromJson(json['separator'] as Map<String, Object?>),
-        min: (json['min'] as int?) ?? 0,
-        max: json['max'] as int?,
+        GrammarExpr.fromJson(_reqMap(json['element'], 'separated element')),
+        GrammarExpr.fromJson(_reqMap(json['separator'], 'separated separator')),
+        min: _optInt(json, 'min') ?? 0,
+        max: _optInt(json, 'max'),
       ),
       'optional' => OptionalExpr(
-        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
+        GrammarExpr.fromJson(_reqMap(json['child'], 'optional child')),
       ),
       'lookahead' => LookaheadExpr(
-        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
-        positive: json['positive'] as bool,
+        GrammarExpr.fromJson(_reqMap(json['child'], 'lookahead child')),
+        positive: _reqBool(json, 'positive'),
       ),
       'modifier' => ModifierExpr(
-        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
-        GrammarModifier.values.byName(json['kind'] as String),
-        before: json['before'] is Map<String, Object?>
-            ? GrammarExpr.fromJson(json['before'] as Map<String, Object?>)
+        GrammarExpr.fromJson(_reqMap(json['child'], 'modifier child')),
+        _reqEnum(GrammarModifier.values, json, 'kind'),
+        before: json['before'] != null
+            ? GrammarExpr.fromJson(_reqMap(json['before'], 'modifier before'))
             : null,
-        after: json['after'] is Map<String, Object?>
-            ? GrammarExpr.fromJson(json['after'] as Map<String, Object?>)
+        after: json['after'] != null
+            ? GrammarExpr.fromJson(_reqMap(json['after'], 'modifier after'))
             : null,
-        label: json['label'] as String?,
-        message: json['message'] as String?,
+        label: _optString(json, 'label'),
+        message: _optString(json, 'message'),
       ),
       'pick' => PickExpr(
-        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
-        json['index'] as int,
+        GrammarExpr.fromJson(_reqMap(json['child'], 'pick child')),
+        _reqInt(json, 'index'),
       ),
       'permute' => PermuteExpr(
-        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
-        [for (final i in json['indexes'] as List) i as int],
+        GrammarExpr.fromJson(_reqMap(json['child'], 'permute child')),
+        [
+          for (final i in _reqList(json, 'indexes'))
+            if (i is int)
+              i
+            else
+              throw FormatException('Expected int in "indexes", got $i.'),
+        ],
       ),
       'comment' => CommentExpr(
-        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
-        json['comment'] as String,
+        GrammarExpr.fromJson(_reqMap(json['child'], 'comment child')),
+        _reqString(json, 'comment'),
       ),
       'action' => ActionExpr(
-        GrammarExpr.fromJson(json['child'] as Map<String, Object?>),
-        ActionKind.values.byName(json['kind'] as String),
-        json['code'] as String,
-        arity: json['arity'] as int?,
-        message: json['message'] as String?,
+        GrammarExpr.fromJson(_reqMap(json['child'], 'action child')),
+        _reqEnum(ActionKind.values, json, 'kind'),
+        _reqString(json, 'code'),
+        arity: _optInt(json, 'arity'),
+        message: _optString(json, 'message'),
       ),
       _ => throw FormatException('Unknown grammar expression type "$type".'),
     };

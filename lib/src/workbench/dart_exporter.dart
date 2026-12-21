@@ -15,11 +15,16 @@ String exportDartGrammar(
   String? className,
   bool includeImports = true,
   bool includeActions = true,
+  bool pruneUnusedPrivateMacros = false,
 }) {
   final isDart = model.matchesLanguage('dart');
   final emitLiveActions = includeActions && isDart;
   final emitForeignComments = includeActions && !isDart;
   final foreignLang = model.language ?? 'foreign';
+
+  final effectiveRules = pruneUnusedPrivateMacros
+      ? _pruneUnusedPrivateMacros(model.rules)
+      : model.rules;
 
   final resolvedClass = _sanitizeClassName(
     model.resolveClassName(overrideClassName: className),
@@ -27,9 +32,17 @@ String exportDartGrammar(
   final startType = emitLiveActions
       ? model.resolveStartType('dart', 'Object?')
       : 'Object?';
-  final nameMap = _buildDartNameMap(model.rules);
+  final startName = model.effectiveStartRule;
+  final hasRegularStartTarget =
+      startName != null &&
+      effectiveRules.any((r) => r.name == startName && r.parameters.isEmpty);
+  final needsSyntheticStart = hasRegularStartTarget && startName != 'start';
+  final nameMap = _buildDartNameMap(
+    effectiveRules,
+    reserveStart: needsSyntheticStart,
+  );
   final ruleTypes = <String, String?>{
-    for (final rule in model.rules)
+    for (final rule in effectiveRules)
       rule.name: emitLiveActions ? rule.type : null,
   };
   final buffer = StringBuffer();
@@ -87,7 +100,9 @@ String exportDartGrammar(
   final grammarDoc = model.docComment;
   if (grammarDoc != null && grammarDoc.isNotEmpty) {
     for (final line in grammarDoc.split('\n')) {
-      buffer.writeln(line.isEmpty ? '///' : '/// $line');
+      buffer.writeln(
+        line.isEmpty ? '///' : '/// ${_sanitizeDartDocLine(line)}',
+      );
     }
   }
   buffer.writeln(
@@ -117,9 +132,7 @@ String exportDartGrammar(
     }
   }
 
-  final startName = model.effectiveStartRule;
-  final hasStartRule = model.ruleByName('start') != null;
-  if (!hasStartRule && startName != null) {
+  if (needsSyntheticStart) {
     if (wroteBodySection) buffer.writeln();
     final mappedStart =
         nameMap[startName] ?? _sanitizeDartIdentifier(startName);
@@ -128,14 +141,16 @@ String exportDartGrammar(
     wroteBodySection = true;
   }
 
-  for (var i = 0; i < model.rules.length; i++) {
-    final rule = model.rules[i];
+  for (var i = 0; i < effectiveRules.length; i++) {
+    final rule = effectiveRules[i];
     final dartName = nameMap[rule.name] ?? _sanitizeDartIdentifier(rule.name);
     if (wroteBodySection || i > 0) buffer.writeln();
     final doc = rule.docComment;
     if (doc != null && doc.isNotEmpty) {
       for (final line in doc.split('\n')) {
-        buffer.writeln(line.isEmpty ? '  ///' : '  /// $line');
+        buffer.writeln(
+          line.isEmpty ? '  ///' : '  /// ${_sanitizeDartDocLine(line)}',
+        );
       }
     }
     if (dartName == 'start' && rule.parameters.isEmpty) {
@@ -143,9 +158,7 @@ String exportDartGrammar(
     }
     final retType = emitLiveActions ? (rule.type ?? 'Object?') : 'Object?';
     final generic = emitLiveActions ? _formatDartGeneric(rule.generic) : '';
-    final paramMap = {
-      for (final p in rule.parameters) p.name: _sanitizeDartIdentifier(p.name),
-    };
+    final paramMap = _buildDartParamMap(rule.parameterNames);
     final paramTypes = <String, String?>{
       for (final p in rule.parameters) p.name: emitLiveActions ? p.type : null,
     };
@@ -208,22 +221,49 @@ void _splitDartHeader(
 ) {
   final lines = raw.trim().split('\n');
   final declLines = <String>[];
+  final pendingComments = <String>[];
   var inDirectives = true;
+  var inBlockComment = false;
   for (final line in lines) {
     final trimmed = line.trim();
-    if (inDirectives && trimmed.isEmpty) continue;
-    if (inDirectives && _dartLibraryLine.hasMatch(line)) {
-      if (!libraries.contains(trimmed)) {
-        libraries.add(trimmed);
+    if (inDirectives) {
+      if (inBlockComment) {
+        pendingComments.add(line);
+        if (trimmed.contains('*/')) inBlockComment = false;
+        continue;
       }
-    } else if (inDirectives && _dartDirectiveLine.hasMatch(line)) {
-      if (!directives.contains(trimmed)) {
-        directives.add(trimmed);
+      if (trimmed.isEmpty) {
+        if (pendingComments.isNotEmpty) pendingComments.add(line);
+        continue;
       }
-    } else {
+      if (trimmed.startsWith('//')) {
+        pendingComments.add(line);
+        continue;
+      }
+      if (trimmed.startsWith('/*')) {
+        pendingComments.add(line);
+        if (!trimmed.contains('*/')) inBlockComment = true;
+        continue;
+      }
+      if (_dartLibraryLine.hasMatch(line)) {
+        pendingComments.clear();
+        if (!libraries.contains(trimmed)) {
+          libraries.add(trimmed);
+        }
+        continue;
+      }
+      if (_dartDirectiveLine.hasMatch(line)) {
+        pendingComments.clear();
+        if (!directives.contains(trimmed)) {
+          directives.add(trimmed);
+        }
+        continue;
+      }
       inDirectives = false;
-      declLines.add(line);
+      declLines.addAll(pendingComments);
+      pendingComments.clear();
     }
+    declLines.add(line);
   }
   final rest = declLines.join('\n').trim();
   if (rest.isNotEmpty) {
@@ -267,9 +307,41 @@ const _dartReservedWords = <String>{
   'with',
 };
 
-Map<String, String> _buildDartNameMap(List<GrammarRule> rules) {
+final _underscoresOnly = RegExp(r'^_+$');
+
+List<GrammarRule> _pruneUnusedPrivateMacros(List<GrammarRule> rules) {
+  final referenced = <String>{};
+  void collectRefs(GrammarExpr expr) {
+    if (expr is RefExpr) {
+      referenced.add(expr.name);
+      for (final arg in expr.arguments) {
+        collectRefs(arg);
+      }
+    } else {
+      for (final child in expr.childExpressions) {
+        collectRefs(child);
+      }
+    }
+  }
+
+  for (final rule in rules) {
+    collectRefs(rule.expression);
+  }
+  return [
+    for (final rule in rules)
+      if (!(rule.parameters.isNotEmpty &&
+          rule.name.startsWith('_') &&
+          !referenced.contains(rule.name)))
+        rule,
+  ];
+}
+
+Map<String, String> _buildDartNameMap(
+  List<GrammarRule> rules, {
+  bool reserveStart = false,
+}) {
   final map = <String, String>{};
-  final used = <String>{};
+  final used = <String>{if (reserveStart) 'start'};
   for (final rule in rules) {
     var candidate = _sanitizeDartIdentifier(rule.name);
     if (!used.add(candidate)) {
@@ -284,6 +356,42 @@ Map<String, String> _buildDartNameMap(List<GrammarRule> rules) {
   return map;
 }
 
+Map<String, String> _buildDartParamMap(List<String> paramNames) {
+  final map = <String, String>{};
+  final used = <String>{};
+  for (final name in paramNames) {
+    var candidate = _sanitizeDartIdentifier(name);
+    if (!used.add(candidate)) {
+      var idx = 2;
+      while (!used.add('${candidate}_$idx')) {
+        idx++;
+      }
+      candidate = '${candidate}_$idx';
+    }
+    map[name] = candidate;
+  }
+  return map;
+}
+
+String _sanitizeDartDocLine(String line) {
+  // Escape square brackets outside inline backtick code spans to avoid
+  // unresolved `comment_references` infos in exported Dartdoc.
+  final out = StringBuffer();
+  var inCode = false;
+  for (var i = 0; i < line.length; i++) {
+    final ch = line[i];
+    if (ch == '`') {
+      inCode = !inCode;
+      out.write(ch);
+    } else if (!inCode && (ch == '[' || ch == ']')) {
+      out.write('\\$ch');
+    } else {
+      out.write(ch);
+    }
+  }
+  return out.toString();
+}
+
 String _formatDartGeneric(String? raw) {
   final trimmed = raw?.trim();
   if (trimmed == null || trimmed.isEmpty) return '';
@@ -292,7 +400,29 @@ String _formatDartGeneric(String? raw) {
 }
 
 String _sanitizeDartIdentifier(String raw) {
-  var cleaned = raw.replaceAll('-', '_').replaceAll(_nonIdentChars, '_');
+  // Convert kebab-case segments to lowerCamelCase (e.g. `date-time` -> `dateTime`)
+  // while keeping leading underscores for private rules.
+  var leadingUnderscores = 0;
+  while (leadingUnderscores < raw.length &&
+      raw.codeUnitAt(leadingUnderscores) == 0x5F) {
+    leadingUnderscores++;
+  }
+  final prefix = raw.substring(0, leadingUnderscores);
+  final body = raw.substring(leadingUnderscores);
+  final parts = body.split('-');
+  final camel = StringBuffer(prefix);
+  for (var i = 0; i < parts.length; i++) {
+    final part = parts[i].replaceAll(_nonIdentChars, '_');
+    if (part.isEmpty) continue;
+    if (i > 0 && camel.length > leadingUnderscores) {
+      camel
+        ..write(part[0].toUpperCase())
+        ..write(part.substring(1));
+    } else {
+      camel.write(part);
+    }
+  }
+  var cleaned = camel.toString();
   if (cleaned.isEmpty) return 'rule';
   final first = cleaned.codeUnitAt(0);
   if (first >= 0x30 && first <= 0x39) {
@@ -307,6 +437,7 @@ String _sanitizeDartIdentifier(String raw) {
 String _sanitizeClassName(String raw) {
   final cleaned = raw.replaceAll(_nonIdentChars, '');
   if (cleaned.isEmpty) return 'GrammarDefinitionImpl';
+  if (_underscoresOnly.hasMatch(cleaned)) return 'G$cleaned';
   final first = cleaned[0];
   final startsWithDigit =
       first.codeUnitAt(0) >= 0x30 && first.codeUnitAt(0) <= 0x39;
@@ -546,6 +677,59 @@ int? _dartRecordTypeArity(String? type) {
   if (paren != 0 || angle != 0 || brace != 0 || bracket != 0) return null;
   final arity = commas + 1;
   return arity >= 2 && arity <= 9 ? arity : null;
+}
+
+/// Whether [expr] statically produces a Dart `List` value (without needing
+/// `.castList<Object?>()` before `.pick()` / `.permute()`).
+bool _isDartListExpr(
+  GrammarExpr expr, {
+  required Map<String, String> paramMap,
+  required Map<String, String?> paramTypes,
+  required Map<String, String?> ruleTypes,
+  required bool emitLiveActions,
+}) {
+  bool recurse(GrammarExpr e) => _isDartListExpr(
+    e,
+    paramMap: paramMap,
+    paramTypes: paramTypes,
+    ruleTypes: ruleTypes,
+    emitLiveActions: emitLiveActions,
+  );
+
+  return switch (expr) {
+    SequenceExpr(:final children) =>
+      children.length == 1
+          ? recurse(children.first)
+          : children.length >= 2 && children.length <= 9
+          ? true
+          : children.length > 9,
+    ChoiceExpr(:final children) =>
+      children.isNotEmpty && children.every(recurse),
+    RepeatExpr(:final asString) => !asString,
+    PermuteExpr() => true,
+    CommentExpr(:final child) => recurse(child),
+    ModifierExpr(:final child, :final kind) => switch (kind) {
+      GrammarModifier.trim ||
+      GrammarModifier.end ||
+      GrammarModifier.skip ||
+      GrammarModifier.label => recurse(child),
+      GrammarModifier.flatten || GrammarModifier.token => false,
+    },
+    ActionExpr(:final child, :final kind, :final code) =>
+      !emitLiveActions || code.trim().isEmpty
+          ? recurse(child)
+          : kind == ActionKind.castList ||
+                (kind == ActionKind.where && recurse(child)),
+    RefExpr(:final name, :final arguments) => () {
+      final type = arguments.isEmpty && paramMap.containsKey(name)
+          ? paramTypes[name]
+          : ruleTypes[name];
+      if (type == null) return false;
+      final trimmed = type.trim();
+      return trimmed == 'List' || trimmed.startsWith('List<');
+    }(),
+    _ => false,
+  };
 }
 
 /// Returns the Dart Record arity (`2..9`) statically produced by [expr] when
@@ -884,10 +1068,30 @@ String _emitExpr(
       };
 
     case PickExpr(:final child, :final index):
-      return '${sub(child, listSeq: true)}.pick($index)';
+      final inner = sub(child, listSeq: true);
+      final isList = _isDartListExpr(
+        child,
+        paramMap: paramMap,
+        paramTypes: paramTypes,
+        ruleTypes: ruleTypes,
+        emitLiveActions: emitLiveActions,
+      );
+      return isList
+          ? '$inner.pick($index)'
+          : '$inner.castList<Object?>().pick($index)';
 
     case PermuteExpr(:final child, :final indexes):
-      return '${sub(child, listSeq: true)}.permute(const [${indexes.join(', ')}])';
+      final inner = sub(child, listSeq: true);
+      final isList = _isDartListExpr(
+        child,
+        paramMap: paramMap,
+        paramTypes: paramTypes,
+        ruleTypes: ruleTypes,
+        emitLiveActions: emitLiveActions,
+      );
+      return isList
+          ? '$inner.permute(const [${indexes.join(', ')}])'
+          : '$inner.castList<Object?>().permute(const [${indexes.join(', ')}])';
 
     case CommentExpr(:final child, :final comment):
       final safe = comment.replaceAll('/*', '/ *').replaceAll('*/', '* /');

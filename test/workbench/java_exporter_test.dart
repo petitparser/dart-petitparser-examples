@@ -291,7 +291,7 @@ term = digit+.flatten().trim()
       final model = importDartGrammar(src);
       final compiled = compileGrammar(model);
       final opt = optimizeGrammar(compiled);
-      final java = opt.exportJava();
+      final java = exportJavaGrammar(opt.optimizedModel);
       check(java).contains('extends GrammarDefinition');
       check(java).contains('def("start"');
       check(java).contains('/* dart ');
@@ -482,6 +482,19 @@ start = digit+.flatten()
       check(diffCode).contains('def("start", ref("entry"));');
       check(diffCode).contains('def("entry", ref("startRule"));');
       check(diffCode).contains("def(\"startRule\", CharacterParser.of('S'));");
+    });
+
+    test('deduplicates duplicate rule definitions keeping the first', () {
+      final model = GrammarModel(
+        name: 'DupJava',
+        rules: const [
+          GrammarRule(name: 'start', expression: StringLiteralExpr('a')),
+          GrammarRule(name: 'start', expression: StringLiteralExpr('b')),
+        ],
+      );
+      final java = exportJavaGrammar(model);
+      check('def("start"'.allMatches(java).length).equals(1);
+      check(java).contains("CharacterParser.of('a')");
     });
   });
 }

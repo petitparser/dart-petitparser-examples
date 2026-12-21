@@ -322,7 +322,7 @@ class FullCalcDefinition extends GrammarDefinition<int> {
       check(runPlayground(compiled, '12 + 34').succeeded).isTrue;
 
       final optimized = optimizeGrammar(compiled);
-      final exportedDart = optimized.exportDart();
+      final exportedDart = exportDartGrammar(optimized.optimizedModel);
       check(exportedDart)
           .contains('class FullCalcDefinition extends GrammarDefinition<int>');
       check(exportedDart).contains("import 'dart:math' as math;");

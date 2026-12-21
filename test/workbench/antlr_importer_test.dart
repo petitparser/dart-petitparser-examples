@@ -116,5 +116,26 @@ CARET   : [^] ;
       check(bad.rules).isEmpty;
       check(bad.diagnostics.first.severity).equals(DiagnosticSeverity.error);
     });
+
+    test('handles spaced char ranges, comments in braces, and out-of-range \\u{...}', () {
+      const g4 = r'''
+grammar EdgeCases;
+@members {
+  // closing brace in line comment }
+  /* closing brace in block comment } */
+  int x = 1;
+}
+start : RANGE BAD_UNI ;
+RANGE : 'a' .. 'z' ;
+BAD_UNI : '\u{999999}' ;
+''';
+      final model = importAntlrGrammar(g4);
+      check(
+        model.diagnostics.where((d) => d.severity == DiagnosticSeverity.error),
+      ).isEmpty;
+      final rangeCompiled = compileGrammar(model, startRule: 'RANGE');
+      check(runPlayground(rangeCompiled, 'm').succeeded).isTrue;
+      check(runPlayground(rangeCompiled, '5').succeeded).isFalse;
+    });
   });
 }

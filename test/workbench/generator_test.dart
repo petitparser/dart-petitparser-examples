@@ -244,5 +244,16 @@ void main() {
         }
       },
     );
+
+    test('returns empty list for unknown or parameterized ruleName', () {
+      final compiled = compileGrammar(
+        parsePeg('''
+tok(p) = p.trim()
+start = tok('a') eof
+'''),
+      );
+      check(generateExamples(compiled, ruleName: 'missing')).isEmpty;
+      check(generateExamples(compiled, ruleName: 'tok')).isEmpty;
+    });
   });
 }

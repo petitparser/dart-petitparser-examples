@@ -70,7 +70,7 @@ final class DartExprImporter {
   final Map<String, String> memberDocs;
 
   /// Diagnostic messages accumulated during import.
-  final List<ImportDiagnostic> diagnostics;
+  final List<GrammarDiagnostic> diagnostics;
 
   /// Count of stateful `indent.*` combinators simplified during import.
   int indentSimplifications = 0;
@@ -787,7 +787,7 @@ final class DartExprImporter {
     }
 
     diagnostics.add(
-      ImportDiagnostic(
+      GrammarDiagnostic(
         DiagnosticSeverity.warning,
         'Could not extract a return expression from block body.',
         ruleName: ruleName,
@@ -893,7 +893,7 @@ final class DartExprImporter {
       ruleFunctions: const {},
       knownRuleNames: const {},
       memberDocs: const {},
-      diagnostics: <ImportDiagnostic>[],
+      diagnostics: <GrammarDiagnostic>[],
     );
     final grammarExpr = scratch.convertExpr(exprNode, ruleName: '_predicate');
     if (scratch.diagnostics.isNotEmpty) return null;
@@ -1275,7 +1275,7 @@ final class DartExprImporter {
           return RefExpr(propertyName);
         }
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unsupported property access "$node"; substituted any().',
             ruleName: ruleName,
@@ -1291,7 +1291,7 @@ final class DartExprImporter {
         if (params.contains(name)) return RefExpr(name);
         if (knownRuleNames.contains(name)) return RefExpr(name);
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unrecognized identifier "$name"; substituted any().',
             ruleName: ruleName,
@@ -1342,7 +1342,7 @@ final class DartExprImporter {
           return SequenceExpr(items);
         }
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unsupported binary operator "$operator"; substituted left operand.',
             ruleName: ruleName,
@@ -1434,7 +1434,7 @@ final class DartExprImporter {
           );
         }
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unsupported call target "$target"; substituted any().',
             ruleName: ruleName,
@@ -1444,7 +1444,7 @@ final class DartExprImporter {
 
       default:
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unsupported Dart expression "$node"; substituted any().',
             ruleName: ruleName,
@@ -1553,7 +1553,7 @@ final class DartExprImporter {
     }
 
     diagnostics.add(
-      ImportDiagnostic(
+      GrammarDiagnostic(
         DiagnosticSeverity.warning,
         'Unsupported switch expression; substituted any().',
         ruleName: ruleName,
@@ -1622,7 +1622,7 @@ final class DartExprImporter {
         final targetName = _extractRuleRefName(posArgs.first.value);
         if (targetName == null) {
           diagnostics.add(
-            ImportDiagnostic(
+            GrammarDiagnostic(
               DiagnosticSeverity.warning,
               'Dynamic reference in $name(...); substituted any().',
               ruleName: ruleName,
@@ -1814,7 +1814,7 @@ final class DartExprImporter {
           );
         }
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unsupported function "$name(...)"; substituted any().',
             ruleName: ruleName,
@@ -2418,7 +2418,7 @@ final class DartExprImporter {
         );
       default:
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unsupported method ".$method(...)"; ignored wrapper.',
             ruleName: ruleName,
@@ -2483,7 +2483,7 @@ final class DartExprImporter {
           continue;
         }
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unsupported collection element "$element".',
             ruleName: ruleName,
@@ -2512,7 +2512,7 @@ final class DartExprImporter {
         }
       } else {
         diagnostics.add(
-          ImportDiagnostic(
+          GrammarDiagnostic(
             DiagnosticSeverity.warning,
             'Unsupported collection element "$element".',
             ruleName: ruleName,
@@ -2770,7 +2770,7 @@ final class DartExprImporter {
     final value = _evalStringSilent(node, stringParams);
     if (value != null) return value;
     diagnostics.add(
-      ImportDiagnostic(
+      GrammarDiagnostic(
         DiagnosticSeverity.warning,
         'Non-constant string expression "$node"; substituted any().',
         ruleName: ruleName,
@@ -2795,7 +2795,7 @@ final class DartExprImporter {
       if (value != null) return value;
     }
     diagnostics.add(
-      ImportDiagnostic(
+      GrammarDiagnostic(
         DiagnosticSeverity.warning,
         'Non-constant integer expression "$node".',
         ruleName: ruleName,

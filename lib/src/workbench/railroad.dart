@@ -231,11 +231,15 @@ _Box _layoutExpr(GrammarExpr expr) {
       );
 
     case StringLiteralExpr(:final value, :final ignoreCase):
+      final escaped = value
+          .replaceAll('\n', r'\n')
+          .replaceAll('\r', r'\r')
+          .replaceAll('\t', r'\t');
       final display = value.isEmpty
           ? '""'
           : ignoreCase
-          ? '"$value"i'
-          : '"$value"';
+          ? '"$escaped"i'
+          : '"$escaped"';
       return _terminalBox(display, cssClass: 'rr-term', radius: 13.0);
 
     case CharClassExpr(:final pattern):
@@ -394,11 +398,20 @@ _Box _layoutExpr(GrammarExpr expr) {
         },
       );
 
-    case RepeatExpr(:final child, :final min, :final max, :final mode):
+    case RepeatExpr(
+      :final child,
+      :final min,
+      :final max,
+      :final mode,
+      :final limit,
+    ):
       final inner = _layoutExpr(child);
+      if (min == 0 && max == 1 && limit == null) {
+        return _wrapOptionalBypass(inner);
+      }
       final isOptional = min == 0;
       final canLoop = max == null || max > 1;
-      final label = switch ((min, max, mode)) {
+      final baseLabel = switch ((min, max, mode)) {
         (0, null, RepeatMode.possessive) => '',
         (1, null, RepeatMode.possessive) => '',
         (final n, final m, _) when n == m => '×$n',
@@ -406,6 +419,8 @@ _Box _layoutExpr(GrammarExpr expr) {
         (final n, final m, RepeatMode.possessive) => '$n..$m',
         (_, _, final m) => '${m.name} $min..${max ?? '∞'}',
       };
+      final limitTag = limit == null ? '' : ' until ${_shortExprLabel(limit)}';
+      final label = '$baseLabel$limitTag'.trim();
       var boxed = inner;
       if (canLoop) {
         boxed = _wrapLoop(boxed, badge: label.isEmpty ? null : label);
@@ -417,10 +432,21 @@ _Box _layoutExpr(GrammarExpr expr) {
       }
       return boxed;
 
-    case SeparatedExpr(:final element, :final separator, :final min):
+    case SeparatedExpr(
+      :final element,
+      :final separator,
+      :final min,
+      :final max,
+    ):
       final elemBox = _layoutExpr(element);
       final sepBox = _layoutExpr(separator);
-      var looped = _wrapLoop(elemBox, separator: sepBox);
+      final badge = switch ((min, max)) {
+        (0, null) || (1, null) => null,
+        (final n, final m) when n == m => '×$n',
+        (final n, null) => '≥$n',
+        (final n, final m) => '$n..$m',
+      };
+      var looped = _wrapLoop(elemBox, separator: sepBox, badge: badge);
       if (min == 0) {
         looped = _wrapOptionalBypass(looped);
       }
@@ -429,13 +455,19 @@ _Box _layoutExpr(GrammarExpr expr) {
     case LookaheadExpr(:final child, :final positive):
       return _wrapGroup(_layoutExpr(child), positive ? '& lookahead' : '! not');
 
-    case ModifierExpr(:final child, :final kind, :final label):
+    case ModifierExpr(
+      :final child,
+      :final kind,
+      :final label,
+      :final before,
+      :final after,
+    ):
       final tag = switch (kind) {
-        GrammarModifier.trim => '.trim',
+        GrammarModifier.trim => _formatAffixTag('.trim', before, after),
         GrammarModifier.flatten => '.flatten',
         GrammarModifier.token => '.token',
         GrammarModifier.end => '.end',
-        GrammarModifier.skip => '.skip',
+        GrammarModifier.skip => _formatAffixTag('.skip', before, after),
         GrammarModifier.label => label ?? 'label',
       };
       return _wrapGroup(_layoutExpr(child), tag);
@@ -452,6 +484,26 @@ _Box _layoutExpr(GrammarExpr expr) {
     case ActionExpr(:final child):
       return _layoutExpr(child);
   }
+}
+
+String _shortExprLabel(GrammarExpr expr) => switch (expr) {
+  RefExpr(:final name) => name,
+  StringLiteralExpr(:final value) =>
+    '"${value.replaceAll('\n', r'\n').replaceAll('\r', r'\r').replaceAll('\t', r'\t')}"',
+  CharClassExpr(:final pattern) => '[$pattern]',
+  BuiltinCharExpr(:final kind) => kind.name,
+  _ => '…',
+};
+
+String _formatAffixTag(String base, GrammarExpr? before, GrammarExpr? after) {
+  if (before == null && after == null) return base;
+  if (before != null && after == null) {
+    return '$base(${_shortExprLabel(before)})';
+  }
+  if (before == null && after != null) {
+    return '$base(after: ${_shortExprLabel(after)})';
+  }
+  return '$base(${_shortExprLabel(before!)}, ${_shortExprLabel(after!)})';
 }
 
 _Box _wrapOptionalBypass(_Box inner) {
@@ -498,7 +550,7 @@ _Box _wrapLoop(_Box inner, {_Box? separator, String? badge}) {
   final fullW = contentW + railPad * 2;
   final extraBottom = separator == null
       ? (badge == null ? 16.0 : 24.0)
-      : separator.height + 16.0;
+      : separator.height + (badge == null ? 16.0 : 28.0);
   final loopYOffset = separator == null
       ? inner.height + 10.0
       : inner.height + 8.0 + separator.entryY;
@@ -565,6 +617,13 @@ _Box _wrapLoop(_Box inner, {_Box? separator, String? badge}) {
             'Q${_fmt(x)} ${_fmt(mainY)} ${_fmt(x + r)} ${_fmt(mainY)}"/>',
           );
         separator.draw(out, sepX, sepTop);
+        if (badge != null) {
+          out.writeln(
+            '<text class="rr-badge" x="${_fmt(x + fullW / 2)}" '
+            'y="${_fmt(sepTop + separator.height + 12)}" '
+            'text-anchor="middle">${escapeHtmlAttr(badge)}</text>',
+          );
+        }
       }
     },
   );

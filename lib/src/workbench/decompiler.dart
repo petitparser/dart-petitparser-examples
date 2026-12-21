@@ -418,7 +418,19 @@ final class _ParserDecompiler {
 GrammarExpr _predicateToExpr(CharacterPredicate predicate) =>
     _predicateToExprWithDefaultMessage(predicate).$1;
 
+final _predicateCache = Expando<(GrammarExpr, String?)>();
+
 (GrammarExpr, String?) _predicateToExprWithDefaultMessage(
+  CharacterPredicate predicate,
+) {
+  final cached = _predicateCache[predicate];
+  if (cached != null) return cached;
+  final computed = _computePredicateToExprWithDefaultMessage(predicate);
+  _predicateCache[predicate] = computed;
+  return computed;
+}
+
+(GrammarExpr, String?) _computePredicateToExprWithDefaultMessage(
   CharacterPredicate predicate,
 ) {
   for (final (canonical, kind, defaultMsg) in _canonicalPredicates) {

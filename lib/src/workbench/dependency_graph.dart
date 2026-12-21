@@ -32,6 +32,7 @@ final class DependencyGraphModel {
     required this.cycleRules,
     required this.unreachableRules,
     required this.undefinedRules,
+    this.sccIndex = const {},
   });
 
   /// Directed graph where edges record `(caller -> callee)` with call counts.
@@ -48,6 +49,9 @@ final class DependencyGraphModel {
 
   /// Referenced rule names not declared in the source [GrammarModel].
   final Set<String> undefinedRules;
+
+  /// Maps each vertex name to its strongly connected component index.
+  final Map<String, int> sccIndex;
 }
 
 /// Builds a [DependencyGraphModel] from [model].
@@ -75,11 +79,17 @@ DependencyGraphModel buildDependencyGraph(GrammarModel model) {
   }
 
   final cycleRules = <String>{};
+  final sccIndex = <String, int>{};
+  var componentId = 0;
   for (final component in tarjanStronglyConnected(
     graph.vertices,
     successorsOf: graph.successorsOf,
     vertexStrategy: graph.vertexStrategy,
   )) {
+    for (final v in component) {
+      sccIndex[v] = componentId;
+    }
+    componentId++;
     if (component.length > 1) {
       cycleRules.addAll(component);
     } else if (component.length == 1) {
@@ -116,6 +126,7 @@ DependencyGraphModel buildDependencyGraph(GrammarModel model) {
     cycleRules: cycleRules,
     unreachableRules: unreachableRules,
     undefinedRules: undefinedRules,
+    sccIndex: sccIndex,
   );
 }
 
@@ -271,9 +282,12 @@ String renderDependencyGraphSvg(
     final src = result.positions[edge.source];
     final dst = result.positions[edge.target];
     if (src == null || dst == null) continue;
+    final srcScc = depGraph.sccIndex[edge.source];
     final isCycleEdge =
         depGraph.cycleRules.contains(edge.source) &&
-        depGraph.cycleRules.contains(edge.target);
+        depGraph.cycleRules.contains(edge.target) &&
+        srcScc != null &&
+        srcScc == depGraph.sccIndex[edge.target];
     final edgeClass = isCycleEdge ? 'dg-edge dg-edge-cycle' : 'dg-edge';
     final marker = isCycleEdge ? 'url(#dg-arrow-cycle)' : 'url(#dg-arrow)';
 

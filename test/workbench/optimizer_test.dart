@@ -29,7 +29,7 @@ void main() {
         check(runPlayground(recompiled, 'cx').succeeded).isTrue;
         check(runPlayground(recompiled, 'z').succeeded).isFalse;
 
-        final dartCode = result.exportDart();
+        final dartCode = exportDartGrammar(result.optimizedModel);
         check(dartCode).contains('class OptDemoDefinition');
         check(parseDart(dartCode).declarations).isNotEmpty;
       },
@@ -119,7 +119,7 @@ item: int = /* tag */ ('a' / 'b' / 'c').where({ (c) => c != "z" }, message: 'bad
         check(peg).contains('.map {');
         check(peg).contains('[a-c]');
 
-        final dartCode = opt.exportDart();
+        final dartCode = exportDartGrammar(opt.optimizedModel);
         check(
           dartCode,
         ).contains('class OptActionDefinition extends GrammarDefinition<int>');
@@ -154,7 +154,7 @@ b: String = (/* note */ 'x' 'y').map { (p, q) => p + q }
 ''');
       final opt = optimizeGrammar(compileGrammar(model));
       check(opt.optimizedModel.ruleByName('rule_1')).isNull;
-      final dart = opt.exportDart();
+      final dart = exportDartGrammar(opt.optimizedModel);
       check(dart).contains(
         "Parser<String> a() => seq2(/* note */ char('x'), char('y')).map2((p, q) => p + q);",
       );

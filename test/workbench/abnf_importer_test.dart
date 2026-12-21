@@ -37,7 +37,7 @@ time-offset    = "Z" / ("+" / "-") 2DIGIT ":" 2DIGIT
         check(runPlayground(compiled, 'not-a-date').succeeded).isFalse;
 
         final dartCode = exportDartGrammar(model);
-        check(dartCode).contains('date_time');
+        check(dartCode).contains('dateTime');
         check(parseDart(dartCode).declarations).isNotEmpty;
       },
     );

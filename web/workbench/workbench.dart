@@ -14,6 +14,7 @@ import 'package:petitparser_examples/src/workbench/optimizer.dart';
 import 'package:petitparser_examples/src/workbench/peg/peg_grammar.dart';
 import 'package:petitparser_examples/src/workbench/peg/peg_highlighter.dart';
 import 'package:petitparser_examples/src/workbench/peg/peg_lexer.dart';
+import 'package:petitparser_examples/src/workbench/peg/peg_navigation.dart';
 import 'package:petitparser_examples/src/workbench/peg/peg_printer.dart';
 import 'package:petitparser_examples/src/workbench/railroad.dart';
 import 'package:petitparser_examples/src/workbench/refactorings.dart';
@@ -29,12 +30,18 @@ const _maxUndoEntries = 200;
 final class _UndoSnapshot {
   const new({
     required this.grammar,
+    required this.input,
+    required this.grammarName,
+    required this.savedName,
     required this.selectedRule,
     required this.selectionStart,
     required this.selectionEnd,
   });
 
   final String grammar;
+  final String input;
+  final String grammarName;
+  final String? savedName;
   final String? selectedRule;
   final int selectionStart;
   final int selectionEnd;
@@ -1399,6 +1406,13 @@ final class _WorkbenchApp {
         return;
       }
 
+      final propTabEl = target.closest('[data-open-prop-tab]');
+      if (propTabEl != null) {
+        final tab = propTabEl.getAttribute('data-open-prop-tab');
+        if (tab != null) _activatePropsTab(tab);
+        return;
+      }
+
       final tabEl = target.closest('[data-open-tab]');
       if (tabEl != null) {
         final tab = tabEl.getAttribute('data-open-tab');
@@ -1509,6 +1523,9 @@ final class _WorkbenchApp {
 
   _UndoSnapshot _captureSnapshot() => _UndoSnapshot(
     grammar: _grammarEditor.value,
+    input: _pgInput.value,
+    grammarName: _currentGrammarName,
+    savedName: _savedName,
     selectedRule: _selectedRule,
     selectionStart: _grammarEditor.selectionStart,
     selectionEnd: _grammarEditor.selectionEnd,
@@ -1573,6 +1590,12 @@ final class _WorkbenchApp {
   void _applyHistorySnapshot(_UndoSnapshot snap) {
     _compileTimer?.cancel();
     _grammarEditor.value = snap.grammar;
+    _pgInput.value = snap.input;
+    _savedName = snap.savedName;
+    _currentGrammarName = snap.grammarName;
+    _grammarNameInput.value = snap.savedName ?? '';
+    _syncNameInputSize();
+    _updateSavePill();
     final len = snap.grammar.length;
     final s = snap.selectionStart.clamp(0, len);
     final e = snap.selectionEnd.clamp(s, len);
@@ -1580,8 +1603,7 @@ final class _WorkbenchApp {
     if (snap.selectedRule != null) {
       _selectedRule = snap.selectedRule;
     }
-    _updateHighlightImmediate();
-    _compileFromEditor();
+    _compileFromEditor(name: _currentGrammarName);
     _autoSave();
     _updateUndoRedoButtons();
   }
@@ -2058,7 +2080,8 @@ final class _WorkbenchApp {
         'java' || 'kotlin' => _model?.resolveClassName() ?? _currentGrammarName,
         _ => _currentGrammarName,
       };
-      _downloadText('$baseName.$ext', _exportTextarea.value, mime);
+      final safeBase = sanitizeDownloadFilename(baseName);
+      _downloadText('$safeBase.$ext', _exportTextarea.value, mime);
     });
   }
 
@@ -2227,12 +2250,12 @@ final class _WorkbenchApp {
   /// Selects the first occurrence of [terminalLabel] inside [ruleName]'s body
   /// in the grammar editor, falling back to focusing the rule name itself.
   void _highlightTerminalInEditor(String ruleName, String terminalLabel) {
-    final match = findTerminalTokenInRule(
+    final match = findTerminalTokensInRule(
       _grammarEditor.value,
       ruleName,
       terminalLabel,
       definitions: _ruleDefinitionsForEditor(),
-    );
+    ).firstOrNull;
     if (match != null) {
       _jumpToEditorSpan(match.start, match.end, match.line);
       return;
@@ -2439,6 +2462,8 @@ final class _WorkbenchApp {
       _grammarError.hidden = false.toJS;
       _grammarError.textContent =
           'PEG syntax error at ${error.failure.toPositionString()}: ${error.message}';
+      _compileStats.textContent =
+          'Syntax error at ${error.failure.toPositionString()}';
     }
   }
 
@@ -2472,12 +2497,12 @@ final class _WorkbenchApp {
     final warnings = compiled.lintIssues
         .where((i) => i.type == LinterType.warning)
         .length;
-    final infos = compiled.lintIssues
-        .where((i) => i.type == LinterType.info)
-        .length;
+    final infoPart = compiled.hasComputedInfoLints
+        ? ', ${compiled.infoLintIssues.length} info'
+        : '';
     _compileStats.textContent =
-        '${model.rules.length} rules · $errors error(s), $warnings warning(s), '
-        '$infos info · ${sw.elapsedMicroseconds} µs';
+        '${model.rules.length} rules · $errors error(s), $warnings warning(s)'
+        '$infoPart · ${sw.elapsedMicroseconds} µs';
     _ruleCount.textContent = '${model.rules.length}';
 
     final warnErrCount = errors + warnings;
@@ -2542,7 +2567,7 @@ final class _WorkbenchApp {
     _showToast('Applied optimization to "$ruleName"');
   }
 
-  void _renderDiagnostics(List<ImportDiagnostic> diagnostics) {
+  void _renderDiagnostics(List<GrammarDiagnostic> diagnostics) {
     if (diagnostics.isEmpty) {
       _diagnosticsBanner.hidden = true.toJS;
       return;
@@ -3121,10 +3146,16 @@ final class _WorkbenchApp {
     final errorsByRule = <String, int>{};
     final warningsByRule = <String, int>{};
     final ruleProblems = <LinterIssue>[];
-    for (final issue in compiled.lintIssues) {
+    final includeInfo =
+        _lintFilterInfo.checked || compiled.hasComputedInfoLints;
+    final issueSource = includeInfo
+        ? compiled.allLintIssues
+        : compiled.lintIssues;
+    for (final issue in issueSource) {
       final owner = compiled.owningRuleOf(issue.parser);
       if (owner == null) continue;
-      if (owner == name) {
+      if (owner == name &&
+          (issue.type != LinterType.info || _lintFilterInfo.checked)) {
         ruleProblems.add(issue);
       }
       if (issue.type == LinterType.info) continue;
@@ -3198,10 +3229,8 @@ final class _WorkbenchApp {
       ];
       meta.write(
         '<button type="button" class="wb-pill $severityCls wb-pill-btn" '
-        'data-open-tab="linter" '
-        'data-lint-errors="${ruleErrorCount > 0}" '
-        'data-lint-warnings="${ruleWarnCount > 0}" '
-        'title="${escapeHtmlAttr(titleParts.join(', '))} — Inspect in Problems">'
+        'data-open-prop-tab="problems" '
+        'title="${escapeHtmlAttr(titleParts.join(', '))} — Open Problems tab">'
         '$lintCount lint</button>',
       );
     }
@@ -3238,7 +3267,7 @@ final class _WorkbenchApp {
     final opt =
         _activePropsTab == 'opt' ||
             _optimization != null ||
-            compiled.model.rules.length <= 50
+            (_isRightPaneVisible() && _activeInspectorTabName() == 'optimizer')
         ? _ensureOptimization()
         : null;
     RuleOptimizationDiff? ruleDiff;
@@ -3730,20 +3759,24 @@ final class _WorkbenchApp {
     final warnings = compiled.lintIssues
         .where((i) => i.type == LinterType.warning)
         .length;
-    final infos = compiled.lintIssues
-        .where((i) => i.type == LinterType.info)
-        .length;
-    _lintSummary.textContent = '$errors error, $warnings warn, $infos info';
+    final includeInfo =
+        _lintFilterInfo.checked || compiled.hasComputedInfoLints;
+    final allIssues = includeInfo
+        ? compiled.allLintIssues
+        : compiled.lintIssues;
+    final infos = includeInfo ? compiled.infoLintIssues.length : 0;
+    final infoSummary = includeInfo ? ', $infos info' : ' (info lazy)';
+    _lintSummary.textContent = '$errors error, $warnings warn$infoSummary';
 
     final visible = [
-      for (final issue in compiled.lintIssues)
+      for (final issue in allIssues)
         if ((issue.type == LinterType.error && _lintFilterError.checked) ||
             (issue.type == LinterType.warning && _lintFilterWarning.checked) ||
             (issue.type == LinterType.info && _lintFilterInfo.checked))
           issue,
     ];
     if (visible.isEmpty) {
-      final totalHidden = compiled.lintIssues.length;
+      final totalHidden = allIssues.length;
       final msg = totalHidden == 0
           ? '<p class="wb-trace-ok"><strong>No problems found.</strong></p>'
           : '<p class="wb-muted">No problems match the active severity filter '
@@ -4002,6 +4035,7 @@ final class _WorkbenchApp {
         targetModel: targetModel,
         depGraph: dg,
         includeActions: includeActions,
+        useOptimized: useOptimized,
         currentRailroadSvg: _currentRailroadSvg,
       );
       if (token == _exportRequestToken) {
@@ -4043,7 +4077,7 @@ final class _WorkbenchApp {
     anchor.href = url;
     anchor.download = filename;
     anchor.click();
-    URL.revokeObjectURL(url);
+    Timer(const Duration(seconds: 1), () => URL.revokeObjectURL(url));
     _showToast('Downloaded $filename');
   }
 

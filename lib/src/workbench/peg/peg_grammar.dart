@@ -1247,6 +1247,18 @@ String _cleanBlockComment(String raw) {
   return cleaned.join('\n');
 }
 
+bool _isBuiltinWrapperExpr(GrammarExpr expr, String builtinName) =>
+    switch (expr) {
+      BuiltinCharExpr(:final kind) => kind.name == builtinName,
+      ModifierExpr(:final child) ||
+      CommentExpr(:final child) ||
+      ActionExpr(:final child) ||
+      OptionalExpr(:final child) ||
+      RepeatExpr(:final child) ||
+      LookaheadExpr(:final child) => _isBuiltinWrapperExpr(child, builtinName),
+      _ => false,
+    };
+
 GrammarRule _resolveShadowedNames(
   GrammarRule rule,
   Set<String> declaredRuleNames,
@@ -1258,17 +1270,22 @@ GrammarRule _resolveShadowedNames(
       if (_builtins.containsKey(name)) name,
   };
   if (shadowed.isEmpty) return rule;
-  // Avoid turning a delegating rule such as `newline = newline` into direct
-  // left recursion when its body is the identically named built-in terminal.
-  if (rule.expression case BuiltinCharExpr(:final kind)
-      when rule.parameters.isEmpty && kind.name == rule.name) {
+  // Avoid turning a delegating or wrapped built-in rule such as
+  // `newline = newline` or `digit = digit.trim()` into direct left recursion.
+  final keepOwnBuiltin =
+      rule.parameters.isEmpty &&
+      _builtins.containsKey(rule.name) &&
+      _isBuiltinWrapperExpr(rule.expression, rule.name);
+  if (keepOwnBuiltin && shadowed.length == 1) {
     return rule;
   }
   return rule.copyWith(
     expression: transformExpr(
       rule.expression,
       (node) => switch (node) {
-        BuiltinCharExpr(:final kind) when shadowed.contains(kind.name) =>
+        BuiltinCharExpr(:final kind)
+            when shadowed.contains(kind.name) &&
+                !(keepOwnBuiltin && kind.name == rule.name) =>
           RefExpr(kind.name),
         _ => node,
       },

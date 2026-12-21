@@ -5,7 +5,8 @@ import 'package:petitparser/reflection.dart';
 
 import 'diagnostics.dart';
 import 'model.dart';
-import 'peg/peg_lexer.dart';
+
+part 'playground.dart';
 
 const _pickListEq = ListEquality<int>();
 
@@ -202,19 +203,35 @@ final class CompiledGrammar {
   /// Static grammar analyzer built over [parser].
   final Analyzer analyzer;
 
-  /// All lint issues reported across [LinterType.error], [LinterType.warning],
-  /// and [LinterType.info].
+  /// Error and warning lint issues computed eagerly during compilation.
+  ///
+  /// For [LinterType.info] hints (which include expensive `Duplicate parser`
+  /// analysis), use [infoLintIssues] or [allLintIssues].
   final List<LinterIssue> lintIssues;
 
   /// Combined import and compilation diagnostics.
-  final List<ImportDiagnostic> diagnostics;
+  final List<GrammarDiagnostic> diagnostics;
 
+  List<LinterIssue>? _infoLintIssuesCache;
+  List<LinterIssue>? _allLintIssuesCache;
   final Map<String, RuleAnalysis?> _ruleAnalysisCache = {};
   Map<Parser, String>? _ownerByParserCache;
-  Map<String, int>? _ruleLintCountsWarnErrCache;
+  Map<String, ({int errors, int warnings})>? _ruleLintCountsCache;
   Map<String, int>? _ruleLintCountsAllCache;
   final Map<String, bool> _ruleNullableCache = {};
   final Map<(String?, bool), _InstrumentedTarget> _playgroundCache = {};
+
+  /// Lazily computed [LinterType.info] hints across the root parser graph.
+  List<LinterIssue> get infoLintIssues =>
+      _infoLintIssuesCache ??= _runInfoLinter(analyzer);
+
+  /// All lint issues across [LinterType.error], [LinterType.warning], and
+  /// [LinterType.info] (computes [infoLintIssues] on first access).
+  List<LinterIssue> get allLintIssues => _allLintIssuesCache ??=
+      List<LinterIssue>.unmodifiable([...lintIssues, ...infoLintIssues]);
+
+  /// Whether [infoLintIssues] has already been computed.
+  bool get hasComputedInfoLints => _infoLintIssuesCache != null;
 
   /// Whether executing [parser] is free of fatal lint errors.
   bool get isSafeToRun =>
@@ -333,18 +350,42 @@ final class CompiledGrammar {
     return ownerByParser[target];
   }
 
-  /// Returns the number of root-graph [lintIssues] directly owned by
-  /// [ruleName].
+  /// Returns cached `(errors, warnings)` counts directly owned by [ruleName].
+  ({int errors, int warnings}) ruleLintCounts(String ruleName) {
+    var counts = _ruleLintCountsCache;
+    if (counts == null) {
+      final errors = <String, int>{};
+      final warnings = <String, int>{};
+      for (final issue in lintIssues) {
+        if (issue.type == LinterType.info) continue;
+        final owner = owningRuleOf(issue.parser);
+        if (owner == null) continue;
+        if (issue.type == LinterType.error) {
+          errors[owner] = (errors[owner] ?? 0) + 1;
+        } else {
+          warnings[owner] = (warnings[owner] ?? 0) + 1;
+        }
+      }
+      counts = <String, ({int errors, int warnings})>{
+        for (final key in {...errors.keys, ...warnings.keys})
+          key: (errors: errors[key] ?? 0, warnings: warnings[key] ?? 0),
+      };
+      _ruleLintCountsCache = counts;
+    }
+    return counts[ruleName] ?? (errors: 0, warnings: 0);
+  }
+
+  /// Returns the number of root-graph lint issues directly owned by [ruleName].
   ///
   /// By default (`includeInfo: false`), counts only [LinterType.error] and
   /// [LinterType.warning] issues; pass `includeInfo: true` to include
-  /// [LinterType.info] hints as well.
+  /// [LinterType.info] hints as well (computing [infoLintIssues] lazily).
   int ruleLintCount(String ruleName, {bool includeInfo = false}) {
     if (includeInfo) {
       var counts = _ruleLintCountsAllCache;
       if (counts == null) {
         counts = <String, int>{};
-        for (final issue in lintIssues) {
+        for (final issue in allLintIssues) {
           final owner = owningRuleOf(issue.parser);
           if (owner != null) {
             counts[owner] = (counts[owner] ?? 0) + 1;
@@ -354,19 +395,8 @@ final class CompiledGrammar {
       }
       return counts[ruleName] ?? 0;
     }
-    var counts = _ruleLintCountsWarnErrCache;
-    if (counts == null) {
-      counts = <String, int>{};
-      for (final issue in lintIssues) {
-        if (issue.type == LinterType.info) continue;
-        final owner = owningRuleOf(issue.parser);
-        if (owner != null) {
-          counts[owner] = (counts[owner] ?? 0) + 1;
-        }
-      }
-      _ruleLintCountsWarnErrCache = counts;
-    }
-    return counts[ruleName] ?? 0;
+    final pair = ruleLintCounts(ruleName);
+    return pair.errors + pair.warnings;
   }
 
   _InstrumentedTarget _getOrBuildInstrumented(
@@ -386,12 +416,31 @@ final class CompiledGrammar {
   });
 }
 
-/// Runs all [allLinterRules] (including [LinterType.info]) directly over an
-/// existing [Analyzer] without building a duplicate [Analyzer].
-List<LinterIssue> _runLinter(Analyzer analyzer) {
+final List<LinterRule> _eagerLinterRules = List<LinterRule>.unmodifiable(
+  allLinterRules.where((r) => r.type != LinterType.info),
+);
+
+final List<LinterRule> _infoLinterRules = List<LinterRule>.unmodifiable(
+  allLinterRules.where((r) => r.type == LinterType.info),
+);
+
+/// Runs linter rules directly over an existing [Analyzer] without building a
+/// duplicate [Analyzer]. By default excludes expensive [LinterType.info] rules.
+List<LinterIssue> _runLinter(Analyzer analyzer, {bool includeInfo = false}) {
+  final issues = <LinterIssue>[];
+  final rules = includeInfo ? allLinterRules : _eagerLinterRules;
+  for (final node in analyzer.parsers) {
+    for (final rule in rules) {
+      rule.run(analyzer, node, issues.add);
+    }
+  }
+  return issues;
+}
+
+List<LinterIssue> _runInfoLinter(Analyzer analyzer) {
   final issues = <LinterIssue>[];
   for (final node in analyzer.parsers) {
-    for (final rule in allLinterRules) {
+    for (final rule in _infoLinterRules) {
       rule.run(analyzer, node, issues.add);
     }
   }
@@ -452,161 +501,11 @@ final class RuleAnalysis {
   final List<LinterIssue> lintIssues;
 }
 
-/// A single entry recorded by trace instrumentation during playground execution.
-@immutable
-final class TraceEntry {
-  /// Creates a [TraceEntry].
-  const new({
-    required this.label,
-    required this.isRule,
-    required this.level,
-    required this.start,
-    required this.stop,
-    required this.succeeded,
-    this.message,
-    this.valuePreview,
-  });
-
-  /// Rule label or parser description.
-  final String label;
-
-  /// Whether this entry corresponds to a labeled production rule.
-  final bool isRule;
-
-  /// Nesting depth in the trace tree.
-  final int level;
-
-  /// Start character offset in the input buffer.
-  final int start;
-
-  /// End character offset in the input buffer (equals [start] on failure).
-  final int stop;
-
-  /// Whether this activation succeeded.
-  final bool succeeded;
-
-  /// Failure message if [succeeded] is `false`.
-  final String? message;
-
-  /// Truncated preview of the matched value if [succeeded] is `true`.
-  final String? valuePreview;
-}
-
-/// A farthest-failure diagnostic entry recorded on parse failure.
-@immutable
-final class DiagnoseEntry {
-  /// Creates a [DiagnoseEntry].
-  const new({
-    required this.position,
-    required this.line,
-    required this.column,
-    required this.message,
-    required this.stack,
-  });
-
-  /// Zero-based character offset of the failure.
-  final int position;
-
-  /// 1-based line number.
-  final int line;
-
-  /// 1-based column number.
-  final int column;
-
-  /// Failure message.
-  final String message;
-
-  /// Active rule/parser call stack from outermost down to failing parser.
-  final List<String> stack;
-}
-
-/// Result of running a [CompiledGrammar] against sample input.
-@immutable
-final class PlaygroundResult {
-  /// Creates a [PlaygroundResult].
-  const new({
-    required this.succeeded,
-    this.blockedByLintErrors = false,
-    this.stepLimitExceeded = false,
-    required this.elapsedMicroseconds,
-    required this.steps,
-    this.value,
-    this.matchedPosition,
-    this.failureMessage,
-    this.failurePosition,
-    this.failureLocation,
-    this.traceEntries = const [],
-    this.traceTree = const [],
-    this.traceTruncated = false,
-    this.diagnoseEntries = const [],
-    this.profileEntries = const [],
-    this.backtrackEntries = const [],
-    this.progressEntries = const [],
-    this.positionHits = const [],
-  });
-
-  /// Whether parsing succeeded.
-  final bool succeeded;
-
-  /// Whether execution was aborted before running due to fatal lint errors.
-  final bool blockedByLintErrors;
-
-  /// Whether execution exceeded the activation step budget.
-  final bool stepLimitExceeded;
-
-  /// Clean (uninstrumented) parse elapsed time in microseconds (or instrumented
-  /// elapsed time if [stepLimitExceeded]).
-  final int elapsedMicroseconds;
-
-  /// Total parser activations recorded by the step guard.
-  final int steps;
-
-  /// Matched value when [succeeded] is `true`.
-  final Object? value;
-
-  /// End character offset consumed when [succeeded] is `true`.
-  final int? matchedPosition;
-
-  /// Failure message when [succeeded] is `false`.
-  final String? failureMessage;
-
-  /// Failure offset when [succeeded] is `false`.
-  final int? failurePosition;
-
-  /// 1-based `(line, column)` failure location when [succeeded] is `false`.
-  final ({int line, int column})? failureLocation;
-
-  /// Collected trace events (completed exit events in tree order).
-  final List<TraceEntry> traceEntries;
-
-  /// Hierarchical collapsible trace tree rooted at top-level activations.
-  final List<TraceNode> traceTree;
-
-  /// Whether [traceEntries] was capped at `maxTraceEntries`.
-  final bool traceTruncated;
-
-  /// Farthest-failure call stacks recorded on failure.
-  final List<DiagnoseEntry> diagnoseEntries;
-
-  /// Per-rule profiling statistics, sorted by elapsed time.
-  final List<ProfileEntry> profileEntries;
-
-  /// Redundant re-parse hotspots, sorted by duplicates.
-  final List<BacktrackEntry> backtrackEntries;
-
-  /// Cursor position progression steps.
-  final List<ProgressEntry> progressEntries;
-
-  /// Activation counts per character offset (`0..input.length`) for heatmap
-  /// visualization.
-  final List<int> positionHits;
-}
-
 const _maxMacroDepth = 32;
 
 /// Compiles [model] into a live, labeled, linted [CompiledGrammar].
 CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
-  final diagnostics = <ImportDiagnostic>[...model.diagnostics];
+  final diagnostics = <GrammarDiagnostic>[...model.diagnostics];
   final effectiveStart = startRule ?? model.effectiveStartRule;
   if (effectiveStart == null || model.rules.isEmpty) {
     final emptyParser = failure<Object?>(message: 'empty grammar');
@@ -620,7 +519,7 @@ CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
       lintIssues: _runLinter(analyzer),
       diagnostics: [
         ...diagnostics,
-        const ImportDiagnostic(
+        const GrammarDiagnostic(
           DiagnosticSeverity.error,
           'Grammar defines no rules.',
         ),
@@ -632,7 +531,7 @@ CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
   for (final rule in model.rules) {
     if (ruleMap.containsKey(rule.name)) {
       diagnostics.add(
-        ImportDiagnostic(
+        GrammarDiagnostic(
           DiagnosticSeverity.warning,
           'Duplicate rule definition "${rule.name}"; using the first.',
           ruleName: rule.name,
@@ -654,6 +553,7 @@ CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
     diagnostics: diagnostics,
   );
 
+  final ruleWrappers = <String, LabeledParser<Object?>>{};
   for (final entry in placeholders.entries) {
     final rule = ruleMap[entry.key];
     if (rule == null) continue;
@@ -663,7 +563,9 @@ CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
       env: const {},
       depth: 0,
     );
-    entry.value.set(body.labeled(rule.name));
+    final wrapped = body.labeled(rule.name);
+    ruleWrappers[entry.key] = wrapped;
+    entry.value.set(wrapped);
   }
 
   final rootPlaceholder = placeholders[effectiveStart];
@@ -672,22 +574,15 @@ CompiledGrammar compileGrammar(GrammarModel model, {String? startRule}) {
       failure<Object?>(message: 'Undefined start rule "$effectiveStart"');
   final resolved = resolve<Object?>(rawRoot);
 
+  // Use the exact wrapper created per rule so user `.label('x')` inside
+  // another rule can never hijack `labeledRules['x']`.
   final labeledRules = <String, LabeledParser<Object?>>{};
-  for (final parser in allParser(resolved)) {
-    if (parser is LabeledParser && ruleMap.containsKey(parser.label)) {
-      labeledRules.putIfAbsent(parser.label, () => parser);
-    }
-  }
-  // Also resolve standalone/unreachable rules so Playground, Examples, and
-  // First/Follow can run and inspect any declared rule directly.
-  for (final entry in placeholders.entries) {
-    if (labeledRules.containsKey(entry.key)) continue;
-    final standalone = resolve<Object?>(entry.value);
-    if (standalone is LabeledParser<Object?>) {
-      labeledRules[entry.key] = standalone;
-    } else {
-      labeledRules[entry.key] = standalone.labeled(entry.key);
-    }
+  for (final entry in ruleWrappers.entries) {
+    final wrapper = entry.value;
+    final resolvedWrapper = resolve<Object?>(wrapper);
+    labeledRules[entry.key] = resolvedWrapper is LabeledParser<Object?>
+        ? resolvedWrapper
+        : wrapper;
   }
 
   final analyzer = Analyzer(resolved);
@@ -712,8 +607,20 @@ final class _ExprCompiler {
 
   final Map<String, GrammarRule> ruleMap;
   final Map<String, SettableParser<Object?>> placeholders;
-  final List<ImportDiagnostic> diagnostics;
+  final List<GrammarDiagnostic> diagnostics;
   final Set<String> _reportedUndefined = {};
+
+  static bool _isSeparatedExpr(GrammarExpr expr) => switch (expr) {
+    SeparatedExpr() => true,
+    ModifierExpr(:final child, :final kind)
+        when kind == GrammarModifier.trim ||
+            kind == GrammarModifier.end ||
+            kind == GrammarModifier.skip ||
+            kind == GrammarModifier.label =>
+      _isSeparatedExpr(child),
+    CommentExpr(:final child) => _isSeparatedExpr(child),
+    _ => false,
+  };
 
   Parser<Object?> compile(
     GrammarExpr expr, {
@@ -723,7 +630,7 @@ final class _ExprCompiler {
   }) {
     if (depth > _maxMacroDepth) {
       diagnostics.add(
-        ImportDiagnostic(
+        GrammarDiagnostic(
           DiagnosticSeverity.error,
           'Maximum parameterized rule expansion depth exceeded.',
           ruleName: currentRule,
@@ -744,7 +651,7 @@ final class _ExprCompiler {
         if (rule == null) {
           if (_reportedUndefined.add('$currentRule:$name')) {
             diagnostics.add(
-              ImportDiagnostic(
+              GrammarDiagnostic(
                 DiagnosticSeverity.error,
                 'Undefined rule "$name".',
                 ruleName: currentRule,
@@ -759,7 +666,7 @@ final class _ExprCompiler {
         }
         if (arguments.length != rule.parameters.length) {
           diagnostics.add(
-            ImportDiagnostic(
+            GrammarDiagnostic(
               DiagnosticSeverity.error,
               'Rule "$name" expects ${rule.parameters.length} argument(s), '
               'got ${arguments.length}.',
@@ -768,7 +675,7 @@ final class _ExprCompiler {
           );
           return failure<Object?>(message: 'Argument count mismatch for $name');
         }
-        final nextEnv = <String, Parser<Object?>>{...env};
+        final nextEnv = <String, Parser<Object?>>{};
         for (var i = 0; i < rule.parameters.length; i++) {
           nextEnv[rule.parameters[i].name] = compile(
             arguments[i],
@@ -796,7 +703,7 @@ final class _ExprCompiler {
           return patternParser(pattern);
         } on FormatException catch (error) {
           diagnostics.add(
-            ImportDiagnostic(
+            GrammarDiagnostic(
               DiagnosticSeverity.error,
               'Invalid character class [$pattern]: ${error.message}',
               ruleName: currentRule,
@@ -880,7 +787,7 @@ final class _ExprCompiler {
       ):
         if (max != null && min > max) {
           diagnostics.add(
-            ImportDiagnostic(
+            GrammarDiagnostic(
               DiagnosticSeverity.error,
               'Invalid repeat bounds {$min,$max} (min > max).',
               ruleName: currentRule,
@@ -934,7 +841,7 @@ final class _ExprCompiler {
       ):
         if (max != null && min > max) {
           diagnostics.add(
-            ImportDiagnostic(
+            GrammarDiagnostic(
               DiagnosticSeverity.error,
               'Invalid separated repeat bounds {$min,$max} (min > max).',
               ruleName: currentRule,
@@ -1034,12 +941,30 @@ final class _ExprCompiler {
         };
 
       case PickExpr(:final child, :final index):
+        if (_isSeparatedExpr(child)) {
+          diagnostics.add(
+            GrammarDiagnostic(
+              DiagnosticSeverity.warning,
+              '.pick($index) expects a List-producing parser, not a separated list (SeparatedList).',
+              ruleName: currentRule,
+            ),
+          );
+        }
         return WorkbenchPickParser(
           compile(child, currentRule: currentRule, env: env, depth: depth + 1),
           index,
         );
 
       case PermuteExpr(:final child, :final indexes):
+        if (_isSeparatedExpr(child)) {
+          diagnostics.add(
+            GrammarDiagnostic(
+              DiagnosticSeverity.warning,
+              '.permute(...) expects a List-producing parser, not a separated list (SeparatedList).',
+              ruleName: currentRule,
+            ),
+          );
+        }
         return WorkbenchPermuteParser(
           compile(child, currentRule: currentRule, env: env, depth: depth + 1),
           indexes,
@@ -1224,491 +1149,6 @@ Parser<String> patternParser(String classBody) {
   return pattern(normalized);
 }
 
-final class _StepBudgetExceeded implements Exception {
-  const new();
-}
-
-final class _InstrumentedTarget {
-  new(this.cleanParser);
-
-  final Parser<Object?> cleanParser;
-  late final Parser<Object?> instrumented;
-  _PlaygroundSession? session;
-}
-
-final class _ProfileAccumulator {
-  new(this.label, this.isRule);
-
-  final String label;
-  final bool isRule;
-  int count = 0;
-  int successCount = 0;
-  int failureCount = 0;
-  int elapsedMicroseconds = 0;
-}
-
-final class _BacktrackAccumulator {
-  new(this.label, this.isRule);
-
-  final String label;
-  final bool isRule;
-  int count = 0;
-  final Map<int, int> hitsByPosition = {};
-}
-
-final class _PlaygroundSession {
-  new({
-    required this.inputLength,
-    required this.maxSteps,
-    required this.collectTrace,
-    required this.maxTraceEntries,
-    required this.collectProfile,
-    required this.collectBacktrack,
-    required this.collectProgress,
-    required this.maxProgressEntries,
-  }) : positionHits = List<int>.filled(inputLength + 1, 0);
-
-  final int inputLength;
-  final int maxSteps;
-  final bool collectTrace;
-  final int maxTraceEntries;
-  final bool collectProfile;
-  final bool collectBacktrack;
-  final bool collectProgress;
-  final int maxProgressEntries;
-
-  int steps = 0;
-  int traceCount = 0;
-  bool traceTruncated = false;
-  int progressStep = 0;
-  int farthestFailurePos = -1;
-
-  final List<TraceEntry> traceEntries = [];
-  final List<_TraceBuilder> rootTraceBuilders = [];
-  final List<_TraceBuilder> traceStack = [];
-  final Map<Parser, _ProfileAccumulator> profileByParser =
-      Map<Parser, _ProfileAccumulator>.identity();
-  final Map<Parser, _BacktrackAccumulator> backtrackByParser =
-      Map<Parser, _BacktrackAccumulator>.identity();
-  final Map<Parser, Set<int>> seenAtPos = Map<Parser, Set<int>>.identity();
-  final List<int> positionHits;
-  final List<ProgressEntry> progressEntries = [];
-  final List<String> diagnoseStack = [];
-  final List<DiagnoseEntry> diagnoseEntries = [];
-
-  List<ProfileEntry> buildProfileEntries() {
-    if (!collectProfile || profileByParser.isEmpty) return const [];
-    final entries = <ProfileEntry>[
-      for (final acc in profileByParser.values)
-        if (acc.count > 0)
-          ProfileEntry(
-            label: acc.label,
-            isRule: acc.isRule,
-            count: acc.count,
-            successCount: acc.successCount,
-            failureCount: acc.failureCount,
-            elapsedMicroseconds: acc.elapsedMicroseconds,
-          ),
-    ];
-    entries.sort((a, b) {
-      final byTime = b.elapsedMicroseconds.compareTo(a.elapsedMicroseconds);
-      return byTime != 0 ? byTime : b.count.compareTo(a.count);
-    });
-    return entries;
-  }
-
-  List<BacktrackEntry> buildBacktrackEntries() {
-    if (!collectBacktrack || backtrackByParser.isEmpty) return const [];
-    final entries = <BacktrackEntry>[];
-    for (final acc in backtrackByParser.values) {
-      final unique = acc.hitsByPosition.length;
-      final duplicates = acc.count - unique;
-      if (duplicates <= 0) continue;
-      var maxHits = 0;
-      var worstPos = 0;
-      for (final entry in acc.hitsByPosition.entries) {
-        if (entry.value > maxHits) {
-          maxHits = entry.value;
-          worstPos = entry.key;
-        }
-      }
-      entries.add(
-        BacktrackEntry(
-          label: acc.label,
-          isRule: acc.isRule,
-          count: acc.count,
-          uniquePositions: unique,
-          duplicateCount: duplicates,
-          maxHits: maxHits,
-          worstPosition: worstPos,
-        ),
-      );
-    }
-    entries.sort((a, b) {
-      final byDup = b.duplicateCount.compareTo(a.duplicateCount);
-      return byDup != 0 ? byDup : b.maxHits.compareTo(a.maxHits);
-    });
-    return entries;
-  }
-}
-
-/// Builds a single fused instrumentation wrapper around [target] cached on
-/// [CompiledGrammar], reading per-run configuration and collectors from
-/// `holder.session`.
-Parser<Object?> _buildFusedInstrumentedParser(
-  Parser<Object?> target, {
-  required _InstrumentedTarget holder,
-  required Set<String> ruleNames,
-  required bool labeledOnly,
-}) => transformParser(target, <P>(parser) {
-  final isLabeled = parser is LabeledParser<P>;
-  final isRule = isLabeled && ruleNames.contains(parser.label);
-  final isTracked = labeledOnly ? isRule : parser is! ContinuationParser;
-  final label = isLabeled ? parser.label : describeParser(parser);
-
-  return parser.callCC((continuation, context) {
-    final s = holder.session;
-    if (s == null) return continuation(context);
-
-    if (++s.steps > s.maxSteps) {
-      throw const _StepBudgetExceeded();
-    }
-
-    if (!isTracked && !isRule) {
-      return continuation(context);
-    }
-
-    final pos = context.position;
-    if (isTracked) {
-      if (s.collectProgress || s.collectBacktrack) {
-        if (pos >= 0 && pos < s.positionHits.length) {
-          final visited = s.seenAtPos.putIfAbsent(parser, () => <int>{});
-          if (visited.add(pos)) {
-            if (s.positionHits[pos] == 0) {
-              s.positionHits[pos] = 1;
-            }
-          } else {
-            s.positionHits[pos] = s.positionHits[pos] == 0
-                ? 2
-                : s.positionHits[pos] + 1;
-          }
-        }
-        if (s.collectProgress &&
-            s.progressEntries.length < s.maxProgressEntries) {
-          s.progressEntries.add(
-            ProgressEntry(
-              step: s.progressStep,
-              position: pos,
-              label: label,
-              isRule: isRule,
-            ),
-          );
-        }
-        s.progressStep++;
-      }
-
-      if (s.collectBacktrack) {
-        final bt = s.backtrackByParser.putIfAbsent(
-          parser,
-          () => _BacktrackAccumulator(label, isRule),
-        );
-        bt.count++;
-        bt.hitsByPosition[pos] = (bt.hitsByPosition[pos] ?? 0) + 1;
-      }
-    }
-
-    _TraceBuilder? traceBuilder;
-    if (isTracked && s.collectTrace) {
-      if (s.traceCount >= s.maxTraceEntries) {
-        s.traceTruncated = true;
-        traceBuilder = _TraceBuilder.truncated();
-        s.traceStack.add(traceBuilder);
-      } else {
-        s.traceCount++;
-        traceBuilder = _TraceBuilder(
-          label: label,
-          isRule: isRule,
-          level: s.traceStack.length,
-          start: pos,
-        );
-        if (s.traceStack.isEmpty) {
-          s.rootTraceBuilders.add(traceBuilder);
-        } else {
-          final parent = s.traceStack.last;
-          if (!parent.isTruncated) {
-            parent.children.add(traceBuilder);
-          }
-        }
-        s.traceStack.add(traceBuilder);
-      }
-    }
-
-    if (isRule) {
-      s.diagnoseStack.add(label);
-    }
-
-    Stopwatch? profSw;
-    _ProfileAccumulator? profAcc;
-    if (isTracked && s.collectProfile) {
-      profAcc = s.profileByParser.putIfAbsent(
-        parser,
-        () => _ProfileAccumulator(label, isRule),
-      );
-      profAcc.count++;
-      profSw = Stopwatch()..start();
-    }
-
-    Result<P>? result;
-    try {
-      result = continuation(context);
-      return result;
-    } finally {
-      if (profSw != null && profAcc != null) {
-        profSw.stop();
-        profAcc.elapsedMicroseconds += profSw.elapsedMicroseconds;
-        if (result is Success) {
-          profAcc.successCount++;
-        } else {
-          profAcc.failureCount++;
-        }
-      }
-
-      if (isRule) {
-        if (result is Failure) {
-          final failPos = result.position;
-          if (failPos > s.farthestFailurePos) {
-            s.farthestFailurePos = failPos;
-            s.diagnoseEntries.clear();
-          }
-          if (failPos == s.farthestFailurePos &&
-              s.diagnoseEntries.length < 32) {
-            final loc = result.location;
-            s.diagnoseEntries.add(
-              DiagnoseEntry(
-                position: failPos,
-                line: loc.line,
-                column: loc.column,
-                message: result.message,
-                stack: List<String>.of(s.diagnoseStack),
-              ),
-            );
-          }
-        }
-        if (s.diagnoseStack.isNotEmpty) {
-          s.diagnoseStack.removeLast();
-        }
-      }
-
-      if (traceBuilder != null) {
-        if (s.traceStack.isNotEmpty) {
-          s.traceStack.removeLast();
-        }
-        if (!traceBuilder.isTruncated) {
-          if (result != null) {
-            traceBuilder
-              ..stop = result.position
-              ..succeeded = result is Success
-              ..message = result is Failure ? result.message : null
-              ..valuePreview = result is Success
-                  ? _previewValue(result.value)
-                  : null;
-          } else {
-            traceBuilder
-              ..stop = pos
-              ..succeeded = false
-              ..message = 'aborted (step limit exceeded)';
-          }
-          s.traceEntries.add(
-            TraceEntry(
-              label: traceBuilder.label,
-              isRule: traceBuilder.isRule,
-              level: traceBuilder.level,
-              start: traceBuilder.start,
-              stop: traceBuilder.stop,
-              succeeded: traceBuilder.succeeded,
-              message: traceBuilder.message,
-              valuePreview: traceBuilder.valuePreview,
-            ),
-          );
-        }
-      }
-    }
-  });
-});
-
-/// Runs [compiled] (or a single named rule [ruleName]) against [input] with
-/// static lint gating, a dynamic activation step budget, and single-pass fused
-/// trace, diagnose, profile, backtrack, and progress collection.
-///
-/// The instrumented parser graph is cached per `(ruleName, labeledOnlyTrace)`
-/// on [compiled], and clean (uninstrumented) parse timing is measured
-/// separately when execution completes within [maxSteps].
-PlaygroundResult runPlayground(
-  CompiledGrammar compiled,
-  String input, {
-  String? ruleName,
-  int maxSteps = 100000,
-  bool collectTrace = true,
-  bool labeledOnlyTrace = true,
-  int maxTraceEntries = 3000,
-  bool collectProfile = true,
-  bool collectBacktrack = true,
-  bool collectProgress = true,
-  int maxProgressEntries = 5000,
-}) {
-  final targetIssues = ruleName == null
-      ? compiled.lintIssues
-      : (compiled.analyzeRule(ruleName)?.lintIssues ?? compiled.lintIssues);
-  final blocking = targetIssues.where((i) => i.type == LinterType.error);
-  if (blocking.isNotEmpty) {
-    final first = blocking.first;
-    return PlaygroundResult(
-      succeeded: false,
-      blockedByLintErrors: true,
-      elapsedMicroseconds: 0,
-      steps: 0,
-      failureMessage:
-          'Blocked by lint error (${first.title}): '
-          '${first.description}',
-      failurePosition: 0,
-      failureLocation: (line: 1, column: 1),
-    );
-  }
-
-  final cached = compiled._getOrBuildInstrumented(ruleName, labeledOnlyTrace);
-  final session = _PlaygroundSession(
-    inputLength: input.length,
-    maxSteps: maxSteps,
-    collectTrace: collectTrace,
-    maxTraceEntries: maxTraceEntries,
-    collectProfile: collectProfile,
-    collectBacktrack: collectBacktrack,
-    collectProgress: collectProgress,
-    maxProgressEntries: maxProgressEntries,
-  );
-
-  final fallbackSw = Stopwatch()..start();
-  Result<Object?>? result;
-  var stepLimitExceeded = false;
-  cached.session = session;
-  try {
-    result = cached.instrumented.parse(input);
-  } on _StepBudgetExceeded {
-    stepLimitExceeded = true;
-  } finally {
-    cached.session = null;
-    fallbackSw.stop();
-  }
-
-  final traceTree = [for (final b in session.rootTraceBuilders) b.build()];
-  final profileEntries = session.buildProfileEntries();
-  final backtrackEntries = session.buildBacktrackEntries();
-
-  if (stepLimitExceeded) {
-    return PlaygroundResult(
-      succeeded: false,
-      stepLimitExceeded: true,
-      elapsedMicroseconds: fallbackSw.elapsedMicroseconds,
-      steps: session.steps,
-      failureMessage:
-          'Execution aborted after exceeding $maxSteps parser steps '
-          '(possible exponential backtracking or runaway recursion).',
-      failurePosition: 0,
-      failureLocation: (line: 1, column: 1),
-      traceEntries: session.traceEntries,
-      traceTree: traceTree,
-      traceTruncated: session.traceTruncated,
-      diagnoseEntries: session.diagnoseEntries,
-      profileEntries: profileEntries,
-      backtrackEntries: backtrackEntries,
-      progressEntries: session.progressEntries,
-      positionHits: session.positionHits,
-    );
-  }
-
-  // Time clean (uninstrumented) parse now that we know it terminates safely.
-  final cleanSw = Stopwatch()..start();
-  cached.cleanParser.parse(input);
-  cleanSw.stop();
-
-  final finalResult = result!;
-  if (finalResult is Success<Object?>) {
-    return PlaygroundResult(
-      succeeded: true,
-      elapsedMicroseconds: cleanSw.elapsedMicroseconds,
-      steps: session.steps,
-      value: finalResult.value,
-      matchedPosition: finalResult.position,
-      traceEntries: session.traceEntries,
-      traceTree: traceTree,
-      traceTruncated: session.traceTruncated,
-      profileEntries: profileEntries,
-      backtrackEntries: backtrackEntries,
-      progressEntries: session.progressEntries,
-      positionHits: session.positionHits,
-    );
-  }
-
-  final failureResult = finalResult as Failure;
-  return PlaygroundResult(
-    succeeded: false,
-    elapsedMicroseconds: cleanSw.elapsedMicroseconds,
-    steps: session.steps,
-    failureMessage: failureResult.message,
-    failurePosition: failureResult.position,
-    failureLocation: failureResult.location,
-    traceEntries: session.traceEntries,
-    traceTree: traceTree,
-    traceTruncated: session.traceTruncated,
-    diagnoseEntries: session.diagnoseEntries,
-    profileEntries: profileEntries,
-    backtrackEntries: backtrackEntries,
-    progressEntries: session.progressEntries,
-    positionHits: session.positionHits,
-  );
-}
-
-final class _TraceBuilder {
-  new({
-    required this.label,
-    required this.isRule,
-    required this.level,
-    required this.start,
-  }) : isTruncated = false,
-       stop = start;
-
-  new truncated()
-    : label = '',
-      isRule = false,
-      level = 0,
-      start = 0,
-      stop = 0,
-      isTruncated = true;
-
-  final String label;
-  final bool isRule;
-  final int level;
-  final int start;
-  final bool isTruncated;
-  int stop;
-  bool succeeded = false;
-  String? message;
-  String? valuePreview;
-  final List<_TraceBuilder> children = [];
-
-  TraceNode build() => TraceNode(
-    label: label,
-    isRule: isRule,
-    level: level,
-    start: start,
-    stop: stop,
-    succeeded: succeeded,
-    message: message,
-    valuePreview: valuePreview,
-    children: [for (final c in children) c.build()],
-  );
-}
-
 /// Formats a parser into a concise, readable terminal or node description.
 String describeParser(Parser parser) {
   if (parser is LabeledParser) return parser.label;
@@ -1766,302 +1206,4 @@ List<TerminalSetEntry> _collectTerminalSetEntries(
         rules: List<String>.unmodifiable(rulesByLabel[label]!),
       ),
   ];
-}
-
-/// A source span within a PEG grammar with 0-based line/column and line snippet.
-@immutable
-final class PegSourceLocation {
-  /// Creates a [PegSourceLocation].
-  const new({
-    required this.start,
-    required this.end,
-    required this.line,
-    required this.column,
-    required this.snippet,
-  });
-
-  /// Inclusive UTF-16 start offset in the full source string.
-  final int start;
-
-  /// Exclusive UTF-16 end offset in the full source string.
-  final int end;
-
-  /// Zero-based line number of [start].
-  final int line;
-
-  /// Zero-based column offset of [start] within its line.
-  final int column;
-
-  /// Trimmed source text of the line containing [start].
-  final String snippet;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is PegSourceLocation &&
-          start == other.start &&
-          end == other.end &&
-          line == other.line &&
-          column == other.column &&
-          snippet == other.snippet;
-
-  @override
-  int get hashCode => Object.hash(start, end, line, column, snippet);
-
-  @override
-  String toString() =>
-      'PegSourceLocation(line: $line, column: $column, '
-      'range: $start..$end, snippet: "$snippet")';
-}
-
-PegSourceLocation _sourceLocationAt(
-  String source,
-  int start,
-  int end,
-  int line,
-) {
-  final lineStart = start <= 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1;
-  final rawLineEnd = source.indexOf('\n', start);
-  var lineEnd = rawLineEnd < 0 ? source.length : rawLineEnd;
-  if (lineEnd > lineStart && source.codeUnitAt(lineEnd - 1) == 0x0D /* \r */ ) {
-    lineEnd--;
-  }
-  return PegSourceLocation(
-    start: start,
-    end: end,
-    line: line,
-    column: start - lineStart,
-    snippet: source.substring(lineStart, lineEnd).trim(),
-  );
-}
-
-/// Finds all references to [targetRule] inside [enclosingRule]'s body in PEG
-/// [source], returning each match's exact offset, line/column, and line snippet.
-List<PegSourceLocation> findRuleReferencesInRule(
-  String source,
-  String enclosingRule,
-  String targetRule, {
-  List<PegRuleDefinition>? definitions,
-}) {
-  final defs = definitions ?? scanPegRuleDefinitions(source);
-  final idx = defs.indexWhere((d) => d.name == enclosingRule);
-  if (idx < 0) return const [];
-  final def = defs[idx];
-  final endOffset = idx + 1 < defs.length
-      ? defs[idx + 1].offset
-      : source.length;
-  final slice = source.substring(def.offset, endOffset);
-  final tokens = lexPeg(slice);
-
-  final matches = <PegSourceLocation>[];
-  var seenAssign = false;
-  for (final tok in tokens) {
-    if (tok.kind == PegTokenKind.assign) {
-      seenAssign = true;
-      continue;
-    }
-    if (!seenAssign) continue;
-    if ((tok.kind == PegTokenKind.ref || tok.kind == PegTokenKind.builtin) &&
-        tok.text(slice) == targetRule) {
-      matches.add(
-        _sourceLocationAt(
-          source,
-          def.offset + tok.start,
-          def.offset + tok.end,
-          def.line + tok.line,
-        ),
-      );
-    }
-  }
-  return matches;
-}
-
-/// Finds all tokens inside [ruleName]'s body in PEG [source] that compile to
-/// [terminalLabel] (as formatted by [describeParser]), falling back to `.end`
-/// or `.trim` modifiers when no direct terminal token matched.
-List<PegSourceLocation> findTerminalTokensInRule(
-  String source,
-  String ruleName,
-  String terminalLabel, {
-  List<PegRuleDefinition>? definitions,
-}) {
-  final defs = definitions ?? scanPegRuleDefinitions(source);
-  final idx = defs.indexWhere((d) => d.name == ruleName);
-  if (idx < 0) return const [];
-  final def = defs[idx];
-  final endOffset = idx + 1 < defs.length
-      ? defs[idx + 1].offset
-      : source.length;
-  final slice = source.substring(def.offset, endOffset);
-  final tokens = lexPeg(slice);
-
-  var seenAssign = false;
-  final matches = <PegSourceLocation>[];
-  final fallbacks = <PegSourceLocation>[];
-  for (final tok in tokens) {
-    if (tok.kind == PegTokenKind.assign) {
-      seenAssign = true;
-      continue;
-    }
-    if (!seenAssign) continue;
-    final tokText = tok.text(slice);
-    var matched = false;
-    switch (tok.kind) {
-      case PegTokenKind.string:
-        final decoded = _decodePegStringToken(tokText);
-        if (decoded != null) {
-          final (value, ignoreCase) = decoded;
-          if (value.isNotEmpty) {
-            final label = describeParser(
-              value.length == 1
-                  ? char(value, ignoreCase: ignoreCase)
-                  : string(value, ignoreCase: ignoreCase),
-            );
-            matched = label == terminalLabel;
-          }
-        }
-      case PegTokenKind.charClass:
-        if (tokText.length >= 2 &&
-            tokText.startsWith('[') &&
-            tokText.endsWith(']')) {
-          try {
-            final label = describeParser(
-              patternParser(tokText.substring(1, tokText.length - 1)),
-            );
-            matched = label == terminalLabel;
-          } on FormatException {
-            matched = tokText == terminalLabel;
-          }
-        }
-      case PegTokenKind.builtin:
-        matched = _builtinTerminalLabel(tokText) == terminalLabel;
-      case PegTokenKind.dotMember:
-        if ((terminalLabel == 'eof' && tokText == 'end') ||
-            (terminalLabel == 'whitespace' && tokText == 'trim')) {
-          fallbacks.add(
-            _sourceLocationAt(
-              source,
-              def.offset + tok.start,
-              def.offset + tok.end,
-              def.line + tok.line,
-            ),
-          );
-        }
-      default:
-        break;
-    }
-    if (matched) {
-      matches.add(
-        _sourceLocationAt(
-          source,
-          def.offset + tok.start,
-          def.offset + tok.end,
-          def.line + tok.line,
-        ),
-      );
-    }
-  }
-  return matches.isNotEmpty ? matches : fallbacks;
-}
-
-/// Finds the first token inside [ruleName]'s body in PEG [source] that
-/// compiles to [terminalLabel] (as formatted by [describeParser]), returning
-/// its character span and zero-based line number, or `null` if not found.
-({int start, int end, int line})? findTerminalTokenInRule(
-  String source,
-  String ruleName,
-  String terminalLabel, {
-  List<PegRuleDefinition>? definitions,
-}) {
-  final matches = findTerminalTokensInRule(
-    source,
-    ruleName,
-    terminalLabel,
-    definitions: definitions,
-  );
-  if (matches.isEmpty) return null;
-  final first = matches.first;
-  return (start: first.start, end: first.end, line: first.line);
-}
-
-String _builtinTerminalLabel(String builtinName) => switch (builtinName) {
-  'any' => 'input',
-  'word' => 'letter or digit',
-  'uppercase' => 'uppercase letter',
-  'lowercase' => 'lowercase letter',
-  _ => builtinName,
-};
-
-(String, bool)? _decodePegStringToken(String raw) {
-  final ignoreCase = raw.endsWith('i') && raw.length >= 3;
-  final core = ignoreCase ? raw.substring(0, raw.length - 1) : raw;
-  if (core.length < 2) return null;
-  final quote = core.codeUnitAt(0);
-  if ((quote != 0x27 && quote != 0x22) ||
-      core.codeUnitAt(core.length - 1) != quote) {
-    return null;
-  }
-  final out = StringBuffer();
-  var i = 1;
-  final limit = core.length - 1;
-  while (i < limit) {
-    final c = core.codeUnitAt(i++);
-    if (c != 0x5C /* \ */ || i >= limit) {
-      out.writeCharCode(c);
-      continue;
-    }
-    final esc = core[i++];
-    switch (esc) {
-      case 'n':
-        out.write('\n');
-      case 'r':
-        out.write('\r');
-      case 't':
-        out.write('\t');
-      case 'f':
-        out.write('\f');
-      case 'b':
-        out.write('\b');
-      case 'v':
-        out.write('\v');
-      case '0':
-        out.writeCharCode(0);
-      case 'x' when i + 2 <= limit:
-        final code = int.tryParse(core.substring(i, i + 2), radix: 16);
-        if (code != null) {
-          out.writeCharCode(code);
-          i += 2;
-        } else {
-          out.write('x');
-        }
-      case 'u' when i < limit && core[i] == '{':
-        final close = core.indexOf('}', i + 1);
-        if (close > i + 1 && close <= limit) {
-          final code = int.tryParse(core.substring(i + 1, close), radix: 16);
-          if (code != null) {
-            out.writeCharCode(code);
-            i = close + 1;
-            break;
-          }
-        }
-        out.write('u');
-      case 'u' when i + 4 <= limit:
-        final code = int.tryParse(core.substring(i, i + 4), radix: 16);
-        if (code != null) {
-          out.writeCharCode(code);
-          i += 4;
-        } else {
-          out.write('u');
-        }
-      default:
-        out.write(esc);
-    }
-  }
-  return (out.toString(), ignoreCase);
-}
-
-String _previewValue(Object? value) {
-  final text = value.toString().replaceAll('\n', r'\n').replaceAll('\r', r'\r');
-  if (text.length <= 60) return text;
-  return '${text.substring(0, 57)}...';
 }

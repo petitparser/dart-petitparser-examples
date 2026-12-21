@@ -57,13 +57,13 @@ void main() {
     test(
       'equality, copyWith (including clearing nullable fields), and toString',
       () {
-        const diag = ImportDiagnostic(
+        const diag = GrammarDiagnostic(
           DiagnosticSeverity.warning,
           'placeholder',
           ruleName: 'r',
         );
         check(diag.toString()).equals('[warning] r: placeholder');
-        check(const ImportDiagnostic(DiagnosticSeverity.info, 'hi').toString())
+        check(const GrammarDiagnostic(DiagnosticSeverity.info, 'hi').toString())
             .equals('[info] hi');
 
         const rule = GrammarRule(
@@ -280,7 +280,7 @@ void main() {
           docComment: 'Full IR doc',
           startRule: 'start',
           diagnostics: const [
-            ImportDiagnostic(
+            GrammarDiagnostic(
               DiagnosticSeverity.info,
               'info note',
               ruleName: 'start',
@@ -394,6 +394,26 @@ void main() {
         check(
           () => decodeGrammarJson(
             '{"version": 1, "rules": [{"name": "a", "expression": {"type": "bogus"}}]}',
+          ),
+        ).throws<FormatException>();
+        check(
+          () => decodeGrammarJson(
+            '{"version": 1, "rules": [{"name": 42, "expression": {"type": "string", "value": "a"}}]}',
+          ),
+        ).throws<FormatException>();
+        check(
+          () => decodeGrammarJson(
+            '{"version": 1, "rules": [{"name": "a", "expression": {"type": "builtin", "kind": "nope"}}]}',
+          ),
+        ).throws<FormatException>();
+        check(
+          () => decodeGrammarJson(
+            '{"version": 1, "diagnostics": [{"severity": "bad", "message": "x"}], "rules": []}',
+          ),
+        ).throws<FormatException>();
+        check(
+          () => decodeGrammarJson(
+            '{"version": 1, "rules": [{"name": "a", "expression": {"type": "repeat", "child": {"type": "string", "value": "a"}, "min": "x"}}]}',
           ),
         ).throws<FormatException>();
       },

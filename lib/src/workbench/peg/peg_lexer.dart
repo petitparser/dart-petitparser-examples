@@ -607,17 +607,32 @@ List<PegRuleDefinition> scanPegRuleDefinitions(String source) {
 }
 
 /// Returns the production identifier at [caret] in [source] if the caret sits
-/// on a rule reference or rule definition (ignoring comments, strings,
-/// character classes, code blocks, types, and dot members).
-String? pegProductionRefAt(String source, int caret) {
+/// on a rule reference (including rules that shadow built-in names) or rule
+/// definition (ignoring comments, strings, character classes, code blocks,
+/// types, and dot members).
+String? pegProductionRefAt(
+  String source,
+  int caret, {
+  Set<String>? declaredRules,
+}) {
   final clamped = caret.clamp(0, source.length);
   final tokens = lexPeg(source);
+  final declared =
+      declaredRules ??
+      {
+        for (final token in tokens)
+          if (token.kind == PegTokenKind.ruleDef) token.text(source),
+      };
   for (final token in tokens) {
     if (token.start > clamped) break;
     if (clamped >= token.start && clamped <= token.end) {
       if (token.kind == PegTokenKind.ref ||
           token.kind == PegTokenKind.ruleDef) {
         return token.text(source);
+      }
+      if (token.kind == PegTokenKind.builtin) {
+        final name = token.text(source);
+        if (declared.contains(name)) return name;
       }
     }
   }
@@ -630,9 +645,18 @@ String? pegProductionRefAt(String source, int caret) {
 ///
 /// Returns the index immediately after the matching `}`, or `source.length` if
 /// unclosed.
-int skipBalancedCodeBlock(String source, int startPos) {
+int skipBalancedCodeBlock(String source, int startPos) =>
+    _skipBalancedCodeBlock(source, startPos, strict: false);
+
+int _skipBalancedCodeBlock(
+  String source,
+  int startPos, {
+  required bool strict,
+}) {
   final len = source.length;
-  if (startPos >= len || source.codeUnitAt(startPos) != 0x7B) return startPos;
+  if (startPos >= len || source.codeUnitAt(startPos) != 0x7B) {
+    return strict ? -1 : startPos;
+  }
   var depth = 1;
   var i = startPos + 1;
   while (i < len && depth > 0) {
@@ -645,15 +669,21 @@ int skipBalancedCodeBlock(String source, int startPos) {
         i++;
       }
     } else if (c == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2A) {
-      i = _skipBlockComment(source, i);
+      final end = _skipBlockComment(source, i, strict: strict);
+      if (end < 0) return -1;
+      i = end;
     } else if (c == 0x72 /* r */ &&
         i + 1 < len &&
         (source.codeUnitAt(i + 1) == 0x27 ||
             source.codeUnitAt(i + 1) == 0x22) &&
         (i == startPos + 1 || !_isWord(source.codeUnitAt(i - 1)))) {
-      i = _skipHostString(source, i + 1, isRaw: true);
+      final end = _skipHostString(source, i + 1, isRaw: true, strict: strict);
+      if (end < 0) return -1;
+      i = end;
     } else if (c == 0x27 || c == 0x22) {
-      i = _skipHostString(source, i);
+      final end = _skipHostString(source, i, strict: strict);
+      if (end < 0) return -1;
+      i = end;
     } else if (c == 0x7B /* { */ ) {
       depth++;
       i++;
@@ -664,6 +694,7 @@ int skipBalancedCodeBlock(String source, int startPos) {
       i++;
     }
   }
+  if (strict && depth != 0) return -1;
   return i;
 }
 
@@ -690,18 +721,18 @@ bool isBalancedCodeBlock(String code, {bool allowTrailingLineComment = false}) {
         i++;
       }
     } else if (c == 0x2F && i + 1 < len && code.codeUnitAt(i + 1) == 0x2A) {
-      final end = _skipBlockCommentStrict(code, i);
+      final end = _skipBlockComment(code, i, strict: true);
       if (end < 0) return false;
       i = end;
     } else if (c == 0x72 /* r */ &&
         i + 1 < len &&
         (code.codeUnitAt(i + 1) == 0x27 || code.codeUnitAt(i + 1) == 0x22) &&
         (i == 0 || !_isWord(code.codeUnitAt(i - 1)))) {
-      final end = _skipHostStringStrict(code, i + 1, isRaw: true);
+      final end = _skipHostString(code, i + 1, isRaw: true, strict: true);
       if (end < 0) return false;
       i = end;
     } else if (c == 0x27 || c == 0x22) {
-      final end = _skipHostStringStrict(code, i);
+      final end = _skipHostString(code, i, strict: true);
       if (end < 0) return false;
       i = end;
     } else if (c == 0x7B /* { */ ) {
@@ -716,96 +747,6 @@ bool isBalancedCodeBlock(String code, {bool allowTrailingLineComment = false}) {
     }
   }
   return depth == 0;
-}
-
-int _skipBlockCommentStrict(String source, int startPos) {
-  final len = source.length;
-  var i = startPos + 2;
-  while (i + 1 < len) {
-    if (source.codeUnitAt(i) == 0x2A && source.codeUnitAt(i + 1) == 0x2F) {
-      return i + 2;
-    }
-    i++;
-  }
-  return -1;
-}
-
-int _skipBalancedCodeBlockStrict(String source, int startPos) {
-  final len = source.length;
-  if (startPos >= len || source.codeUnitAt(startPos) != 0x7B) return -1;
-  var depth = 1;
-  var i = startPos + 1;
-  while (i < len && depth > 0) {
-    final c = source.codeUnitAt(i);
-    if (c == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2F) {
-      i += 2;
-      while (i < len &&
-          source.codeUnitAt(i) != 0x0A &&
-          source.codeUnitAt(i) != 0x0D) {
-        i++;
-      }
-    } else if (c == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2A) {
-      final end = _skipBlockCommentStrict(source, i);
-      if (end < 0) return -1;
-      i = end;
-    } else if (c == 0x72 /* r */ &&
-        i + 1 < len &&
-        (source.codeUnitAt(i + 1) == 0x27 ||
-            source.codeUnitAt(i + 1) == 0x22) &&
-        (i == startPos + 1 || !_isWord(source.codeUnitAt(i - 1)))) {
-      final end = _skipHostStringStrict(source, i + 1, isRaw: true);
-      if (end < 0) return -1;
-      i = end;
-    } else if (c == 0x27 || c == 0x22) {
-      final end = _skipHostStringStrict(source, i);
-      if (end < 0) return -1;
-      i = end;
-    } else if (c == 0x7B /* { */ ) {
-      depth++;
-      i++;
-    } else if (c == 0x7D /* } */ ) {
-      depth--;
-      i++;
-    } else {
-      i++;
-    }
-  }
-  return depth == 0 ? i : -1;
-}
-
-int _skipHostStringStrict(String source, int startPos, {bool isRaw = false}) {
-  final len = source.length;
-  final q = source.codeUnitAt(startPos);
-  final isTriple =
-      startPos + 2 < len &&
-      source.codeUnitAt(startPos + 1) == q &&
-      source.codeUnitAt(startPos + 2) == q;
-  var i = startPos + (isTriple ? 3 : 1);
-  while (i < len) {
-    final c = source.codeUnitAt(i);
-    if (!isRaw && c == 0x5C && i + 1 < len) {
-      i += 2;
-    } else if (!isRaw &&
-        c == 0x24 /* $ */ &&
-        i + 1 < len &&
-        source.codeUnitAt(i + 1) == 0x7B /* { */ ) {
-      final end = _skipBalancedCodeBlockStrict(source, i + 1);
-      if (end < 0) return -1;
-      i = end;
-    } else if (isTriple) {
-      if (c == q &&
-          i + 2 < len &&
-          source.codeUnitAt(i + 1) == q &&
-          source.codeUnitAt(i + 2) == q) {
-        return i + 3;
-      }
-      i++;
-    } else {
-      i++;
-      if (c == q) return i;
-    }
-  }
-  return -1;
 }
 
 /// Skips a balanced `< ... >` type-parameter / type-argument list starting at
@@ -900,14 +841,16 @@ bool _isQuantifierBrace(String source, int openPos) {
   return p < len && source.codeUnitAt(p) == 0x7D /* } */;
 }
 
-int _skipBlockComment(String source, int startPos) {
+int _skipBlockComment(String source, int startPos, {bool strict = false}) {
   final len = source.length;
   var i = startPos + 2;
-  while (i + 1 < len &&
-      !(source.codeUnitAt(i) == 0x2A && source.codeUnitAt(i + 1) == 0x2F)) {
+  while (i + 1 < len) {
+    if (source.codeUnitAt(i) == 0x2A && source.codeUnitAt(i + 1) == 0x2F) {
+      return i + 2;
+    }
     i++;
   }
-  return i + 1 < len ? i + 2 : len;
+  return strict ? -1 : len;
 }
 
 int _skipWsAndComments(String source, int startPos) {
@@ -933,7 +876,12 @@ int _skipWsAndComments(String source, int startPos) {
   return i;
 }
 
-int _skipHostString(String source, int startPos, {bool isRaw = false}) {
+int _skipHostString(
+  String source,
+  int startPos, {
+  bool isRaw = false,
+  bool strict = false,
+}) {
   final len = source.length;
   final q = source.codeUnitAt(startPos);
   final isTriple =
@@ -949,7 +897,9 @@ int _skipHostString(String source, int startPos, {bool isRaw = false}) {
         c == 0x24 /* $ */ &&
         i + 1 < len &&
         source.codeUnitAt(i + 1) == 0x7B /* { */ ) {
-      i = skipBalancedCodeBlock(source, i + 1);
+      final end = _skipBalancedCodeBlock(source, i + 1, strict: strict);
+      if (end < 0) return -1;
+      i = end;
     } else if (isTriple) {
       if (c == q &&
           i + 2 < len &&
@@ -963,7 +913,7 @@ int _skipHostString(String source, int startPos, {bool isRaw = false}) {
       if (c == q) return i;
     }
   }
-  return len;
+  return strict ? -1 : len;
 }
 
 int _skipBalancedParens(String source, int startPos) {

@@ -65,8 +65,10 @@ export 'src/workbench/compiler.dart'
         ActionMarkerParser,
         CommentMarkerParser,
         WorkbenchPermuteParser,
-        WorkbenchPickParser;
-export 'src/workbench/dart_exporter.dart';
+        WorkbenchPickParser,
+        normalizeCharClassPattern,
+        patternParser;
+export 'src/workbench/dart_exporter.dart' hide inferDartLambdaArity;
 export 'src/workbench/dart_importer.dart';
 export 'src/workbench/decompiler.dart';
 export 'src/workbench/dependency_graph.dart';
@@ -78,7 +80,13 @@ export 'src/workbench/model.dart';
 export 'src/workbench/optimizer.dart';
 export 'src/workbench/peg/peg_grammar.dart';
 export 'src/workbench/peg/peg_highlighter.dart';
-export 'src/workbench/peg/peg_lexer.dart';
-export 'src/workbench/peg/peg_printer.dart';
-export 'src/workbench/railroad.dart';
+export 'src/workbench/peg/peg_lexer.dart'
+    hide
+        isBalancedCodeBlock,
+        pegBuiltinNames,
+        skipBalancedAngles,
+        skipBalancedCodeBlock;
+export 'src/workbench/peg/peg_navigation.dart';
+export 'src/workbench/peg/peg_printer.dart' hide formatPegString;
+export 'src/workbench/railroad.dart' hide railroadSvgStyles;
 export 'src/workbench/refactorings.dart';

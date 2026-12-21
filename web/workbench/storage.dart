@@ -170,6 +170,18 @@ void writeActiveSavedName(String? name) {
   }
 }
 
+/// Sanitizes a grammar display name into a portable, safe download file stem.
+String sanitizeDownloadFilename(String raw) {
+  final cleaned = raw
+      .trim()
+      .replaceAll(RegExp(r'[/\\:*?"<>|]+'), '_')
+      .replaceAll(RegExp(r'\s+'), '_')
+      .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_')
+      .replaceAll(RegExp(r'_+'), '_')
+      .replaceAll(RegExp(r'^[._-]+|[._-]+$'), '');
+  return cleaned.isEmpty ? 'grammar' : cleaned;
+}
+
 /// Builds a canonical compressed `#g=` share URL without mutating
 /// `window.location.hash`.
 Future<String> buildShareUrl({

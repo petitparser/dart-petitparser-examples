@@ -128,5 +128,48 @@ void main() {
         ).isLessThan(2000);
       }
     });
+
+    test('dart.json compiles and optimizes quickly and pascal.json generates verified examples', () {
+      final dartMap = jsonDecode(
+        File('web/workbench/examples/dart.json').readAsStringSync(),
+      ) as Map<String, Object?>;
+      final dartModel = parsePeg(
+        dartMap['grammar'] as String,
+        name: dartMap['name'] as String,
+      );
+      final swCompile = Stopwatch()..start();
+      final dartCompiled = compileGrammar(dartModel);
+      swCompile.stop();
+      check(
+        swCompile.elapsedMilliseconds,
+        because: 'compileGrammar(dart.json) must keep info lints lazy',
+      ).isLessThan(500);
+      check(dartCompiled.hasComputedInfoLints).isFalse;
+
+      final swOpt = Stopwatch()..start();
+      final dartOpt = optimizeGrammar(dartCompiled);
+      swOpt.stop();
+      check(
+        swOpt.elapsedMilliseconds,
+        because: 'optimizeGrammar(dart.json) must use bucketed dedup',
+      ).isLessThan(1000);
+      check(dartOpt.afterNodeCount).isLessThan(dartOpt.beforeNodeCount);
+
+      final pascalMap = jsonDecode(
+        File('web/workbench/examples/pascal.json').readAsStringSync(),
+      ) as Map<String, Object?>;
+      final pascalCompiled = compileGrammar(
+        parsePeg(
+          pascalMap['grammar'] as String,
+          name: pascalMap['name'] as String,
+        ),
+      );
+      final examples = generateExamples(pascalCompiled, count: 5, seed: 42);
+      final verified = examples.where((e) => e.verified).length;
+      check(
+        verified,
+        because: 'pascal.json should generate verified examples',
+      ).isGreaterOrEqual(4);
+    });
   });
 }

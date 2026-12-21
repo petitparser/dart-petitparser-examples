@@ -210,6 +210,23 @@ wrap(x) = '[' x ']'
       check(() => inlineProduction(model, 'wrap')).throws<ArgumentError>();
       check(() => inlineProduction(model, 'missing')).throws<ArgumentError>();
     });
+
+    test(
+      'skips inlining when caller parameter would capture free reference',
+      () {
+        final model = parsePeg('''
+start = bar(digit) eof
+p = 'P'
+foo = p
+bar(p) = foo p
+''');
+        final inlined = inlineProduction(model, 'foo');
+        // `foo` must remain declared and un-inlined inside `bar(p)`.
+        check(inlined.ruleByName('foo')).isNotNull();
+        final compiled = compileGrammar(inlined);
+        check(runPlayground(compiled, 'P5').succeeded).isTrue;
+      },
+    );
   });
 
   group('removeUnusedProductions and sortProductions', () {

@@ -1,5 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:petitparser_examples/dart.dart';
+import 'package:petitparser_examples/src/workbench/dart_exporter.dart'
+    show inferDartLambdaArity;
 import 'package:petitparser_examples/workbench.dart';
 import 'package:test/scaffolding.dart';
 
@@ -107,14 +109,14 @@ term = digit+.flatten().trim()
 
         final withActions = exportDartGrammar(model, includeActions: true);
         check(withActions).contains('extends GrammarDefinition<int>');
-        check(withActions).contains('Parser<int> sub_rule()');
+        check(withActions).contains('Parser<int> subRule()');
         check(withActions).contains('.map(int.parse)');
         check(withActions).contains('class_rule()');
         check(parseDart(withActions).declarations).isNotEmpty;
 
         final withoutActions = exportDartGrammar(model, includeActions: false);
         check(withoutActions).contains('extends GrammarDefinition<Object?>');
-        check(withoutActions).contains('Parser<Object?> sub_rule()');
+        check(withoutActions).contains('Parser<Object?> subRule()');
         check(withoutActions.contains('.map(int.parse)')).isFalse;
         check(parseDart(withoutActions).declarations).isNotEmpty;
       },
@@ -374,6 +376,40 @@ listOfRecord = ('a' 'b').map { (List<Object?> v) => (v[0] as (String, String)).$
       check(code).contains(
         "[char('a'), char('b')].toSequenceParser().map((List<Object?> v) => (v[0] as (String, String)).\$1)",
       );
+    });
+
+    test('handles startRule conflict, duplicate params, header comments, underscore class, doc refs, castList, and pruning', () {
+      const peg = r'''
+grammar ___(dart)
+header {
+// leading comment before import
+import 'dart:math';
+/* block comment */
+import 'dart:convert';
+int helper() => 1;
+}
+// See [Box] and `inline [ok]` docs.
+start = 'S'
+entry = start
+pair(a-b, a_b) = a-b a_b
+untypedList = ('a' 'b')
+picked = untypedList.pick(0)
+_unusedMacro(x) = x
+''';
+      final parsed = parsePeg(peg).copyWith(startRule: 'entry');
+      final code = exportDartGrammar(parsed, pruneUnusedPrivateMacros: true);
+      check(code).contains("import 'dart:math';");
+      check(code).contains("import 'dart:convert';");
+      check(code).contains('class G___ extends GrammarDefinition<Object?>');
+      check(code).contains('/// See \\[Box\\] and `inline [ok]` docs.');
+      check(code).contains('Parser<Object?> start() => ref0(entry);');
+      check(code).contains('Parser<Object?> start_2() =>');
+      check(code).contains(
+        'Parser<Object?> pair(Parser<Object?> aB, Parser<Object?> a_b)',
+      );
+      check(code).contains('ref0(untypedList).castList<Object?>().pick(0)');
+      check(code.contains('_unusedMacro')).isFalse;
+      check(parseDart(code).declarations).isNotEmpty;
     });
   });
 }

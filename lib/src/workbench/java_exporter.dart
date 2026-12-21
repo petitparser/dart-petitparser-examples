@@ -29,12 +29,17 @@ String exportJavaGrammar(
   final resolvedClass = _sanitizeJavaClassName(
     model.resolveClassName(overrideClassName: className),
   );
-  final paramRules = [
+  final seenRuleNames = <String>{};
+  final uniqueRules = [
     for (final rule in model.rules)
+      if (seenRuleNames.add(rule.name)) rule,
+  ];
+  final paramRules = [
+    for (final rule in uniqueRules)
       if (rule.parameters.isNotEmpty) rule,
   ];
   final regularRules = [
-    for (final rule in model.rules)
+    for (final rule in uniqueRules)
       if (rule.parameters.isEmpty) rule,
   ];
   final helperNameMap = _buildJavaMethodNameMap(paramRules);

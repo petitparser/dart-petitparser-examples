@@ -182,9 +182,19 @@ GrammarModel inlineProduction(GrammarModel model, String ruleName) {
     );
   }
   final effectiveStart = model.effectiveStartRule;
+  final targetFreeRefs = _freeRuleRefs(target.expression);
+  var skippedForCapture = false;
   final updatedRules = <GrammarRule>[];
   for (final rule in model.rules) {
     if (rule.name == ruleName && rule.name != effectiveStart) {
+      continue;
+    }
+    final paramNames = rule.parameterNames.toSet();
+    if (paramNames.any(targetFreeRefs.contains)) {
+      if (_containsFreeRef(rule.expression, ruleName, paramNames)) {
+        skippedForCapture = true;
+      }
+      updatedRules.add(rule);
       continue;
     }
     updatedRules.add(
@@ -193,12 +203,52 @@ GrammarModel inlineProduction(GrammarModel model, String ruleName) {
           rule.expression,
           targetName: ruleName,
           replacement: target.expression,
-          shadowed: rule.parameterNames.toSet(),
+          shadowed: paramNames,
         ),
       ),
     );
   }
+  if (skippedForCapture && ruleName != effectiveStart) {
+    updatedRules.add(target);
+  }
   return model.copyWith(rules: updatedRules);
+}
+
+Set<String> _freeRuleRefs(GrammarExpr expr) {
+  final refs = <String>{};
+  void walk(GrammarExpr node) {
+    if (node is RefExpr) {
+      refs.add(node.name);
+      for (final arg in node.arguments) {
+        walk(arg);
+      }
+    } else {
+      for (final child in node.childExpressions) {
+        walk(child);
+      }
+    }
+  }
+
+  walk(expr);
+  return refs;
+}
+
+bool _containsFreeRef(GrammarExpr expr, String target, Set<String> shadowed) {
+  if (shadowed.contains(target)) return false;
+  var found = false;
+  void walk(GrammarExpr node) {
+    if (found) return;
+    if (node is RefExpr && node.name == target && node.arguments.isEmpty) {
+      found = true;
+      return;
+    }
+    for (final child in node.childExpressions) {
+      walk(child);
+    }
+  }
+
+  walk(expr);
+  return found;
 }
 
 /// Removes all productions in [model] that are unreachable from

@@ -1,5 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:petitparser/reflection.dart';
+import 'package:petitparser_examples/src/workbench/peg/peg_printer.dart'
+    show formatPegString;
 import 'package:petitparser_examples/workbench.dart';
 import 'package:test/scaffolding.dart';
 
@@ -481,6 +483,22 @@ trailing = ('a' 'b').map(arity: 2) { 1 }
           if (t.kind == PegTokenKind.codeBlock) t.text(peg),
       ];
       check(trailingCodeBlocks).contains('{ 1 }');
+    });
+
+    test('handles wrapped builtin-shadowing rules and navigation', () {
+      const peg = '''
+digit = digit.trim()
+start = digit eof
+''';
+      final model = parsePeg(peg);
+      final compiled = compileGrammar(model);
+      check(compiled.lintIssues.where((i) => i.type == LinterType.error))
+          .isEmpty;
+      check(runPlayground(compiled, ' 5 ').succeeded).isTrue;
+
+      const navSrc = 'digit = [0-9]\nstart = digit';
+      final caret = navSrc.lastIndexOf('digit') + 2;
+      check(pegProductionRefAt(navSrc, caret)).equals('digit');
     });
   });
 }

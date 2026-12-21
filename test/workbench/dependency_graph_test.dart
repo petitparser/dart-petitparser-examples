@@ -209,5 +209,22 @@ void main() {
         check(routed[0] == routed[1]).isFalse;
       },
     );
+
+    test(
+      'does not color bridge edges between disjoint cycles as cycle edges',
+      () {
+        final model = parsePeg('''
+        a = a / b
+        b = b / 'x'
+      ''');
+        final dg = buildDependencyGraph(model);
+        check(dg.cycleRules).deepEquals({'a', 'b'});
+        check(dg.sccIndex['a'] == dg.sccIndex['b']).isFalse;
+        final svg = renderDependencyGraphSvg(dg);
+        final cycleEdges = 'dg-edge dg-edge-cycle'.allMatches(svg).length;
+        // Only self-loops (a->a) and (b->b), never bridge (a->b).
+        check(cycleEdges).equals(2);
+      },
+    );
   });
 }

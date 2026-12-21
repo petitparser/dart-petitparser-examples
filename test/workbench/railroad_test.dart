@@ -1,4 +1,6 @@
 import 'package:checks/checks.dart';
+import 'package:petitparser_examples/src/workbench/railroad.dart'
+    show railroadSvgStyles;
 import 'package:petitparser_examples/workbench.dart';
 import 'package:test/scaffolding.dart';
 
@@ -85,6 +87,46 @@ void main() {
 
       final emptySvg = renderGrammarRailroadSvg(GrammarModel(rules: const []));
       check(emptySvg).contains('No rules defined');
+    });
+
+    test('renders escaped literals, 0..1 bypass, limit, separated badge, and custom trim/skip tags', () {
+      const rule = GrammarRule(
+        name: 'r',
+        expression: SequenceExpr([
+          StringLiteralExpr('a\nb\rc\td'),
+          RepeatExpr(StringLiteralExpr('o'), 0, 1),
+          RepeatExpr(
+            BuiltinCharExpr(BuiltinChar.any),
+            0,
+            null,
+            mode: RepeatMode.lazy,
+            limit: StringLiteralExpr('*/'),
+          ),
+          SeparatedExpr(
+            BuiltinCharExpr(BuiltinChar.digit),
+            StringLiteralExpr(','),
+            min: 2,
+            max: 4,
+          ),
+          ModifierExpr(
+            StringLiteralExpr('x'),
+            GrammarModifier.trim,
+            before: RefExpr('ws'),
+          ),
+          ModifierExpr(
+            StringLiteralExpr('y'),
+            GrammarModifier.skip,
+            before: StringLiteralExpr('('),
+            after: StringLiteralExpr(')'),
+          ),
+        ]),
+      );
+      final svg = renderRuleRailroadSvg(rule);
+      check(svg).contains(r'a\nb\rc\td');
+      check(svg).contains('until');
+      check(svg).contains('2..4');
+      check(svg).contains('.trim(ws)');
+      check(svg).contains('.skip(');
     });
   });
 }

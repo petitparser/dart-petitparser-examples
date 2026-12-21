@@ -1073,28 +1073,6 @@ button.wb-loc-btn:focus-visible {
   outline-offset: 1px;
 }
 
-.wb-prop-section {
-  min-width: 0;
-}
-
-.wb-prop-label {
-  font-size: 1.05rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-  margin-bottom: 0.35rem;
-}
-
-.wb-prop-label-danger {
-  color: var(--color-error-text);
-}
-
-.wb-prop-count {
-  font-weight: 600;
-  opacity: 0.85;
-}
-
 code.wb-prop-type {
   flex: none;
   max-width: 22rem;
@@ -1110,12 +1088,6 @@ code.wb-prop-type {
   color: #0f766e;
   background: #f0fdfa;
   border: 1px solid #99f6e4;
-}
-
-.wb-set-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
 }
 
 .wb-term-pill {
@@ -1135,12 +1107,6 @@ code.wb-prop-type {
   background: #fff8eb;
   border: 1px dashed #e67e22;
   color: #9a5204;
-}
-
-.wb-term-pill-danger {
-  background: #fee2e2;
-  border-color: #fca5a5;
-  color: #991b1b;
 }
 
 .wb-term-pill-self {
@@ -1175,39 +1141,8 @@ button.wb-term-pill-btn:hover {
   color: var(--color-primary);
 }
 
-button.wb-term-pill-btn.wb-dep-pill-btn {
-  background: #ffffff;
-  border-color: #93c0e0;
-  font-weight: 600;
-}
-
-button.wb-term-pill-btn.wb-dep-pill-btn:hover {
-  background: #e6f2fa;
-  border-color: var(--color-accent);
-}
-
-button.wb-term-pill-btn.wb-term-pill-danger {
-  background: #fee2e2;
-  border-color: #fca5a5;
-  color: #991b1b;
-  font-weight: 600;
-}
-
-button.wb-term-pill-btn.wb-term-pill-danger:hover {
-  background: #fecaca;
-  border-color: #f87171;
-  color: #7f1d1d;
-}
-
 button.wb-term-pill-btn:active {
   transform: none;
-}
-
-.wb-dep-count {
-  font-family: var(--font-sans);
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--color-text-muted);
 }
 
 /* --- Editor Pane --- */

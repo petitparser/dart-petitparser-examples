@@ -300,7 +300,7 @@ term = digit+.flatten().trim()
       final model = importDartGrammar(src);
       final compiled = compileGrammar(model);
       final opt = optimizeGrammar(compiled);
-      final kotlin = opt.exportKotlin();
+      final kotlin = exportKotlinGrammar(opt.optimizedModel);
       check(kotlin).contains(': GrammarDefinition<Any?>()');
       check(kotlin).contains('override fun start(): Parser<Any?>');
       check(kotlin).contains('/* dart ');

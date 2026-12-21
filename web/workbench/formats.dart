@@ -103,11 +103,16 @@ Future<String> exportGrammarAsync({
   required GrammarModel targetModel,
   required DependencyGraphModel depGraph,
   required bool includeActions,
+  bool useOptimized = false,
   required String Function() currentRailroadSvg,
 }) async {
   switch (kind) {
     case 'dart':
-      return exportDartGrammar(targetModel, includeActions: includeActions);
+      return exportDartGrammar(
+        targetModel,
+        includeActions: includeActions,
+        pruneUnusedPrivateMacros: useOptimized,
+      );
     case 'java':
       await java_exporter.loadLibrary();
       return java_exporter.exportJavaGrammar(

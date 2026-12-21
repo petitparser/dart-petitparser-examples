@@ -1,6 +1,8 @@
 import 'package:checks/checks.dart';
 import 'package:petitparser/petitparser.dart';
 import 'package:petitparser/reflection.dart';
+import 'package:petitparser_examples/src/workbench/compiler.dart'
+    show normalizeCharClassPattern;
 import 'package:petitparser_examples/workbench.dart';
 import 'package:test/scaffolding.dart';
 
@@ -295,7 +297,7 @@ trimmed = 'x'.trim()
       final compiled = compileGrammar(parsePeg(source));
 
       String? matchedText(String rule, String label) {
-        final hit = findTerminalTokenInRule(source, rule, label);
+        final hit = findTerminalTokensInRule(source, rule, label).firstOrNull;
         return hit == null ? null : source.substring(hit.start, hit.end);
       }
 
@@ -389,6 +391,93 @@ trimmed = 'x'.trim()
       check(source.substring(trimMatches.single.start, trimMatches.single.end))
           .equals('trim');
       check(trimMatches.single.snippet).equals("trimmed = 'x'.trim()");
+    });
+
+    test('uses lexical scoping for parameterized rules', () {
+      final model = parsePeg('''
+start = f('X') eof
+a = 'hello'
+f(a) = g('Y')
+g(b) = a b
+''');
+      final compiled = compileGrammar(model);
+      check(runPlayground(compiled, 'helloY').succeeded).isTrue;
+      check(runPlayground(compiled, 'XY').succeeded).isFalse;
+    });
+
+    test('selects first non-parameterized rule when a macro comes first', () {
+      final model = parsePeg('''
+tok(p) = p.trim()
+start_expr = tok('ok') eof
+''');
+      check(model.effectiveStartRule).equals('start_expr');
+      final compiled = compileGrammar(model);
+      check(compiled.startRule).equals('start_expr');
+      check(runPlayground(compiled, ' ok ').succeeded).isTrue;
+    });
+
+    test(
+      'captures exact rule wrapper even when another rule uses .label()',
+      () {
+        final model = parsePeg('''
+start = first second eof
+first = 'a'.label('second')
+second = 'b'
+''');
+        final compiled = compileGrammar(model);
+        final secondTarget = compiled.rules['second']!;
+        check(secondTarget.parse('b')).isA<Success>();
+        check(secondTarget.parse('a')).isA<Failure>();
+      },
+    );
+
+    test('warns when .pick or .permute wraps a SeparatedExpr', () {
+      final model = parsePeg('''
+start = (digit % ',').pick(0) / (digit % ',').permute(0)
+''');
+      final compiled = compileGrammar(model);
+      final warnings = compiled.diagnostics
+          .where((d) => d.severity == DiagnosticSeverity.warning)
+          .toList();
+      check(warnings.length).equals(2);
+    });
+
+    test('computes infoLintIssues lazily', () {
+      final model = parsePeg('''
+start = a b eof
+a = 'x' 'y'
+b = 'x' 'y'
+''');
+      final compiled = compileGrammar(model);
+      check(compiled.hasComputedInfoLints).isFalse;
+      final info = compiled.infoLintIssues;
+      check(compiled.hasComputedInfoLints).isTrue;
+      check(info).isNotEmpty;
+    });
+
+    test('Diagnose captures leaf farthest failure outside rule boundaries', () {
+      final model = parsePeg("start = ('foo' 'bar') / 'baz'");
+      final compiled = compileGrammar(model);
+      final res = runPlayground(compiled, 'foo x', labeledOnlyTrace: true);
+      check(res.succeeded).isFalse;
+      check(res.diagnoseEntries.any((e) => e.position == 3)).isTrue;
+    });
+
+    test('Profile does not double-count recursive inclusive time', () {
+      final model = parsePeg('''
+start = expr eof
+expr = '(' expr ')' / 'x'
+''');
+      final compiled = compileGrammar(model);
+      final input = '${'(' * 25}x${')' * 25}';
+      final res = runPlayground(compiled, input);
+      check(res.succeeded).isTrue;
+      final startEntry = res.profileEntries.firstWhere(
+        (e) => e.label == 'start',
+      );
+      final exprEntry = res.profileEntries.firstWhere((e) => e.label == 'expr');
+      check(exprEntry.elapsedMicroseconds)
+          .isLessOrEqual(startEntry.elapsedMicroseconds + 10000);
     });
   });
 }

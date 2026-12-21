@@ -41,7 +41,7 @@ String decodeDartString(StringLiteralNode node) {
         final close = raw.indexOf('}', i + 1);
         if (close > i + 1) {
           final hex = int.tryParse(raw.substring(i + 1, close), radix: 16);
-          if (hex != null) {
+          if (hex != null && hex >= 0 && hex <= 0x10FFFF) {
             out.writeCharCode(hex);
             i = close + 1;
             continue;
@@ -262,59 +262,5 @@ GrammarExpr buildRangeExpr(
     return CharClassExpr(pat.toString());
   }
   // Supplementary-plane Unicode range decomposed into exact UTF-16 surrogates.
-  GrammarExpr unitRange(int lo, int hi) => lo == hi
-      ? StringLiteralExpr(String.fromCharCode(lo))
-      : CharClassExpr('${escapeCharClassCode(lo)}-${escapeCharClassCode(hi)}');
-
-  final alts = <GrammarExpr>[];
-  if (startRune <= 0xD7FF) {
-    alts.add(unitRange(startRune, 0xD7FF));
-  }
-  if (startRune <= 0xFFFF) {
-    final highStart = startRune > 0xE000 ? startRune : 0xE000;
-    alts.add(unitRange(highStart, 0xFFFF));
-  }
-  final suppStart = startRune > 0x10000 ? startRune : 0x10000;
-  final suppEnd = stopRune > 0x10FFFF ? 0x10FFFF : stopRune;
-  if (suppStart <= suppEnd) {
-    final startOff = suppStart - 0x10000;
-    final endOff = suppEnd - 0x10000;
-    final startHi = 0xD800 + (startOff >> 10);
-    final startLo = 0xDC00 + (startOff & 0x3FF);
-    final endHi = 0xD800 + (endOff >> 10);
-    final endLo = 0xDC00 + (endOff & 0x3FF);
-    if (startHi == endHi) {
-      alts.add(
-        SequenceExpr([unitRange(startHi, startHi), unitRange(startLo, endLo)]),
-      );
-    } else {
-      final midStartHi = startLo == 0xDC00 ? startHi : startHi + 1;
-      final midEndHi = endLo == 0xDFFF ? endHi : endHi - 1;
-      if (startLo > 0xDC00) {
-        alts.add(
-          SequenceExpr([
-            unitRange(startHi, startHi),
-            unitRange(startLo, 0xDFFF),
-          ]),
-        );
-      }
-      if (midStartHi <= midEndHi) {
-        alts.add(
-          SequenceExpr([
-            unitRange(midStartHi, midEndHi),
-            const CharClassExpr(r'\udc00-\udfff'),
-          ]),
-        );
-      }
-      if (endLo < 0xDFFF) {
-        alts.add(
-          SequenceExpr([unitRange(endHi, endHi), unitRange(0xDC00, endLo)]),
-        );
-      }
-    }
-  }
-  if (alts.isEmpty) {
-    return FailureExpr('invalid range $startRune-$stopRune');
-  }
-  return alts.length == 1 ? alts.first : ChoiceExpr(alts);
+  return buildUnicodeRangeExpr(startRune, stopRune);
 }

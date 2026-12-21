@@ -24,7 +24,7 @@ GrammarModel importAntlrGrammar(String source, {String name = 'AntlrGrammar'}) {
       name: name,
       rules: const [],
       diagnostics: [
-        ImportDiagnostic(
+        GrammarDiagnostic(
           DiagnosticSeverity.error,
           'ANTLR4 parse error at ${result.toPositionString()}: '
           '${result.message}',
@@ -87,10 +87,16 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
         ),
       );
 
+  Parser<void> lineComment() =>
+      seq2(string('//'), pattern('^\r\n').starString());
+
+  Parser<void> blockComment() =>
+      seq3(string('/*'), any().starLazy(string('*/')), string('*/'));
+
   Parser<void> hidden() => [
     whitespace(),
-    seq2(string('//'), pattern('^\r\n').starString()),
-    seq3(string('/*'), any().starLazy(string('*/')), string('*/')),
+    ref0(lineComment),
+    ref0(blockComment),
   ].toChoiceParser().star();
 
   Parser<T> tok<T>(Parser<T> p) => p.skip(after: ref0(hidden));
@@ -317,9 +323,9 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
   /// Character range: `'a'..'z'`.
   Parser<GrammarExpr> charRange() =>
       seq3(
-        ref0(rawStringLiteral),
-        tok(string('..')),
-        tok(ref0(rawStringLiteral)),
+        ref1(tok, ref0(rawStringLiteral)),
+        ref1(tok, string('..')),
+        ref1(tok, ref0(rawStringLiteral)),
       ).map3((start, _, end) {
         if (start.length == 1 && end.length == 1) {
           return CharClassExpr(
@@ -358,11 +364,17 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
           .skip(before: char("'"), after: char("'"));
 
   Parser<String> stringChar() => [
-    seq3(
-      string(r'\u{'),
-      pattern('0-9A-Fa-f').plusString(),
-      char('}'),
-    ).map3((_, hex, _) => String.fromCharCode(int.parse(hex, radix: 16))),
+    seq3(string(r'\u{'), pattern('0-9A-Fa-f').plusString(), char('}')).map3((
+      _,
+      hex,
+      _,
+    ) {
+      final code = int.tryParse(hex, radix: 16);
+      if (code == null || code < 0 || code > 0x10FFFF) {
+        return '\\u{$hex}';
+      }
+      return String.fromCharCode(code);
+    }),
     seq2(
       string(r'\u'),
       pattern('0-9A-Fa-f').timesString(4),
@@ -415,6 +427,8 @@ class AntlrGrammarDefinition extends GrammarDefinition<GrammarModel> {
     char('{'),
     [
       ref0(balancedBraces),
+      ref0(lineComment),
+      ref0(blockComment),
       ref0(rawStringLiteral),
       seq3(
         char('"'),
@@ -471,7 +485,7 @@ GrammarModel _buildAntlrModel(
   _ParsedAntlrFile parsed, {
   required String fallbackName,
 }) {
-  final diagnostics = <ImportDiagnostic>[];
+  final diagnostics = <GrammarDiagnostic>[];
   final rules = <GrammarRule>[];
   String? firstNonFragment;
   final skippedDirectives = <String>[];
@@ -501,7 +515,7 @@ GrammarModel _buildAntlrModel(
 
   if (skippedDirectives.isNotEmpty) {
     diagnostics.add(
-      ImportDiagnostic(
+      GrammarDiagnostic(
         DiagnosticSeverity.info,
         'Skipped ANTLR4 directive(s): ${skippedDirectives.join(', ')}.',
       ),
@@ -509,7 +523,7 @@ GrammarModel _buildAntlrModel(
   }
   if (skippedLexerCommands.isNotEmpty) {
     diagnostics.add(
-      ImportDiagnostic(
+      GrammarDiagnostic(
         DiagnosticSeverity.info,
         'Stripped ANTLR4 lexer command(s): ${skippedLexerCommands.join(', ')}.',
       ),
@@ -517,7 +531,7 @@ GrammarModel _buildAntlrModel(
   }
   if (rules.isEmpty) {
     diagnostics.add(
-      const ImportDiagnostic(
+      const GrammarDiagnostic(
         DiagnosticSeverity.error,
         'No ANTLR4 rules found in input.',
       ),

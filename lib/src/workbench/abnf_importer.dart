@@ -21,7 +21,7 @@ GrammarModel importAbnfGrammar(String source, {String name = 'AbnfGrammar'}) {
       name: name,
       rules: const [],
       diagnostics: [
-        ImportDiagnostic(
+        GrammarDiagnostic(
           DiagnosticSeverity.error,
           'ABNF parse error at ${result.toPositionString()}: ${result.message}',
         ),
@@ -329,13 +329,13 @@ GrammarModel _buildAbnfModel(
   List<_RawAbnfRule> rawRules, {
   required String name,
 }) {
-  final diagnostics = <ImportDiagnostic>[];
+  final diagnostics = <GrammarDiagnostic>[];
   if (rawRules.isEmpty) {
     return GrammarModel(
       name: name,
       rules: const [],
       diagnostics: const [
-        ImportDiagnostic(
+        GrammarDiagnostic(
           DiagnosticSeverity.error,
           'No ABNF rules found in input.',
         ),
@@ -367,7 +367,7 @@ GrammarModel _buildAbnfModel(
       ruleBodies[canonical] = ChoiceExpr(alts);
     } else {
       diagnostics.add(
-        ImportDiagnostic(
+        GrammarDiagnostic(
           DiagnosticSeverity.warning,
           'Duplicate ABNF rule "${raw.name}"; merging as incremental alternative.',
           ruleName: canonical,
@@ -392,7 +392,7 @@ GrammarModel _buildAbnfModel(
     if (refName.startsWith(_ProsePlaceholder.prefix)) {
       final prose = refName.substring(_ProsePlaceholder.prefix.length);
       diagnostics.add(
-        ImportDiagnostic(
+        GrammarDiagnostic(
           DiagnosticSeverity.warning,
           'ABNF prose value "<$prose>" cannot be compiled; substituted any().',
           ruleName: currentRule,
@@ -434,7 +434,7 @@ GrammarModel _buildAbnfModel(
 
   if (injectedCore.isNotEmpty) {
     diagnostics.add(
-      ImportDiagnostic(
+      GrammarDiagnostic(
         DiagnosticSeverity.info,
         'Injected RFC 5234 Core Rule(s): ${injectedCore.join(', ')}.',
       ),
@@ -495,71 +495,5 @@ const Map<String, GrammarExpr> _abnfCoreRules = {
   'WSP': CharClassExpr(r' \t'),
 };
 
-GrammarExpr _unitRange(int lo, int hi) => lo == hi
-    ? StringLiteralExpr(String.fromCharCode(lo))
-    : CharClassExpr('${escapeCharClassCode(lo)}-${escapeCharClassCode(hi)}');
-
-GrammarExpr _buildAbnfRangeExpr(int start, int end) {
-  if (start > end) {
-    return FailureExpr('invalid ABNF range $start-$end');
-  }
-  if (end <= 0xFFFF) {
-    return CharClassExpr(
-      '${escapeCharClassCode(start)}-${escapeCharClassCode(end)}',
-    );
-  }
-  final alts = <GrammarExpr>[];
-  if (start <= 0xD7FF) {
-    alts.add(_unitRange(start, 0xD7FF));
-  }
-  if (start <= 0xFFFF) {
-    final highBmpStart = start > 0xE000 ? start : 0xE000;
-    alts.add(_unitRange(highBmpStart, 0xFFFF));
-  }
-  final suppStart = start > 0x10000 ? start : 0x10000;
-  final suppEnd = end > 0x10FFFF ? 0x10FFFF : end;
-  if (suppStart <= suppEnd) {
-    final startOffset = suppStart - 0x10000;
-    final endOffset = suppEnd - 0x10000;
-    final startHi = 0xD800 + (startOffset >> 10);
-    final startLo = 0xDC00 + (startOffset & 0x3FF);
-    final endHi = 0xD800 + (endOffset >> 10);
-    final endLo = 0xDC00 + (endOffset & 0x3FF);
-    if (startHi == endHi) {
-      alts.add(
-        SequenceExpr([
-          _unitRange(startHi, startHi),
-          _unitRange(startLo, endLo),
-        ]),
-      );
-    } else {
-      final midStartHi = startLo == 0xDC00 ? startHi : startHi + 1;
-      final midEndHi = endLo == 0xDFFF ? endHi : endHi - 1;
-      if (startLo > 0xDC00) {
-        alts.add(
-          SequenceExpr([
-            _unitRange(startHi, startHi),
-            _unitRange(startLo, 0xDFFF),
-          ]),
-        );
-      }
-      if (midStartHi <= midEndHi) {
-        alts.add(
-          SequenceExpr([
-            _unitRange(midStartHi, midEndHi),
-            const CharClassExpr(r'\udc00-\udfff'),
-          ]),
-        );
-      }
-      if (endLo < 0xDFFF) {
-        alts.add(
-          SequenceExpr([_unitRange(endHi, endHi), _unitRange(0xDC00, endLo)]),
-        );
-      }
-    }
-  }
-  if (alts.isEmpty) {
-    return FailureExpr('invalid ABNF range $start-$end');
-  }
-  return alts.length == 1 ? alts.first : ChoiceExpr(alts);
-}
+GrammarExpr _buildAbnfRangeExpr(int start, int end) =>
+    buildUnicodeRangeExpr(start, end, label: 'ABNF range');

@@ -209,7 +209,7 @@ List<GeneratedExample> generateExamples(
 Parser<Object?>? _resolveTarget(CompiledGrammar compiled, String? ruleName) {
   if (compiled.model.rules.isEmpty) return null;
   if (ruleName == null) return compiled.parser;
-  return compiled.rules[ruleName] ?? compiled.parser;
+  return compiled.rules[ruleName];
 }
 
 final class _VerifyBudgetExceeded implements Exception {
@@ -404,9 +404,11 @@ final class _ParserGenerator {
 
   static const _hardCallLimit = 8000;
   int _calls = 0;
+  bool _prevEndedWithRightTrim = false;
 
   String? generate(Parser root, math.Random rng) {
     _calls = 0;
+    _prevEndedWithRightTrim = false;
     return _gen(root, rng, 0);
   }
 
@@ -516,12 +518,18 @@ final class _ParserGenerator {
     }
 
     if (node is TrimmingParser) {
+      final prevTrimmed = _prevEndedWithRightTrim;
+      _prevEndedWithRightTrim = false;
       final inner = _gen(node.delegate, rng, depth);
       if (inner == null) return null;
-      final padLeft = depth == 0 && rng.nextInt(5) == 0 && node.left.accept(' ')
-          ? ' '
-          : '';
-      return '$padLeft$inner';
+      final canPadLeft = node.left.accept(' ');
+      final padLeft =
+          (inner.isNotEmpty && prevTrimmed && canPadLeft) ||
+          (depth == 0 && rng.nextInt(5) == 0 && canPadLeft);
+      if (node.right.accept(' ') && inner.isNotEmpty) {
+        _prevEndedWithRightTrim = true;
+      }
+      return padLeft ? ' $inner' : inner;
     }
 
     if (node is SkipParser) {
@@ -668,7 +676,7 @@ final class _ParserGenerator {
         for (var retry = 0; retry < maxLookaheadRetries; retry++) {
           final candidate = _genSequence(remaining, rng, depth);
           if (candidate == null) continue;
-          if (!current.delegate.accept(candidate)) {
+          if (!_acceptBounded(current.delegate, candidate)) {
             tail = candidate;
             break;
           }
@@ -684,7 +692,7 @@ final class _ParserGenerator {
         for (var retry = 0; retry < maxLookaheadRetries; retry++) {
           final candidate = _genSequence(remaining, rng, depth);
           if (candidate == null) continue;
-          if (current.delegate.accept(candidate)) {
+          if (_acceptBounded(current.delegate, candidate)) {
             tail = candidate;
             break;
           }
@@ -696,7 +704,7 @@ final class _ParserGenerator {
           for (var retry = 0; retry < maxLookaheadRetries; retry++) {
             final candidate = _gen(current.delegate, rng, depth);
             if (candidate == null) continue;
-            final res = remainingParser.parse(candidate);
+            final res = _parseBounded(remainingParser, candidate);
             if (res is Success && res.position == candidate.length) {
               tail = candidate;
               break;
@@ -748,13 +756,29 @@ final class _ParserGenerator {
   }
 }
 
+const _lookaheadStepBudget = 5000;
+
+bool _acceptBounded(Parser parser, String input) =>
+    _parseBounded(parser, input) is Success;
+
+Result<Object?>? _parseBounded(Parser parser, String input) {
+  final (guarded, guard) = _buildVerifier(parser, _lookaheadStepBudget);
+  try {
+    return guarded.parse(input);
+  } on _VerifyBudgetExceeded {
+    return null;
+  } finally {
+    guard.steps = 0;
+  }
+}
+
 bool _createsLimitMatch(String prefix, String candidate, Parser limit) {
   if (prefix.isEmpty) return false;
   final start = math.max(0, prefix.length - 8);
   final combined = '${prefix.substring(start)}$candidate';
   final prefixLen = prefix.length - start;
   for (var i = 0; i < prefixLen; i++) {
-    if (limit.accept(combined.substring(i))) {
+    if (_acceptBounded(limit, combined.substring(i))) {
       return true;
     }
   }

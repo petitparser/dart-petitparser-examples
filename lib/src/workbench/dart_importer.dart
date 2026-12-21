@@ -31,7 +31,7 @@ GrammarModel importDartGrammar(String source) {
     return GrammarModel(
       name: 'Grammar',
       rules: const [],
-      diagnostics: [ImportDiagnostic(DiagnosticSeverity.error, message)],
+      diagnostics: [GrammarDiagnostic(DiagnosticSeverity.error, message)],
     );
   }
   final docs = extractDartDocComments([source]);
@@ -52,7 +52,7 @@ GrammarModel importDartGrammarFiles(Iterable<String> sources) {
       return GrammarModel(
         name: 'Grammar',
         rules: const [],
-        diagnostics: [ImportDiagnostic(DiagnosticSeverity.error, message)],
+        diagnostics: [GrammarDiagnostic(DiagnosticSeverity.error, message)],
       );
     }
     units.addAll((parsed as _ParsedUnits).units);
@@ -137,7 +137,7 @@ GrammarModel _importCompilationUnits(
   List<CompilationUnitNode> units,
   ExtractedDartDocs docs,
 ) {
-  final diagnostics = <ImportDiagnostic>[];
+  final diagnostics = <GrammarDiagnostic>[];
   final stringConsts = <String, String>{};
   final intConsts = <String, int>{};
   final boolConsts = <String, bool>{};
@@ -318,7 +318,7 @@ GrammarModel _importCompilationUnits(
         if (factoryDefaults != null) {
           final (factoryName, defaults) = factoryDefaults;
           diagnostics.add(
-            ImportDiagnostic(
+            GrammarDiagnostic(
               DiagnosticSeverity.info,
               'Initialized constructor-injected parser fields '
               '(${defaults.keys.join(', ')}) from factory $factoryName().',
@@ -459,14 +459,14 @@ GrammarModel _importCompilationUnits(
 
   if (rules.isEmpty) {
     diagnostics.add(
-      const ImportDiagnostic(
+      const GrammarDiagnostic(
         DiagnosticSeverity.error,
         'No GrammarDefinition rules or Parser declarations found in Dart input.',
       ),
     );
   } else if (importer.indentSimplifications > 0) {
     diagnostics.add(
-      ImportDiagnostic(
+      GrammarDiagnostic(
         DiagnosticSeverity.info,
         'Simplified ${importer.indentSimplifications} stateful Indent '
         'combinator(s) (indent.same/during) for browser execution.',
