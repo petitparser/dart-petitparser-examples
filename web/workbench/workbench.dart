@@ -174,6 +174,10 @@ final class _WorkbenchApp {
       document.getElementById('edit-undo-btn') as HTMLButtonElement;
   final _editRedoBtn =
       document.getElementById('edit-redo-btn') as HTMLButtonElement;
+  final _editFindBtn =
+      document.getElementById('edit-find-btn') as HTMLButtonElement;
+  final _editCommentBtn =
+      document.getElementById('edit-comment-btn') as HTMLButtonElement;
   final _editRenameBtn =
       document.getElementById('edit-rename-btn') as HTMLButtonElement;
   final _editInlineBtn =
@@ -257,6 +261,36 @@ final class _WorkbenchApp {
       document.getElementById('grammar-name-input') as HTMLInputElement;
   final _saveStatusBtn =
       document.getElementById('save-status-btn') as HTMLButtonElement;
+  final _addRuleBtn =
+      document.getElementById('add-rule-btn') as HTMLButtonElement;
+  final _ruleFilterChips =
+      document.getElementById('rule-filter-chips') as HTMLElement;
+  final _cursorPosStatus =
+      document.getElementById('cursor-pos-status') as HTMLElement;
+  final _editorFindBar =
+      document.getElementById('editor-find-bar') as HTMLElement;
+  final _editorFindInput =
+      document.getElementById('editor-find-input') as HTMLInputElement;
+  final _editorFindCaseBtn =
+      document.getElementById('editor-find-case') as HTMLButtonElement;
+  final _editorFindCount =
+      document.getElementById('editor-find-count') as HTMLElement;
+  final _editorFindPrevBtn =
+      document.getElementById('editor-find-prev') as HTMLButtonElement;
+  final _editorFindNextBtn =
+      document.getElementById('editor-find-next') as HTMLButtonElement;
+  final _editorReplaceToggleBtn =
+      document.getElementById('editor-replace-toggle') as HTMLButtonElement;
+  final _editorFindCloseBtn =
+      document.getElementById('editor-find-close') as HTMLButtonElement;
+  final _editorReplaceRow =
+      document.getElementById('editor-replace-row') as HTMLElement;
+  final _editorReplaceInput =
+      document.getElementById('editor-replace-input') as HTMLInputElement;
+  final _editorReplaceOneBtn =
+      document.getElementById('editor-replace-one') as HTMLButtonElement;
+  final _editorReplaceAllBtn =
+      document.getElementById('editor-replace-all') as HTMLButtonElement;
   final _grammarGutter =
       document.getElementById('grammar-gutter') as HTMLElement;
   final _grammarHighlight =
@@ -437,7 +471,11 @@ final class _WorkbenchApp {
   List<PegRuleDefinition> _cachedRuleDefs = const [];
   String? _lastHighlightedSource;
   String? _lastHighlightedRule;
-  int _lastGutterLineCount = -1;
+  String _lastGutterSignature = '';
+  String _ruleFilterKind = 'all';
+  bool _findCaseSensitive = false;
+  List<({int start, int end})> _findMatches = const [];
+  int _findActiveIndex = -1;
 
   // Lazy library load flags.
   bool _optimizerLibLoaded = false;
@@ -552,9 +590,11 @@ final class _WorkbenchApp {
       _grammarError.hidden = true.toJS;
       _grammarError.classList.remove('wb-error-clickable');
       _compileModel(model, autoScopeRailroad: autoScopeRailroad);
+      _updateGutter();
     } on ParserException catch (error) {
       final loc = error.failure.location;
       _syntaxErrorLocation = loc;
+      _updateGutter();
       _grammarError.hidden = false.toJS;
       _grammarError.classList.add('wb-error-clickable');
       _grammarError.title =

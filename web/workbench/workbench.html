@@ -60,6 +60,13 @@
                   <span>Redo</span><kbd class="wb-menu-kbd" data-kbd-mac="⇧⌘Z" data-kbd-win="Ctrl+Y">⇧⌘Z</kbd>
                 </button>
                 <hr class="wb-menu-divider" aria-hidden="true">
+                <button id="edit-find-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Find &amp; Replace…</span><kbd class="wb-menu-kbd" data-kbd-mac="⌘F" data-kbd-win="Ctrl+F">⌘F</kbd>
+                </button>
+                <button id="edit-comment-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Toggle Line Comment</span><kbd class="wb-menu-kbd" data-kbd-mac="⌘/" data-kbd-win="Ctrl+/">⌘/</kbd>
+                </button>
+                <hr class="wb-menu-divider" aria-hidden="true">
                 <div class="wb-menu-section">Refactor</div>
                 <button id="edit-rename-btn" type="button" class="wb-menu-item" role="menuitem">
                   <span>Rename Production</span><kbd class="wb-menu-kbd">F2</kbd>
@@ -124,10 +131,23 @@
             <span>Productions</span>
             <span id="rule-count" class="wb-pill">0</span>
           </div>
-          <button id="close-left-btn" type="button" class="wb-icon-btn" title="Hide Productions" aria-label="Hide Productions">&times;</button>
+          <span class="wb-pane-header-actions">
+            <button id="add-rule-btn" type="button" class="wb-icon-btn" title="Add new production rule" aria-label="Add new production rule">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 3.25v9.5M3.25 8h9.5"/>
+              </svg>
+            </button>
+            <button id="close-left-btn" type="button" class="wb-icon-btn" title="Hide Productions" aria-label="Hide Productions">&times;</button>
+          </span>
         </div>
         <div class="wb-filter-wrap">
           <input id="rule-filter" type="search" placeholder="Filter rules…" aria-label="Filter rules">
+          <div id="rule-filter-chips" class="wb-rule-filter-chips" role="group" aria-label="Filter rules by status">
+            <button type="button" class="wb-filter-chip" data-rule-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="wb-filter-chip" data-rule-filter="problems" aria-pressed="false">Problems</button>
+            <button type="button" class="wb-filter-chip" data-rule-filter="cycles" aria-pressed="false">Cycles</button>
+            <button type="button" class="wb-filter-chip" data-rule-filter="unused" aria-pressed="false">Unused</button>
+          </div>
         </div>
         <ul id="rule-list" class="wb-rule-list"></ul>
       </aside>
@@ -160,6 +180,30 @@
           <summary id="diagnostics-summary">Import diagnostics</summary>
           <ul id="diagnostics-list"></ul>
         </details>
+        <div id="editor-find-bar" class="wb-find-bar" hidden>
+          <div class="wb-find-row">
+            <input id="editor-find-input" type="search" class="wb-find-input" placeholder="Find…" aria-label="Find in grammar">
+            <button id="editor-find-case" type="button" class="wb-icon-action wb-icon-sm wb-find-case-btn" aria-pressed="false" title="Match case" aria-label="Match case">Aa</button>
+            <span id="editor-find-count" class="wb-find-count wb-muted"></span>
+            <button id="editor-find-prev" type="button" class="wb-icon-action wb-icon-sm" title="Previous match (Shift+Enter)" aria-label="Previous match">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3.5 10 8 5.5 12.5 10"/>
+              </svg>
+            </button>
+            <button id="editor-find-next" type="button" class="wb-icon-action wb-icon-sm" title="Next match (Enter)" aria-label="Next match">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3.5 6 8 10.5 12.5 6"/>
+              </svg>
+            </button>
+            <button id="editor-replace-toggle" type="button" class="wb-filter-chip" aria-pressed="false" title="Toggle Replace">Replace</button>
+            <button id="editor-find-close" type="button" class="wb-icon-action wb-icon-sm" title="Close (Escape)" aria-label="Close find">&times;</button>
+          </div>
+          <div id="editor-replace-row" class="wb-find-row" hidden>
+            <input id="editor-replace-input" type="text" class="wb-find-input" placeholder="Replace…" aria-label="Replace with">
+            <button id="editor-replace-one" type="button" class="wb-btn-icon-label">Replace</button>
+            <button id="editor-replace-all" type="button" class="wb-btn-icon-label">Replace All</button>
+          </div>
+        </div>
         <div class="wb-editor-shell">
           <div id="grammar-gutter" class="wb-editor-gutter" aria-hidden="true">1</div>
           <div class="editor-container wb-editor-container">
@@ -424,6 +468,7 @@
       <span id="compile-stats">Ready</span>
       <div class="wb-statusbar-right">
         <span id="status-toast" class="wb-toast" hidden></span>
+        <span id="cursor-pos-status" class="wb-cursor-pos">Ln 1, Col 1</span>
         <span id="selected-rule-status"></span>
       </div>
     </footer>
@@ -546,7 +591,7 @@
             <tr><td><code>.skip</code></td><td><code>.skip(b)</code>, <code>.skip(b, a)</code>, <code>before:/after:</code></td><td><code>val.skip('(', ')')</code></td></tr>
             <tr><td><code>.label</code></td><td><code>.label('name')</code>, <code>label:</code></td><td><code>digit+.label('int')</code></td></tr>
             <tr><td>Comments</td><td><code>// line</code>, <code>/* block */</code> (preserved on export)</td><td><code>// doc comment</code></td></tr>
-            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>Tab / Shift+Tab</code> indent/outdent · <code>⌘/Ctrl+S</code> Save / Name grammar · <code>⇧⌘F / Ctrl+Shift+F</code> Format · <code>⌘/Ctrl+K</code> Filter rules · <code>⌘/Ctrl+Click</code> jump to definition · <code>Double-click</code> rule or <code>F2</code> rename · <code>Edit → Extract Production…</code> · Drag &amp; drop grammar files to import · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
+            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>Tab / Shift+Tab</code> indent/outdent · <code>⌘/Ctrl+F</code> Find &amp; Replace · <code>⌘/Ctrl+/</code> Toggle line comment · <code>⌘/Ctrl+S</code> Save / Name grammar · <code>⇧⌘F / Ctrl+Shift+F</code> Format · <code>⌘/Ctrl+K</code> Filter rules · <code>⌘/Ctrl+Click</code> jump to definition · <code>Double-click</code> rule or <code>F2</code> rename · <code>Edit → Extract Production…</code> · Drag &amp; drop grammar files to import · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
           </tbody>
         </table>
       </div>

@@ -315,7 +315,12 @@ Try the interactive [URI Parser](https://petitparser.github.io/examples/uri/uri.
 
 ### Workbench
 
-A revival of the original PetitParser Browser (*Practical Dynamic Grammars for Dynamic Languages*, Renggli et al., 2010): parses PEG/EBNF and Dart `GrammarDefinition` classes (via `lib/dart.dart`), decompiles live `Parser` graphs, renders SVG railroad diagrams and `more/graph.dart` dependency graphs, reports FIRST/FOLLOW/cycles and linter issues, and executes grammars in a step-bounded playground with `trace()` and `diagnose()`.
+A revival of the original PetitParser Browser (*Practical Dynamic Grammars for Dynamic Languages*, Renggli et al., 2010):
+
+- **Authoring & Refactoring:** Syntax-highlighted PEG/EBNF editor with Find & Replace, Toggle Line Comment, gutter error/warning markers, cursor `Ln:Col`, rename/inline/extract/sort/remove-unused refactorings, and undo/redo.
+- **Import & Export:** Import Dart `GrammarDefinition` classes (including multi-file mixins via `lib/dart.dart`), RFC 5234 ABNF, ANTLR4 (`.g4`), and JSON IR; export Dart 3, Java, Kotlin, PEG/EBNF, JSON IR, Railroad/Dependency SVG, Graphviz DOT, and Mermaid, plus compressed shareable URLs that include test suites.
+- **Visualization & Static Analysis:** Interactive Railroad diagrams, scoped Dependency Graphs (`±1`/`±2` hops), FIRST/FOLLOW/cycle inspection, Problems with `L:C` jump chips and quick fixes, live Optimizer with single-change apply and Railroad diffs, and a seeded random Example Generator.
+- **Playground & Test Runner:** Step-bounded execution with Result (Tree/Raw), Trace, Diagnose, Profile, Backtrack Heatmap, Progress chart, and an inline-editable card-based Test Suite runner.
 
 ```dart
 import 'package:petitparser_examples/workbench.dart';

@@ -416,3 +416,125 @@ List<BacktrackHeatRun> coalesceBacktrackRuns(
   }
   return bucketed;
 }
+
+/// Returns the 1-based `(line, column)` position of [offset] in [text].
+({int line, int column}) lineColumnAt(String text, int offset) {
+  final clamped = offset.clamp(0, text.length);
+  var line = 1;
+  var column = 1;
+  for (var i = 0; i < clamped; i++) {
+    if (text.codeUnitAt(i) == 0x0A) {
+      line++;
+      column = 1;
+    } else {
+      column++;
+    }
+  }
+  return (line: line, column: column);
+}
+
+/// Finds all non-overlapping occurrences of [query] in [text].
+List<({int start, int end})> findTextMatches(
+  String text,
+  String query, {
+  bool caseSensitive = false,
+}) {
+  if (query.isEmpty) return const [];
+  final haystack = caseSensitive ? text : text.toLowerCase();
+  final needle = caseSensitive ? query : query.toLowerCase();
+  final matches = <({int start, int end})>[];
+  var from = 0;
+  while (from <= haystack.length - needle.length) {
+    final idx = haystack.indexOf(needle, from);
+    if (idx < 0) break;
+    matches.add((start: idx, end: idx + needle.length));
+    from = idx + needle.length;
+  }
+  return matches;
+}
+
+/// Toggles `// ` line comments on every line intersecting
+/// `[selectionStart, selectionEnd]` and returns the updated buffer and
+/// selection range.
+({String text, int selectionStart, int selectionEnd})
+computeToggleLineCommentEdit(
+  String text,
+  int selectionStart,
+  int selectionEnd,
+) {
+  final start = selectionStart.clamp(0, text.length);
+  final end = selectionEnd.clamp(start, text.length);
+  final lineStart = start == 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+  final effectiveEnd = end > start && text.codeUnitAt(end - 1) == 0x0A
+      ? end - 1
+      : end;
+  final nextNewline = text.indexOf('\n', effectiveEnd);
+  final blockEnd = nextNewline < 0 ? text.length : nextNewline;
+  final lines = text.substring(lineStart, blockEnd).split('\n');
+
+  var hasNonBlank = false;
+  var allCommented = true;
+  int? minIndent;
+  for (final line in lines) {
+    final trimmedLeft = line.trimLeft();
+    if (trimmedLeft.isEmpty) continue;
+    hasNonBlank = true;
+    final indent = line.length - trimmedLeft.length;
+    if (minIndent == null || indent < minIndent) {
+      minIndent = indent;
+    }
+    if (!trimmedLeft.startsWith('//')) {
+      allCommented = false;
+    }
+  }
+
+  final uncomment = hasNonBlank && allCommented;
+  final insertAt = minIndent ?? 0;
+  var nextStart = start;
+  var nextEnd = end;
+  var cursor = lineStart;
+  final updated = <String>[];
+
+  for (final line in lines) {
+    if (uncomment) {
+      final trimmedLeft = line.trimLeft();
+      if (trimmedLeft.startsWith('//')) {
+        final indent = line.length - trimmedLeft.length;
+        final removeLen = trimmedLeft.startsWith('// ') ? 3 : 2;
+        updated.add(
+          '${line.substring(0, indent)}${line.substring(indent + removeLen)}',
+        );
+        final removeStart = cursor + indent;
+        if (start > removeStart) {
+          nextStart -= math.min(removeLen, start - removeStart);
+        }
+        if (end > removeStart) {
+          nextEnd -= math.min(removeLen, end - removeStart);
+        }
+      } else {
+        updated.add(line);
+      }
+    } else if (hasNonBlank && line.trim().isEmpty) {
+      updated.add(line);
+    } else {
+      final at = math.min(insertAt, line.length);
+      updated.add('${line.substring(0, at)}// ${line.substring(at)}');
+      final insertPos = cursor + at;
+      if (start >= insertPos) nextStart += 3;
+      if (end >= insertPos) nextEnd += 3;
+    }
+    cursor += line.length + 1;
+  }
+
+  final replaced = updated.join('\n');
+  final updatedText =
+      '${text.substring(0, lineStart)}$replaced${text.substring(blockEnd)}';
+  return (
+    text: updatedText,
+    selectionStart: nextStart.clamp(0, updatedText.length),
+    selectionEnd: nextEnd.clamp(
+      nextStart.clamp(0, updatedText.length),
+      updatedText.length,
+    ),
+  );
+}

@@ -331,7 +331,32 @@ extension _WorkbenchInspector on _WorkbenchApp {
 
     _linterOutput.onClick.listen((event) {
       final target = event.target as Element?;
-      final card = target?.closest('[data-owner]');
+      if (target == null) return;
+      final fixBtn = target.closest('[data-lint-fix]');
+      if (fixBtn != null) {
+        if (fixBtn.getAttribute('data-lint-fix') == 'remove-unused') {
+          _refactorRemoveUnused();
+        }
+        return;
+      }
+      final jumpBtn = target.closest('[data-jump-start][data-jump-end]');
+      if (jumpBtn != null) {
+        final start = int.tryParse(
+          jumpBtn.getAttribute('data-jump-start') ?? '',
+        );
+        final end = int.tryParse(jumpBtn.getAttribute('data-jump-end') ?? '');
+        final line =
+            int.tryParse(jumpBtn.getAttribute('data-jump-line') ?? '') ?? 0;
+        final rule = jumpBtn.getAttribute('data-rule');
+        if (rule != null) {
+          _selectRule(rule, revealInEditor: false, focusEditorRule: false);
+        }
+        if (start != null && end != null) {
+          _jumpToEditorSpan(start, end, line);
+          return;
+        }
+      }
+      final card = target.closest('[data-owner]');
       final owner = card?.getAttribute('data-owner');
       if (owner != null) _selectRule(owner);
     });
@@ -400,6 +425,7 @@ extension _WorkbenchInspector on _WorkbenchApp {
 
     _wireTestsEvents();
     _wireImportExportEvents();
+    _wireFindBarEvents();
 
     document.addEventListener(
       'click',
@@ -440,6 +466,22 @@ extension _WorkbenchInspector on _WorkbenchApp {
         final mod = event.metaKey || event.ctrlKey;
         if (mod && !event.altKey && !hasOpenDialog) {
           final key = event.key.toLowerCase();
+          if (key == 'f' && !event.shiftKey && !event.altKey) {
+            event.preventDefault();
+            _openFindBar(showReplace: false);
+            return;
+          }
+          if ((key == 'f' && event.altKey) ||
+              (key == 'h' && !event.shiftKey && !event.altKey)) {
+            event.preventDefault();
+            _openFindBar(showReplace: true);
+            return;
+          }
+          if (key == '/' && !event.shiftKey && !event.altKey && !inOtherInput) {
+            event.preventDefault();
+            _toggleEditorLineComment();
+            return;
+          }
           if (key == 's') {
             event.preventDefault();
             if (_savedName == null) {
@@ -559,9 +601,13 @@ extension _WorkbenchInspector on _WorkbenchApp {
       ((Event raw) => _handleEditorKeydown(raw as KeyboardEvent)).toJS,
     );
 
-    _grammarEditor.onInput.listen((_) => _scheduleEditorRecompileAfterEdit());
+    _grammarEditor.onInput.listen((_) {
+      _updateCursorPositionStatus();
+      _scheduleEditorRecompileAfterEdit();
+    });
 
     void syncRuleFromCursor() {
+      _updateCursorPositionStatus();
       final rule = _ruleAtEditorCursor();
       if (rule != null && rule != _selectedRule) {
         _selectRule(rule, revealInEditor: false);
@@ -593,6 +639,23 @@ extension _WorkbenchInspector on _WorkbenchApp {
     });
 
     _ruleFilter.onInput.listen((_) {
+      _dirtyRuleList = false;
+      _renderRuleList();
+    });
+    _addRuleBtn.onClick.listen((_) => _addNewProductionRule());
+    _ruleFilterChips.onClick.listen((event) {
+      final btn = (event.target as Element?)?.closest('[data-rule-filter]');
+      final kind = btn?.getAttribute('data-rule-filter');
+      if (kind == null) return;
+      _ruleFilterKind = kind;
+      final buttons = _ruleFilterChips.querySelectorAll('[data-rule-filter]');
+      for (var i = 0; i < buttons.length; i++) {
+        final b = buttons.item(i) as Element;
+        b.setAttribute(
+          'aria-pressed',
+          b.getAttribute('data-rule-filter') == kind ? 'true' : 'false',
+        );
+      }
       _dirtyRuleList = false;
       _renderRuleList();
     });
@@ -880,10 +943,20 @@ extension _WorkbenchInspector on _WorkbenchApp {
     final depGraph = _depGraph;
     if (model == null || compiled == null || depGraph == null) return;
     final query = _ruleFilter.value.trim().toLowerCase();
-    final filtered = model.rules
-        .where((r) => query.isEmpty || r.name.toLowerCase().contains(query))
-        .toList();
-    _ruleCount.textContent = '${filtered.length}';
+    final filtered = model.rules.where((r) {
+      if (query.isNotEmpty && !r.name.toLowerCase().contains(query)) {
+        return false;
+      }
+      return switch (_ruleFilterKind) {
+        'problems' => compiled.ruleLintCount(r.name) > 0,
+        'cycles' => depGraph.cycleRules.contains(r.name),
+        'unused' => depGraph.unreachableRules.contains(r.name),
+        _ => true,
+      };
+    }).toList();
+    _ruleCount.textContent = _ruleFilterKind == 'all' && query.isEmpty
+        ? '${filtered.length}'
+        : '${filtered.length}/${model.rules.length}';
 
     final hitCounts = _currentRuleHitCounts();
 
@@ -893,10 +966,16 @@ extension _WorkbenchInspector on _WorkbenchApp {
       final isStart = rule.name == compiled.startRule;
       final isNullable = compiled.isRuleNullable(rule.name);
       final isCycle = depGraph.cycleRules.contains(rule.name);
-      final lintCount = compiled.ruleLintCount(rule.name);
+      final isUnreachable = depGraph.unreachableRules.contains(rule.name);
+      final lintCounts = compiled.ruleLintCounts(rule.name);
+      final lintTotal = lintCounts.errors + lintCounts.warnings;
+      final lintCls = lintCounts.errors > 0 ? 'wb-pill-error' : 'wb-pill-warn';
       final hits = hitCounts[rule.name];
+      final itemCls =
+          'wb-rule-item${isSelected ? ' active' : ''}'
+          '${isUnreachable ? ' wb-rule-unreachable' : ''}';
       html.writeln(
-        '<li class="wb-rule-item${isSelected ? ' active' : ''}" '
+        '<li class="$itemCls" '
         'data-rule="${escapeHtmlAttr(rule.name)}" '
         'title="Click to select · Double-click to rename">'
         '<span class="wb-rule-label">${escapeHtmlText(rule.name)}'
@@ -904,9 +983,10 @@ extension _WorkbenchInspector on _WorkbenchApp {
         '<span class="wb-rule-badges">'
         '${hits != null ? '<span class="wb-pill wb-pill-hits" title="Profile activations">$hits×</span>' : ''}'
         '${isStart ? '<span class="wb-pill wb-pill-start" title="Start rule">S</span>' : ''}'
+        '${isUnreachable ? '<span class="wb-pill" title="Unreachable from start">unused</span>' : ''}'
         '${isNullable ? '<span class="wb-pill wb-pill-null" title="Nullable">ε</span>' : ''}'
         '${isCycle ? '<span class="wb-pill wb-pill-cycle" title="Cyclic">↺</span>' : ''}'
-        '${lintCount > 0 ? '<span class="wb-pill wb-pill-warn" title="Lint issues">$lintCount</span>' : ''}'
+        '${lintTotal > 0 ? '<span class="wb-pill $lintCls" title="Lint issues">$lintTotal</span>' : ''}'
         '</span></li>',
       );
     }
@@ -1146,6 +1226,9 @@ extension _WorkbenchInspector on _WorkbenchApp {
       return;
     }
     final out = StringBuffer();
+    final editorSource = _grammarEditor.value;
+    final defs = _ruleDefinitionsForEditor();
+    final tokens = _tokensForEditor();
     for (final issue in visible) {
       final cls = switch (issue.type) {
         LinterType.error => 'wb-lint-error',
@@ -1153,11 +1236,47 @@ extension _WorkbenchInspector on _WorkbenchApp {
         LinterType.info => 'wb-lint-info',
       };
       final owner = compiled.owningRuleOf(issue.parser);
+      final locs = owner == null
+          ? const <PegSourceLocation>[]
+          : findTerminalTokensInRule(
+              editorSource,
+              owner,
+              describeParser(issue.parser),
+              definitions: defs,
+              tokens: tokens,
+            );
+      final locBuf = StringBuffer();
+      if (locs.isNotEmpty) {
+        final shown = locs.length > 4 ? 4 : locs.length;
+        locBuf.write(' <span class="wb-props-locs">');
+        for (var i = 0; i < shown; i++) {
+          final loc = locs[i];
+          locBuf.write(
+            '<button type="button" class="wb-loc-chip" '
+            'data-rule="${escapeHtmlAttr(owner!)}" '
+            'data-jump-start="${loc.start}" data-jump-end="${loc.end}" '
+            'data-jump-line="${loc.line}" '
+            'title="Jump to line ${loc.line + 1}, col ${loc.column + 1}">'
+            '${loc.line + 1}:${loc.column + 1}</button>',
+          );
+        }
+        if (locs.length > shown) {
+          locBuf.write('<span class="wb-muted">+${locs.length - shown}</span>');
+        }
+        locBuf.write('</span>');
+      }
+      final titleLower = issue.title.toLowerCase();
+      final quickFix =
+          (titleLower.contains('unreachable') || titleLower.contains('unused'))
+          ? ' <button type="button" class="wb-action-link" '
+                'data-lint-fix="remove-unused">Remove unused</button>'
+          : '';
       out.writeln(
         '<div class="wb-lint-item $cls"${owner != null ? ' data-owner="${escapeHtmlAttr(owner)}"' : ''}>'
         '<div class="wb-lint-title">[${escapeHtmlText(issue.type.name.toUpperCase())}] '
         '${escapeHtmlText(issue.title)}'
-        '${owner != null ? ' — <code>${escapeHtmlText(owner)}</code>' : ''}</div>'
+        '${owner != null ? ' — <code>${escapeHtmlText(owner)}</code>' : ''}'
+        '$locBuf$quickFix</div>'
         '<div class="wb-lint-desc">${escapeHtmlText(issue.description)}</div>'
         '</div>',
       );

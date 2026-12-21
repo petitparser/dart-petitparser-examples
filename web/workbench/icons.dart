@@ -188,3 +188,19 @@ const slidersIconSvg =
     '<path d="M2.25 11.5h7M12.75 11.5h1"/>'
     '<circle cx="11" cy="11.5" r="1.5"/>'
     '</svg>';
+
+/// Upward chevron icon for previous search match.
+const arrowUpIconSvg =
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" '
+    'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M3.5 10 8 5.5 12.5 10"/>'
+    '</svg>';
+
+/// Downward chevron icon for next search match.
+const arrowDownIconSvg =
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" '
+    'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M3.5 6 8 10.5 12.5 6"/>'
+    '</svg>';

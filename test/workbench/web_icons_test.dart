@@ -25,6 +25,8 @@ void main() {
     'xSmallIconSvg': xSmallIconSvg,
     'addTestIconSvg': addTestIconSvg,
     'slidersIconSvg': slidersIconSvg,
+    'arrowUpIconSvg': arrowUpIconSvg,
+    'arrowDownIconSvg': arrowDownIconSvg,
   };
 
   test('all icons share consistent accessible 16x16 stroke markup', () {

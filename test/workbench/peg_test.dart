@@ -593,5 +593,17 @@ start = choice / optQuoted / optBlock
       check(() => parsePeg("start = letter %+ ','.trailing()"))
           .throws<ParserException>();
     });
+
+    test(
+      'highlightPegHtml marks rules shadowing built-ins as selectable refs',
+      () {
+        const peg = "newline = '\\n'\nstart = newline eof\n";
+        final html = highlightPegHtml(peg, selectedRule: 'newline');
+        check(html).contains(
+          '<span class="hl-ref hl-ref-selected" data-hl-rule="newline">newline</span>',
+        );
+        check(html).contains('<span class="hl-builtin">eof</span>');
+      },
+    );
   });
 }

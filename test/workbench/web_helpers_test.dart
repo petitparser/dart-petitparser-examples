@@ -214,4 +214,54 @@ void main() {
       },
     );
   });
+
+  group('editor helpers', () {
+    test('lineColumnAt computes 1-based line and column', () {
+      const text = 'abc\ndef\ng';
+      check(lineColumnAt(text, 0)).equals((line: 1, column: 1));
+      check(lineColumnAt(text, 3)).equals((line: 1, column: 4));
+      check(lineColumnAt(text, 4)).equals((line: 2, column: 1));
+      check(lineColumnAt(text, 8)).equals((line: 3, column: 1));
+      check(lineColumnAt(text, 99)).equals((line: 3, column: 2));
+    });
+
+    test(
+      'findTextMatches finds case-insensitive and case-sensitive matches',
+      () {
+        const text = 'foo Foo FOO bar foo';
+        final ci = findTextMatches(text, 'foo');
+        check(ci.length).equals(4);
+        check(ci.first).equals((start: 0, end: 3));
+        check(ci.last).equals((start: 16, end: 19));
+
+        final cs = findTextMatches(text, 'Foo', caseSensitive: true);
+        check(cs.length).equals(1);
+        check(cs.single).equals((start: 4, end: 7));
+
+        check(findTextMatches(text, '')).isEmpty;
+      },
+    );
+
+    test('computeToggleLineCommentEdit comments and uncomments blocks', () {
+      const src = "start = a\n  a = 'x'\n";
+      final commented = computeToggleLineCommentEdit(src, 0, src.length);
+      check(commented.text).equals("// start = a\n//   a = 'x'\n");
+
+      final uncommented = computeToggleLineCommentEdit(
+        commented.text,
+        commented.selectionStart,
+        commented.selectionEnd,
+      );
+      check(uncommented.text).equals(src);
+
+      final single = computeToggleLineCommentEdit(src, 12, 12);
+      check(single.text).equals("start = a\n  // a = 'x'\n");
+      final back = computeToggleLineCommentEdit(
+        single.text,
+        single.selectionStart,
+        single.selectionEnd,
+      );
+      check(back.text).equals(src);
+    });
+  });
 }

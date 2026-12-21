@@ -230,6 +230,40 @@ extension _WorkbenchMenus on _WorkbenchApp {
     );
   }
 
+  void _updateEditMenuState() {
+    _updateUndoRedoButtons();
+    final selected = _selectedRule;
+    final model = _model;
+    final rule = selected == null || model == null
+        ? null
+        : model.ruleByName(selected);
+    _editRenameBtn.disabled = rule == null;
+    final renameLabel = _editRenameBtn.querySelector('span');
+    if (renameLabel != null) {
+      renameLabel.textContent = rule != null
+          ? 'Rename "$selected"'
+          : 'Rename Production';
+    }
+    final canInline =
+        rule != null &&
+        selected != _compiled?.startRule &&
+        rule.parameters.isEmpty;
+    _editInlineBtn.disabled = !canInline;
+    final inlineLabel = _editInlineBtn.querySelector('span');
+    if (inlineLabel != null) {
+      inlineLabel.textContent = canInline
+          ? 'Inline "$selected"'
+          : 'Inline Production';
+    }
+    _editExtractBtn.disabled =
+        _grammarEditor.selectionEnd <= _grammarEditor.selectionStart;
+    final unusedCount = _depGraph?.unreachableRules.length ?? 0;
+    _editRemoveUnusedBtn.disabled = unusedCount == 0;
+    _editRemoveUnusedBtn.textContent = unusedCount > 0
+        ? 'Remove Unused ($unusedCount)'
+        : 'Remove Unused Productions';
+  }
+
   void _wireMenus() {
     _wireMenuKeyboard(
       _menuFilePanel,
@@ -241,7 +275,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
       _menuEditPanel,
       _menuEditBtn,
       isSubmenu: false,
-      beforeOpen: _updateUndoRedoButtons,
+      beforeOpen: _updateEditMenuState,
     );
     _wireMenuKeyboard(
       _menuOpenPanel,
@@ -288,7 +322,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
           openRootMenuAndFocusFirst(
             _menuEditBtn,
             _menuEditPanel,
-            _updateUndoRedoButtons,
+            _updateEditMenuState,
           );
         }
       }).toJS,
@@ -432,6 +466,14 @@ extension _WorkbenchMenus on _WorkbenchApp {
     _editRedoBtn.onClick.listen((_) {
       _closeMenus();
       _redo();
+    });
+    _editFindBtn.onClick.listen((_) {
+      _closeMenus();
+      _openFindBar(showReplace: false);
+    });
+    _editCommentBtn.onClick.listen((_) {
+      _closeMenus();
+      _toggleEditorLineComment();
     });
     _editRenameBtn.onClick.listen((_) {
       _closeMenus();

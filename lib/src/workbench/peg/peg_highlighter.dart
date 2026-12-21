@@ -15,6 +15,10 @@ String highlightPegHtml(
 }) {
   final out = StringBuffer();
   final resolvedTokens = tokens ?? lexPeg(source);
+  final declaredRules = <String>{
+    for (final token in resolvedTokens)
+      if (token.kind == PegTokenKind.ruleDef) token.text(source),
+  };
 
   void emitSpan(String cssClass, int start, int end, {String? ruleAttr}) {
     out
@@ -60,7 +64,15 @@ String highlightPegHtml(
       case PegTokenKind.dotMember:
         emitSpan('hl-modifier', token.start, token.end);
       case PegTokenKind.builtin:
-        emitSpan('hl-builtin', token.start, token.end);
+        final word = token.text(source);
+        if (declaredRules.contains(word)) {
+          final cls = selectedRule != null && word == selectedRule
+              ? 'hl-ref hl-ref-selected'
+              : 'hl-ref';
+          emitSpan(cls, token.start, token.end, ruleAttr: word);
+        } else {
+          emitSpan('hl-builtin', token.start, token.end);
+        }
       case PegTokenKind.namedArg || PegTokenKind.operator:
         emitSpan('hl-op', token.start, token.end);
       case PegTokenKind.ref:

@@ -28,16 +28,317 @@ extension _WorkbenchEditor on _WorkbenchApp {
     for (var i = 0; i < text.length; i++) {
       if (text.codeUnitAt(i) == 0x0A) lines++;
     }
-    if (lines != _lastGutterLineCount) {
-      _lastGutterLineCount = lines;
+    final markers = <int, String>{};
+    final errLine = _syntaxErrorLocation?.line;
+    if (errLine != null && errLine >= 1 && errLine <= lines) {
+      markers[errLine] = 'error';
+    } else {
+      final compiled = _compiled;
+      if (compiled != null) {
+        for (final def in _ruleDefinitionsForEditor()) {
+          final counts = compiled.ruleLintCounts(def.name);
+          final lineNum = def.line + 1;
+          if (counts.errors > 0) {
+            markers[lineNum] = 'error';
+          } else if (counts.warnings > 0 && markers[lineNum] != 'error') {
+            markers[lineNum] = 'warn';
+          }
+        }
+      }
+    }
+    final markerKeys = markers.keys.toList()..sort();
+    final sigBuf = StringBuffer('$lines:');
+    for (final k in markerKeys) {
+      sigBuf.write('$k=${markers[k]},');
+    }
+    final sig = sigBuf.toString();
+    if (sig != _lastGutterSignature) {
+      _lastGutterSignature = sig;
       final buf = StringBuffer();
       for (var i = 1; i <= lines; i++) {
-        if (i > 1) buf.write('\n');
-        buf.write(i);
+        final sev = markers[i];
+        if (sev == 'error') {
+          buf.write(
+            '<div class="wb-gutter-line wb-gutter-error" data-line="$i" '
+            'title="Error on line $i">$i</div>',
+          );
+        } else if (sev == 'warn') {
+          buf.write(
+            '<div class="wb-gutter-line wb-gutter-warn" data-line="$i" '
+            'title="Warning on line $i">$i</div>',
+          );
+        } else {
+          buf.write('<div class="wb-gutter-line" data-line="$i">$i</div>');
+        }
       }
-      _grammarGutter.textContent = buf.toString();
+      _grammarGutter.innerHTML = buf.toString().toJS;
     }
     _grammarGutter.scrollTop = _grammarEditor.scrollTop;
+  }
+
+  void _updateCursorPositionStatus() {
+    final pos = lineColumnAt(
+      _grammarEditor.value,
+      _grammarEditor.selectionStart,
+    );
+    _cursorPosStatus.textContent = 'Ln ${pos.line}, Col ${pos.column}';
+  }
+
+  void _toggleEditorLineComment() {
+    _pushHistoryBeforeEdit();
+    final edit = computeToggleLineCommentEdit(
+      _grammarEditor.value,
+      _grammarEditor.selectionStart,
+      _grammarEditor.selectionEnd,
+    );
+    _grammarEditor.value = edit.text;
+    _grammarEditor.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+    _updateCursorPositionStatus();
+    _scheduleEditorRecompileAfterEdit();
+    _grammarEditor.focus();
+  }
+
+  void _addNewProductionRule() {
+    final model = _model;
+    final existing = {
+      if (model != null)
+        for (final r in model.rules) r.name,
+    };
+    var name = 'rule';
+    var idx = 2;
+    while (existing.contains(name)) {
+      name = 'rule_$idx';
+      idx++;
+    }
+    _pushHistoryBeforeEdit();
+    final current = _grammarEditor.value;
+    final sep = current.isEmpty
+        ? ''
+        : (current.endsWith('\n\n')
+              ? ''
+              : (current.endsWith('\n') ? '\n' : '\n\n'));
+    _grammarEditor.value = '$current$sep$name = \'todo\'\n';
+    _selectedRule = name;
+    _updateHighlightImmediate();
+    _compileFromEditor();
+    _pushHistorySnapshot();
+    _autoSave();
+    _startRenameSelectedRule();
+  }
+
+  void _openFindBar({required bool showReplace}) {
+    _editorFindBar.hidden = false.toJS;
+    if (showReplace) {
+      _editorReplaceRow.hidden = false.toJS;
+      _editorReplaceToggleBtn.setAttribute('aria-pressed', 'true');
+    }
+    final selStart = _grammarEditor.selectionStart;
+    final selEnd = _grammarEditor.selectionEnd;
+    if (selEnd > selStart) {
+      final selected = _grammarEditor.value.substring(selStart, selEnd);
+      if (!selected.contains('\n') && selected.length <= 120) {
+        _editorFindInput.value = selected;
+      }
+    }
+    _refreshFindMatches(jumpNearest: false);
+    _editorFindInput.focus();
+    _editorFindInput.select();
+  }
+
+  void _closeFindBar() {
+    _editorFindBar.hidden = true.toJS;
+    _grammarEditor.focus();
+  }
+
+  void _refreshFindMatches({bool jumpNearest = true}) {
+    final query = _editorFindInput.value;
+    _findMatches = findTextMatches(
+      _grammarEditor.value,
+      query,
+      caseSensitive: _findCaseSensitive,
+    );
+    if (query.isEmpty) {
+      _findActiveIndex = -1;
+      _editorFindCount.textContent = '';
+      return;
+    }
+    if (_findMatches.isEmpty) {
+      _findActiveIndex = -1;
+      _editorFindCount.textContent = '0 results';
+      return;
+    }
+    final caret = _grammarEditor.selectionStart;
+    if (jumpNearest || _findActiveIndex < 0) {
+      var idx = _findMatches.indexWhere((m) => m.start >= caret);
+      if (idx < 0) idx = 0;
+      _findActiveIndex = idx;
+      if (jumpNearest) {
+        _selectFindMatch(idx, focusEditor: false);
+      }
+    } else if (_findActiveIndex >= _findMatches.length) {
+      _findActiveIndex = _findMatches.length - 1;
+    }
+    _editorFindCount.textContent =
+        '${_findActiveIndex + 1}/${_findMatches.length}';
+  }
+
+  void _selectFindMatch(int index, {bool focusEditor = false}) {
+    if (_findMatches.isEmpty) return;
+    _findActiveIndex =
+        ((index % _findMatches.length) + _findMatches.length) %
+        _findMatches.length;
+    final match = _findMatches[_findActiveIndex];
+    _editorFindCount.textContent =
+        '${_findActiveIndex + 1}/${_findMatches.length}';
+    final line = lineColumnAt(_grammarEditor.value, match.start).line - 1;
+    _grammarEditor.setSelectionRange(match.start, match.end);
+    _scrollEditorToLine(line);
+    _updateCursorPositionStatus();
+    if (focusEditor) _grammarEditor.focus();
+  }
+
+  void _replaceCurrentMatch() {
+    if (_findMatches.isEmpty) {
+      _refreshFindMatches(jumpNearest: true);
+      return;
+    }
+    if (_findActiveIndex < 0 || _findActiveIndex >= _findMatches.length) {
+      _selectFindMatch(0);
+      return;
+    }
+    final match = _findMatches[_findActiveIndex];
+    final text = _grammarEditor.value;
+    final replacement = _editorReplaceInput.value;
+    final expected = text.substring(match.start, match.end);
+    final query = _editorFindInput.value;
+    final stillMatches = _findCaseSensitive
+        ? expected == query
+        : expected.toLowerCase() == query.toLowerCase();
+    if (!stillMatches) {
+      _refreshFindMatches(jumpNearest: true);
+      return;
+    }
+    _pushHistoryBeforeEdit();
+    _grammarEditor.value =
+        '${text.substring(0, match.start)}$replacement${text.substring(match.end)}';
+    _grammarEditor.setSelectionRange(
+      match.start,
+      match.start + replacement.length,
+    );
+    _updateHighlightImmediate();
+    _compileFromEditor();
+    _pushHistorySnapshot();
+    _autoSave();
+    _refreshFindMatches(jumpNearest: true);
+  }
+
+  void _replaceAllMatches() {
+    final query = _editorFindInput.value;
+    if (query.isEmpty) return;
+    final text = _grammarEditor.value;
+    final matches = findTextMatches(
+      text,
+      query,
+      caseSensitive: _findCaseSensitive,
+    );
+    if (matches.isEmpty) return;
+    final replacement = _editorReplaceInput.value;
+    final buf = StringBuffer();
+    var cursor = 0;
+    for (final m in matches) {
+      buf.write(text.substring(cursor, m.start));
+      buf.write(replacement);
+      cursor = m.end;
+    }
+    buf.write(text.substring(cursor));
+    _pushHistoryBeforeEdit();
+    _grammarEditor.value = buf.toString();
+    _updateHighlightImmediate();
+    _compileFromEditor();
+    _pushHistorySnapshot();
+    _autoSave();
+    _refreshFindMatches(jumpNearest: false);
+    _showToast(
+      'Replaced ${matches.length} occurrence${matches.length == 1 ? '' : 's'}',
+    );
+  }
+
+  void _wireFindBarEvents() {
+    _editorFindInput.onInput.listen(
+      (_) => _refreshFindMatches(jumpNearest: true),
+    );
+    _editorFindInput.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final e = raw as KeyboardEvent;
+        if (e.key == 'Enter') {
+          e.preventDefault();
+          _selectFindMatch(_findActiveIndex + (e.shiftKey ? -1 : 1));
+        } else if (e.key == 'Escape') {
+          e.preventDefault();
+          _closeFindBar();
+        }
+      }).toJS,
+    );
+    _editorReplaceInput.addEventListener(
+      'keydown',
+      ((Event raw) {
+        final e = raw as KeyboardEvent;
+        if (e.key == 'Enter') {
+          e.preventDefault();
+          if (e.shiftKey) {
+            _replaceAllMatches();
+          } else {
+            _replaceCurrentMatch();
+          }
+        } else if (e.key == 'Escape') {
+          e.preventDefault();
+          _closeFindBar();
+        }
+      }).toJS,
+    );
+    _editorFindCaseBtn.onClick.listen((_) {
+      _findCaseSensitive = !_findCaseSensitive;
+      _editorFindCaseBtn.setAttribute(
+        'aria-pressed',
+        _findCaseSensitive ? 'true' : 'false',
+      );
+      _refreshFindMatches(jumpNearest: true);
+    });
+    _editorFindPrevBtn.onClick.listen(
+      (_) => _selectFindMatch(_findActiveIndex - 1),
+    );
+    _editorFindNextBtn.onClick.listen(
+      (_) => _selectFindMatch(_findActiveIndex + 1),
+    );
+    _editorReplaceToggleBtn.onClick.listen((_) {
+      final show = _editorReplaceRow.hasAttribute('hidden');
+      _editorReplaceRow.hidden = (!show).toJS;
+      _editorReplaceToggleBtn.setAttribute(
+        'aria-pressed',
+        show ? 'true' : 'false',
+      );
+      if (show) _editorReplaceInput.focus();
+    });
+    _editorFindCloseBtn.onClick.listen((_) => _closeFindBar());
+    _editorReplaceOneBtn.onClick.listen((_) => _replaceCurrentMatch());
+    _editorReplaceAllBtn.onClick.listen((_) => _replaceAllMatches());
+
+    _grammarGutter.onClick.listen((event) {
+      final lineEl = (event.target as Element?)?.closest('[data-line]');
+      final lineNum = int.tryParse(lineEl?.getAttribute('data-line') ?? '');
+      if (lineNum == null) return;
+      if (_syntaxErrorLocation?.line == lineNum) {
+        _jumpToSyntaxError();
+        return;
+      }
+      final def = _ruleDefinitionsForEditor()
+          .where((d) => d.line + 1 == lineNum)
+          .firstOrNull;
+      if (def != null) {
+        _selectRule(def.name, revealInEditor: true, focusEditorRule: true);
+      }
+    });
   }
 
   void _scheduleHighlight() {
@@ -179,21 +480,28 @@ extension _WorkbenchEditor on _WorkbenchApp {
     return defs[lo].name;
   }
 
+  void _scrollEditorToLine(int line) {
+    const lineHeight = 20.0;
+    final target = (line * lineHeight - _grammarEditor.clientHeight / 3).clamp(
+      0.0,
+      double.infinity,
+    );
+    _grammarEditor.scrollTop = target;
+    _grammarHighlight.scrollTop = target;
+    _grammarGutter.scrollTop = target;
+  }
+
   void _revealRuleInEditor(String name, {bool focusRule = false}) {
     for (final def in _ruleDefinitionsForEditor()) {
       if (def.name == name) {
-        const lineHeight = 20.0;
-        final target = (def.line * lineHeight - _grammarEditor.clientHeight / 3)
-            .clamp(0.0, double.infinity);
-        _grammarEditor.scrollTop = target;
-        _grammarHighlight.scrollTop = target;
-        _grammarGutter.scrollTop = target;
+        _scrollEditorToLine(def.line);
         if (focusRule) {
           _grammarEditor.focus();
           _grammarEditor.setSelectionRange(
             def.offset,
             def.offset + name.length,
           );
+          _updateCursorPositionStatus();
         }
         break;
       }
@@ -211,19 +519,13 @@ extension _WorkbenchEditor on _WorkbenchApp {
         _model?.ruleByName(selectRuleName) != null) {
       _selectRule(selectRuleName, revealInEditor: true, focusEditorRule: false);
     }
-    const lineHeight = 20.0;
-    final targetY = (line * lineHeight - _grammarEditor.clientHeight / 3).clamp(
-      0.0,
-      double.infinity,
-    );
-    _grammarEditor.scrollTop = targetY;
-    _grammarHighlight.scrollTop = targetY;
-    _grammarGutter.scrollTop = targetY;
+    _scrollEditorToLine(line);
     _grammarEditor.focus();
     final maxLen = _grammarEditor.value.length;
     final s = start.clamp(0, maxLen);
     final e = end.clamp(s, maxLen);
     _grammarEditor.setSelectionRange(s, e);
+    _updateCursorPositionStatus();
   }
 
   void _highlightTerminalInEditor(String ruleName, String terminalLabel) {
