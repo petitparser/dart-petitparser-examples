@@ -303,7 +303,6 @@ final class _WorkbenchApp {
       document.getElementById('inspector-tabs') as HTMLElement;
   final _playgroundTabs =
       document.getElementById('playground-tabs') as HTMLElement;
-  final _exportTabs = document.getElementById('export-tabs') as HTMLElement;
 
   final _lintBadge = document.getElementById('lint-badge') as HTMLElement;
   final _lintFilterError =
@@ -417,14 +416,12 @@ final class _WorkbenchApp {
 
   final _exportDialog =
       document.getElementById('export-dialog') as HTMLDialogElement;
-  final _exportOptionsBar =
-      document.getElementById('export-options-bar') as HTMLElement;
+  final _exportFormat =
+      document.getElementById('export-format') as HTMLSelectElement;
   final _exportOptimized =
       document.getElementById('export-optimized') as HTMLInputElement;
   final _exportIncludeActions =
       document.getElementById('export-include-actions') as HTMLInputElement;
-  final _exportWarning =
-      document.getElementById('export-warning') as HTMLElement;
   final _exportTextarea =
       document.getElementById('export-textarea') as HTMLTextAreaElement;
   final _exportCopyBtn =
@@ -460,7 +457,6 @@ final class _WorkbenchApp {
   String _currentGrammarName = 'Arithmetic';
   String? _savedName;
   String _sourceKind = 'example';
-  String _exportKind = 'dart';
   int _exportRequestToken = 0;
   int _toolsOptRequestToken = 0;
   int _propsOptRequestToken = 0;

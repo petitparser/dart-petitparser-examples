@@ -482,7 +482,6 @@
         <button type="button" class="wb-icon-btn wb-dialog-close" data-close="import-dialog" aria-label="Close">&times;</button>
       </div>
       <div class="wb-dialog-body">
-        <p class="wb-muted">Paste or open PEG/EBNF, Dart <code>GrammarDefinition</code> (including multi-file mixins), RFC 5234 ABNF, ANTLR4 (<code>.g4</code>), or Workbench JSON IR.</p>
         <div class="wb-dialog-controls">
           <label class="wb-inline-label" for="import-format">Format</label>
           <select id="import-format" class="wb-select">
@@ -515,31 +514,28 @@
         <button type="button" class="wb-icon-btn wb-dialog-close" data-close="export-dialog" aria-label="Close">&times;</button>
       </div>
       <div class="wb-dialog-body">
-        <div class="tab-buttons wb-tab-bar wb-export-tabs-grouped" role="tablist" id="export-tabs">
-          <div class="wb-export-group">
-            <span class="wb-export-group-label" aria-hidden="true">Code</span>
-            <button type="button" class="tab-button active" data-export="dart" role="tab" aria-selected="true" tabindex="0">Dart 3</button>
-            <button type="button" class="tab-button" data-export="java" role="tab" aria-selected="false" tabindex="-1">Java</button>
-            <button type="button" class="tab-button" data-export="kotlin" role="tab" aria-selected="false" tabindex="-1">Kotlin</button>
-          </div>
-          <div class="wb-export-group">
-            <span class="wb-export-group-label" aria-hidden="true">Grammar</span>
-            <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false" tabindex="-1">PEG / EBNF</button>
-            <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false" tabindex="-1">JSON IR</button>
-          </div>
-          <div class="wb-export-group">
-            <span class="wb-export-group-label" aria-hidden="true">Diagrams</span>
-            <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false" tabindex="-1">Railroad SVG</button>
-            <button type="button" class="tab-button" data-export="deps-svg" role="tab" aria-selected="false" tabindex="-1">Graph SVG</button>
-            <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false" tabindex="-1">Graphviz DOT</button>
-            <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false" tabindex="-1">Mermaid</button>
-          </div>
-        </div>
-        <div id="export-options-bar" class="wb-dialog-controls">
+        <div class="wb-dialog-controls">
+          <label class="wb-inline-label" for="export-format">Format</label>
+          <select id="export-format" class="wb-select">
+            <optgroup label="Code">
+              <option value="dart">Dart 3</option>
+              <option value="java">Java</option>
+              <option value="kotlin">Kotlin</option>
+            </optgroup>
+            <optgroup label="Grammar">
+              <option value="peg">PEG / EBNF</option>
+              <option value="json">JSON IR</option>
+            </optgroup>
+            <optgroup label="Diagrams">
+              <option value="svg">Railroad SVG</option>
+              <option value="deps-svg">Graph SVG</option>
+              <option value="dot">Graphviz DOT</option>
+              <option value="mermaid">Mermaid</option>
+            </optgroup>
+          </select>
           <label class="checkbox-label wb-checkbox"><input id="export-optimized" type="checkbox"> Use optimized grammar</label>
           <label class="checkbox-label wb-checkbox"><input id="export-include-actions" type="checkbox" checked> Include actions &amp; types</label>
         </div>
-        <div id="export-warning" class="wb-export-warning" hidden></div>
         <textarea id="export-textarea" class="wb-modal-textarea" readonly spellcheck="false"></textarea>
       </div>
       <div class="wb-dialog-footer">

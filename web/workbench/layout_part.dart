@@ -59,6 +59,7 @@ extension _WorkbenchLayout on _WorkbenchApp {
     final minH = math.min(64.0, maxH);
     final clamped = _pgInputHeightPx.clamp(minH, maxH);
     _pgInputWrap.style.setProperty('--wb-pg-input-height', '${clamped}px');
+    _syncEditorOverlay(_pgInput, _pgInputHighlight);
   }
 
   void _applyLayout() {
@@ -114,6 +115,7 @@ extension _WorkbenchLayout on _WorkbenchApp {
         _rightVisible ? 'true' : 'false',
       );
     }
+    _syncEditorOverlay(_grammarEditor, _grammarHighlight);
   }
 
   void _closeMobileDrawer() {

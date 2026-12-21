@@ -352,6 +352,15 @@ extension _WorkbenchEditor on _WorkbenchApp {
     );
   }
 
+  void _syncEditorOverlay(HTMLTextAreaElement input, HTMLElement highlight) {
+    final sbW = input.offsetWidth - input.clientWidth;
+    final sbH = input.offsetHeight - input.clientHeight;
+    highlight.style.width = sbW > 0 ? '${input.clientWidth}px' : '';
+    highlight.style.height = sbH > 0 ? '${input.clientHeight}px' : '';
+    highlight.scrollTop = input.scrollTop;
+    highlight.scrollLeft = input.scrollLeft;
+  }
+
   void _updateHighlightImmediate() {
     final text = _grammarEditor.value;
     if (text != _lastHighlightedSource ||
@@ -359,13 +368,13 @@ extension _WorkbenchEditor on _WorkbenchApp {
       _lastHighlightedSource = text;
       _lastHighlightedRule = _selectedRule;
       final tokens = _tokensForEditor();
+      final tail = text.endsWith('\n') ? ' ' : '';
       _grammarHighlight.innerHTML =
-          '${highlightPegHtml(text, selectedRule: _selectedRule, tokens: tokens)}\n'
+          '${highlightPegHtml(text, selectedRule: _selectedRule, tokens: tokens)}$tail'
               .toJS;
     }
     _updateGutter();
-    _grammarHighlight.scrollTop = _grammarEditor.scrollTop;
-    _grammarHighlight.scrollLeft = _grammarEditor.scrollLeft;
+    _syncEditorOverlay(_grammarEditor, _grammarHighlight);
   }
 
   void _syncHighlightSelectedRule(String? oldRule, String? newRule) {

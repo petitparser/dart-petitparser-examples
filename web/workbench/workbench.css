@@ -1031,10 +1031,15 @@ code.wb-rule-props-name {
 }
 
 .wb-props-locs {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.3rem;
+}
+
+.wb-props-locs .wb-muted {
+  font-size: 1.05rem;
+  font-weight: 500;
 }
 
 .wb-props-snippet {
@@ -1806,10 +1811,18 @@ button.wb-seed-dice:active {
 .wb-lint-info { border-left-color: var(--color-accent); }
 
 .wb-lint-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
   font-weight: 700;
   font-size: 1.25rem;
   color: var(--color-primary);
   margin-bottom: 0.25rem;
+}
+
+.wb-lint-title button.wb-action-link {
+  font-size: 1.05rem;
 }
 
 .wb-lint-desc {
@@ -1838,6 +1851,16 @@ button.wb-seed-dice:active {
 
 .wb-pg-input-wrap:focus-within {
   box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.wb-editor-container .editor-highlight,
+.wb-pg-input-wrap .editor-highlight {
+  overflow: hidden !important;
+}
+
+.wb-pg-input-wrap .editor-highlight,
+.wb-pg-input-wrap .editor-input {
+  overflow-wrap: break-word !important;
 }
 
 .wb-heat {
@@ -2497,10 +2520,6 @@ label.wb-file-btn {
   cursor: pointer;
 }
 
-#export-tabs {
-  margin-bottom: 0.6rem;
-}
-
 .wb-modal-textarea {
   width: 100%;
   height: 30rem;
@@ -2913,19 +2932,6 @@ button.wb-find-case-btn[aria-pressed="true"] {
   min-width: 4.8rem;
 }
 
-/* --- Export Warning Banner --- */
-.wb-export-warning {
-  flex: none;
-  margin-bottom: 0.8rem;
-  padding: 0.6rem 0.9rem;
-  border: 1px solid #f0c36d;
-  border-radius: 4px;
-  background: #fff8eb;
-  color: #8a5300;
-  font-size: 1.2rem;
-  line-height: 1.4;
-}
-
 /* --- Dialog Text Input --- */
 input.wb-dialog-input {
   display: block;
@@ -3270,46 +3276,6 @@ button.wb-filter-chip:hover {
   justify-content: space-between;
   gap: 0.8rem;
   margin: 0;
-}
-
-/* --- Categorized Export Dialog Tabs --- */
-.wb-export-tabs-grouped {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.5rem 0.65rem;
-}
-
-.wb-export-group {
-  display: inline-grid;
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
-  align-items: center;
-  column-gap: 0.05rem;
-  padding: 0.15rem 0.2rem 0;
-  border-radius: 4px;
-  background: #f8fafc;
-  border: 1px solid var(--color-border-light);
-}
-
-.wb-export-group-label {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  font-family: var(--font-sans);
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-muted);
-  padding: 0.05rem 0.35rem 0.1rem;
-}
-
-.wb-export-tabs-grouped .wb-export-group > .tab-button {
-  grid-row: 2;
-  display: inline-flex;
-  align-items: center;
-  padding: 0.45rem 0.68rem;
-  font-size: 1.15rem;
 }
 
 /* --- Collapsible Optimizer Railroad Diff --- */

@@ -14,6 +14,7 @@ extension _WorkbenchImportExport on _WorkbenchApp {
 
     _importApplyBtn.onClick.listen((_) => unawaited(_applyImport()));
 
+    _exportFormat.onChange.listen((_) => unawaited(_refreshExportModal()));
     _exportOptimized.onChange.listen((_) => unawaited(_refreshExportModal()));
     _exportIncludeActions.onChange.listen(
       (_) => unawaited(_refreshExportModal()),
@@ -28,7 +29,8 @@ extension _WorkbenchImportExport on _WorkbenchApp {
       );
     });
     _exportDownloadBtn.onClick.listen((_) {
-      final (ext, mime) = switch (_exportKind) {
+      final kind = _exportFormat.value;
+      final (ext, mime) = switch (kind) {
         'dart' => ('dart', 'text/plain'),
         'java' => ('java', 'text/x-java-source'),
         'kotlin' => ('kt', 'text/x-kotlin'),
@@ -39,7 +41,7 @@ extension _WorkbenchImportExport on _WorkbenchApp {
         'mermaid' => ('mmd', 'text/plain'),
         _ => ('txt', 'text/plain'),
       };
-      final baseName = switch (_exportKind) {
+      final baseName = switch (kind) {
         'java' || 'kotlin' => _model?.resolveClassName() ?? _currentGrammarName,
         'deps-svg' => '${_currentGrammarName}_graph',
         _ => _currentGrammarName,
@@ -171,24 +173,12 @@ extension _WorkbenchImportExport on _WorkbenchApp {
     final dg = _depGraph;
     if (model == null || dg == null) return;
     final token = ++_exportRequestToken;
-    _exportDownloadBtn.hidden = false.toJS;
-    _exportWarning.hidden = true.toJS;
+    final kind = _exportFormat.value;
     final isCodeExport =
-        _exportKind == 'dart' ||
-        _exportKind == 'java' ||
-        _exportKind == 'kotlin' ||
-        _exportKind == 'peg';
-    final supportsOptimized =
-        isCodeExport ||
-        _exportKind == 'json' ||
-        _exportKind == 'svg' ||
-        _exportKind == 'deps-svg' ||
-        _exportKind == 'dot' ||
-        _exportKind == 'mermaid';
-    _exportOptionsBar.hidden = (!supportsOptimized).toJS;
+        kind == 'dart' || kind == 'java' || kind == 'kotlin' || kind == 'peg';
     (_exportIncludeActions.parentElement as HTMLElement?)?.hidden =
         (!isCodeExport).toJS;
-    final useOptimized = supportsOptimized && _exportOptimized.checked;
+    final useOptimized = _exportOptimized.checked;
     final includeActions = _exportIncludeActions.checked;
 
     final targetModel = useOptimized
@@ -201,7 +191,7 @@ extension _WorkbenchImportExport on _WorkbenchApp {
 
     try {
       final output = await exportGrammarAsync(
-        kind: _exportKind,
+        kind: kind,
         model: model,
         targetModel: targetModel,
         depGraph: targetDepGraph,

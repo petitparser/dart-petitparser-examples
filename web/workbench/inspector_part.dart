@@ -88,6 +88,9 @@ extension _WorkbenchInspector on _WorkbenchApp {
       p.classList.toggle('active', p.getAttribute('data-panel') == name);
     }
     _flushActiveInspectorTab();
+    if (name == 'playground') {
+      _syncEditorOverlay(_pgInput, _pgInputHighlight);
+    }
   }
 
   void _activatePlaygroundTab(String name) {
@@ -108,18 +111,6 @@ extension _WorkbenchInspector on _WorkbenchApp {
       }
     } else {
       _playgroundViews.renderSubtabIfDirty(name);
-    }
-  }
-
-  void _openExportTab(String kind, {bool? optimized}) {
-    _exportKind = kind;
-    if (optimized != null) {
-      _exportOptimized.checked = optimized;
-    }
-    syncTablistRovingTabindex(_exportTabs, 'data-export', kind);
-    unawaited(_refreshExportModal());
-    if (!_exportDialog.open) {
-      _exportDialog.showModal();
     }
   }
 
@@ -152,16 +143,6 @@ extension _WorkbenchInspector on _WorkbenchApp {
     wireTablistKeyboard(_playgroundTabs, (tab) {
       final name = tab.getAttribute('data-subtab');
       if (name != null) _activatePlaygroundTab(name);
-    });
-
-    _exportTabs.onClick.listen((event) {
-      final btn = (event.target as Element?)?.closest('[data-export]');
-      final kind = btn?.getAttribute('data-export');
-      if (kind != null) _openExportTab(kind);
-    });
-    wireTablistKeyboard(_exportTabs, (tab) {
-      final kind = tab.getAttribute('data-export');
-      if (kind != null) _openExportTab(kind);
     });
 
     _propsTabs.onClick.listen((event) {
@@ -591,8 +572,7 @@ extension _WorkbenchInspector on _WorkbenchApp {
     );
 
     _grammarEditor.onScroll.listen((_) {
-      _grammarHighlight.scrollTop = _grammarEditor.scrollTop;
-      _grammarHighlight.scrollLeft = _grammarEditor.scrollLeft;
+      _syncEditorOverlay(_grammarEditor, _grammarHighlight);
       _grammarGutter.scrollTop = _grammarEditor.scrollTop;
     });
 
@@ -769,8 +749,7 @@ extension _WorkbenchInspector on _WorkbenchApp {
     }
     _pgHeatmapToggle.onChange.listen((_) => _updatePlaygroundHeatmap());
     _pgInput.onScroll.listen((_) {
-      _pgInputHighlight.scrollTop = _pgInput.scrollTop;
-      _pgInputHighlight.scrollLeft = _pgInput.scrollLeft;
+      _syncEditorOverlay(_pgInput, _pgInputHighlight);
     });
     _pgInput.onInput.listen((_) {
       _renderPlainPlaygroundInput();
@@ -868,22 +847,23 @@ extension _WorkbenchInspector on _WorkbenchApp {
   }
 
   void _renderPlainPlaygroundInput() {
-    _pgInputHighlight.innerHTML = '${escapeHtmlText(_pgInput.value)}\n'.toJS;
-    _pgInputHighlight.scrollTop = _pgInput.scrollTop;
-    _pgInputHighlight.scrollLeft = _pgInput.scrollLeft;
+    final text = _pgInput.value;
+    final tail = text.endsWith('\n') ? ' ' : '';
+    _pgInputHighlight.innerHTML = '${escapeHtmlText(text)}$tail'.toJS;
+    _syncEditorOverlay(_pgInput, _pgInputHighlight);
   }
 
   void _updatePlaygroundHeatmap() {
     final text = _pgInput.value;
+    final tail = text.endsWith('\n') ? ' ' : '';
     final hits = _lastPlayground?.positionHits;
     if (_pgHeatmapToggle.checked && hits != null && hits.isNotEmpty) {
       _pgInputHighlight.innerHTML =
-          '${renderBacktrackHeatmapHtml(text, hits)}\n'.toJS;
+          '${renderBacktrackHeatmapHtml(text, hits)}$tail'.toJS;
     } else {
-      _pgInputHighlight.innerHTML = '${escapeHtmlText(text)}\n'.toJS;
+      _pgInputHighlight.innerHTML = '${escapeHtmlText(text)}$tail'.toJS;
     }
-    _pgInputHighlight.scrollTop = _pgInput.scrollTop;
-    _pgInputHighlight.scrollLeft = _pgInput.scrollLeft;
+    _syncEditorOverlay(_pgInput, _pgInputHighlight);
   }
 
   void _renderDiagnostics(List<GrammarDiagnostic> diagnostics) {
@@ -1256,16 +1236,17 @@ extension _WorkbenchInspector on _WorkbenchApp {
       final locBuf = StringBuffer();
       if (locs.isNotEmpty) {
         final shown = locs.length > 4 ? 4 : locs.length;
-        locBuf.write(' <span class="wb-props-locs">');
+        locBuf.write('<span class="wb-props-locs">');
         for (var i = 0; i < shown; i++) {
           final loc = locs[i];
+          final label = 'L${loc.line + 1}:${loc.column + 1}';
           locBuf.write(
-            '<button type="button" class="wb-loc-chip" '
+            '<button type="button" class="wb-loc-btn" '
             'data-rule="${escapeHtmlAttr(owner!)}" '
             'data-jump-start="${loc.start}" data-jump-end="${loc.end}" '
             'data-jump-line="${loc.line}" '
-            'title="Jump to line ${loc.line + 1}, col ${loc.column + 1}">'
-            '${loc.line + 1}:${loc.column + 1}</button>',
+            'title="${escapeHtmlAttr('Jump to $label: ${loc.snippet}')}">'
+            '$label</button>',
           );
         }
         if (locs.length > shown) {
@@ -1276,14 +1257,15 @@ extension _WorkbenchInspector on _WorkbenchApp {
       final titleLower = issue.title.toLowerCase();
       final quickFix =
           (titleLower.contains('unreachable') || titleLower.contains('unused'))
-          ? ' <button type="button" class="wb-action-link" '
+          ? '<button type="button" class="wb-action-link" '
                 'data-lint-fix="remove-unused">Remove unused</button>'
           : '';
       out.writeln(
         '<div class="wb-lint-item $cls"${owner != null ? ' data-owner="${escapeHtmlAttr(owner)}"' : ''}>'
-        '<div class="wb-lint-title">[${escapeHtmlText(issue.type.name.toUpperCase())}] '
+        '<div class="wb-lint-title">'
+        '<span class="wb-lint-heading">[${escapeHtmlText(issue.type.name.toUpperCase())}] '
         '${escapeHtmlText(issue.title)}'
-        '${owner != null ? ' — <code>${escapeHtmlText(owner)}</code>' : ''}'
+        '${owner != null ? ' — <code>${escapeHtmlText(owner)}</code>' : ''}</span>'
         '$locBuf$quickFix</div>'
         '<div class="wb-lint-desc">${escapeHtmlText(issue.description)}</div>'
         '</div>',
