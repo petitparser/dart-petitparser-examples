@@ -565,6 +565,9 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
   Parser<GrammarExpr Function(GrammarExpr)> dotOp() => [
     ref0(pickOp),
     ref0(permuteOp),
+    ref0(optionalWithOp),
+    ref0(failureJoinerOp),
+    ref0(trailingOp),
     ref0(castActionOp),
     ref0(mapActionOp),
     ref0(whereActionOp),
@@ -572,6 +575,78 @@ class PegGrammarDefinition extends GrammarDefinition<GrammarModel> {
     ref0(stringRepeatOp),
     ref0(modifierOp),
   ].toChoiceParser().skip(before: seq2(ref0(hidden), char('.')));
+
+  /// `.optionalWith { ... }` or `.optionalWith(...)`.
+  Parser<GrammarExpr Function(GrammarExpr)> optionalWithOp() =>
+      seq2(
+            string('optionalWith')
+                .skip(after: ref0(identBoundary))
+                .skip(after: ref0(hws)),
+            [
+              ref0(codeBlock),
+              seq3(
+                ref1(hiddenTok, char('(')),
+                ref1(hiddenTok, ref0(codeValue)),
+                seq2(ref1(hiddenTok, char(',')).optional(), char(')')),
+              ).map3((_, code, _) => code),
+            ].toChoiceParser(),
+          )
+          .skip(after: ref0(hws))
+          .map2(
+            (_, code) =>
+                (GrammarExpr e) => OptionalExpr(e, defaultValue: code),
+          );
+
+  /// `.failureJoiner(selectLast | selectFirst | selectFarthest | selectFarthestJoined)`.
+  Parser<GrammarExpr Function(GrammarExpr)> failureJoinerOp() =>
+      seq2(
+            string('failureJoiner').skip(after: ref0(identBoundary)),
+            seq3(
+              ref1(hiddenTok, char('(')),
+              ref1(
+                hiddenTok,
+                [
+                  string('selectFarthestJoined')
+                      .map((_) => ChoiceFailureJoiner.selectFarthestJoined),
+                  string('selectFarthest')
+                      .map((_) => ChoiceFailureJoiner.selectFarthest),
+                  string('selectFirst')
+                      .map((_) => ChoiceFailureJoiner.selectFirst),
+                  string('selectLast')
+                      .map((_) => ChoiceFailureJoiner.selectLast),
+                ].toChoiceParser().skip(after: ref0(identBoundary)),
+              ),
+              char(')'),
+            ).map3((_, joiner, _) => joiner),
+          )
+          .skip(after: ref0(hws))
+          .map2(
+            (_, joiner) =>
+                (GrammarExpr e) => e is ChoiceExpr
+                ? ChoiceExpr(e.children, failureJoiner: joiner)
+                : ChoiceExpr([e], failureJoiner: joiner),
+          );
+
+  /// `.trailing()` marks a [SeparatedExpr] as accepting an optional trailing
+  /// separator after its last element.
+  Parser<GrammarExpr Function(GrammarExpr)> trailingOp() =>
+      seq2(
+            string('trailing').skip(after: ref0(identBoundary)),
+            seq2(ref1(hiddenTok, char('(')), char(')')),
+          )
+          .skip(after: ref0(hws))
+          .map(
+            (_) =>
+                (GrammarExpr e) => e is SeparatedExpr
+                ? SeparatedExpr(
+                    e.element,
+                    e.separator,
+                    min: e.min,
+                    max: e.max,
+                    optionalSeparatorAtEnd: true,
+                  )
+                : e,
+          );
 
   Parser<GrammarExpr Function(GrammarExpr)> pickOp() =>
       seq2(

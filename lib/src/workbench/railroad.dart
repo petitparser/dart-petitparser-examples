@@ -437,15 +437,19 @@ _Box _layoutExpr(GrammarExpr expr) {
       :final separator,
       :final min,
       :final max,
+      :final optionalSeparatorAtEnd,
     ):
       final elemBox = _layoutExpr(element);
       final sepBox = _layoutExpr(separator);
-      final badge = switch ((min, max)) {
+      final baseBadge = switch ((min, max)) {
         (0, null) || (1, null) => null,
         (final n, final m) when n == m => '×$n',
         (final n, null) => '≥$n',
         (final n, final m) => '$n..$m',
       };
+      final badge = optionalSeparatorAtEnd
+          ? (baseBadge == null ? 'opt. trailing' : '$baseBadge · opt. trailing')
+          : baseBadge;
       var looped = _wrapLoop(elemBox, separator: sepBox, badge: badge);
       if (min == 0) {
         looped = _wrapOptionalBypass(looped);

@@ -374,7 +374,7 @@ class EdgeDefinition extends GrammarDefinition<String> {
           .equals(model.copyWith(diagnostics: const []));
 
       final exported = exportDartGrammar(reparsed);
-      check(exported).contains(r".optional().map(($v) => $v ?? '0')");
+      check(exported).contains(".optionalWith('0')");
       check(exported).contains("epsilon().constant('none')");
       check(exported).contains("any().skip(before: string('end').not())");
       check(exported).contains('.skip(before: ');

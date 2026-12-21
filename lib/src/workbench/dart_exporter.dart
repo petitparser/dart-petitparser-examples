@@ -885,10 +885,13 @@ String _emitExpr(
       }
       return '[${items.join(', ')}].toSequenceParser()';
 
-    case ChoiceExpr(:final children):
+    case ChoiceExpr(:final children, :final failureJoiner):
       final items = children.map((c) => sub(c, listSeq: listSequence)).toList();
       if (items.isEmpty) return "failure(message: 'empty choice')";
       if (items.length == 1) return items.first;
+      if (failureJoiner != ChoiceFailureJoiner.selectLast) {
+        return '[${items.join(', ')}].toChoiceParser(failureJoiner: ${failureJoiner.name})';
+      }
       return '[${items.join(', ')}].toChoiceParser()';
 
     case RepeatExpr(
@@ -946,16 +949,37 @@ String _emitExpr(
       :final separator,
       :final min,
       :final max,
+      :final optionalSeparatorAtEnd,
     ):
       final elem = sub(element);
       final sep = sub(separator);
-      if (min == 0 && max == null) return '$elem.starSeparated($sep)';
-      if (min == 1 && max == null) return '$elem.plusSeparated($sep)';
-      final maxCode = max?.toString() ?? 'unbounded';
-      return '$elem.repeatSeparated($sep, $min, $maxCode)';
+      final String baseCode;
+      if (min == 0 && max == null) {
+        baseCode = '$elem.starSeparated($sep)';
+      } else if (min == 1 && max == null) {
+        baseCode = '$elem.plusSeparated($sep)';
+      } else if (max != null && min == max && min > 0) {
+        baseCode = '$elem.timesSeparated($sep, $min)';
+      } else {
+        final maxCode = max?.toString() ?? 'unbounded';
+        baseCode = '$elem.repeatSeparated($sep, $min, $maxCode)';
+      }
+      return optionalSeparatorAtEnd
+          ? '$baseCode.skip(after: $sep.optional())'
+          : baseCode;
 
-    case OptionalExpr(:final child):
-      return '${sub(child)}.optional()';
+    case OptionalExpr(:final child, :final defaultValue):
+      final inner = sub(child);
+      if (defaultValue != null && defaultValue.trim().isNotEmpty) {
+        if (emitLiveActions) {
+          return '$inner.optionalWith(${defaultValue.trim()})';
+        }
+        if (emitForeignComments) {
+          final safe = sanitizeBlockComment(defaultValue.trim());
+          return '$inner.optional() /* $foreignLang .optionalWith { $safe } */';
+        }
+      }
+      return '$inner.optional()';
 
     case LookaheadExpr(:final child, :final positive):
       final inner = sub(child);

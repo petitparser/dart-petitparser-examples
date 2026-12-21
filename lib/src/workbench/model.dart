@@ -604,6 +604,21 @@ enum GrammarModifier {
   label,
 }
 
+/// Failure join strategy for [ChoiceExpr] when all alternatives fail.
+enum ChoiceFailureJoiner {
+  /// Report the failure from the last alternative (PetitParser default).
+  selectLast,
+
+  /// Report the failure from the first alternative.
+  selectFirst,
+
+  /// Report the failure that progressed farthest into the input.
+  selectFarthest,
+
+  /// Report joined messages for failures at the farthest input position.
+  selectFarthestJoined,
+}
+
 /// Host-language semantic action kind for [ActionExpr].
 enum ActionKind {
   /// Value transformation (`.map(...)` or `.map2(...)`..`.map9(...)`).
@@ -664,10 +679,15 @@ sealed class GrammarExpr {
         for (final c in _reqList(json, 'children'))
           GrammarExpr.fromJson(_reqMap(c, 'sequence child')),
       ]),
-      'choice' => ChoiceExpr([
-        for (final c in _reqList(json, 'children'))
-          GrammarExpr.fromJson(_reqMap(c, 'choice child')),
-      ]),
+      'choice' => ChoiceExpr(
+        [
+          for (final c in _reqList(json, 'children'))
+            GrammarExpr.fromJson(_reqMap(c, 'choice child')),
+        ],
+        failureJoiner: json['failureJoiner'] != null
+            ? _reqEnum(ChoiceFailureJoiner.values, json, 'failureJoiner')
+            : ChoiceFailureJoiner.selectLast,
+      ),
       'repeat' => RepeatExpr(
         GrammarExpr.fromJson(_reqMap(json['child'], 'repeat child')),
         _reqInt(json, 'min'),
@@ -686,9 +706,12 @@ sealed class GrammarExpr {
         GrammarExpr.fromJson(_reqMap(json['separator'], 'separated separator')),
         min: _optInt(json, 'min') ?? 0,
         max: _optInt(json, 'max'),
+        optionalSeparatorAtEnd:
+            _optBool(json, 'optionalSeparatorAtEnd') ?? false,
       ),
       'optional' => OptionalExpr(
         GrammarExpr.fromJson(_reqMap(json['child'], 'optional child')),
+        defaultValue: _optString(json, 'defaultValue'),
       ),
       'lookahead' => LookaheadExpr(
         GrammarExpr.fromJson(_reqMap(json['child'], 'lookahead child')),
@@ -969,10 +992,16 @@ final class SequenceExpr extends GrammarExpr {
 /// An ordered PEG choice (`a / b / ...`).
 final class ChoiceExpr extends GrammarExpr {
   /// Creates a [ChoiceExpr].
-  const new(this.children);
+  const new(
+    this.children, {
+    this.failureJoiner = ChoiceFailureJoiner.selectLast,
+  });
 
   /// Ordered choice alternatives.
   final List<GrammarExpr> children;
+
+  /// Strategy used to pick or combine failures when every alternative fails.
+  final ChoiceFailureJoiner failureJoiner;
 
   @override
   Iterable<GrammarExpr> get childExpressions => children;
@@ -980,25 +1009,32 @@ final class ChoiceExpr extends GrammarExpr {
   @override
   GrammarExpr mapChildren(GrammarExpr Function(GrammarExpr child) transform) {
     final next = _mapExprList(children, transform);
-    return next == null ? this : ChoiceExpr(next);
+    return next == null ? this : ChoiceExpr(next, failureJoiner: failureJoiner);
   }
 
   @override
   Map<String, Object?> toJson() => {
     'type': 'choice',
     'children': [for (final c in children) c.toJson()],
+    if (failureJoiner != ChoiceFailureJoiner.selectLast)
+      'failureJoiner': failureJoiner.name,
   };
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is ChoiceExpr && _exprListEq.equals(children, other.children);
+      other is ChoiceExpr &&
+          failureJoiner == other.failureJoiner &&
+          _exprListEq.equals(children, other.children);
 
   @override
-  int get hashCode => Object.hash(ChoiceExpr, _exprListEq.hash(children));
+  int get hashCode =>
+      Object.hash(ChoiceExpr, failureJoiner, _exprListEq.hash(children));
 
   @override
-  String toString() => children.join(' / ');
+  String toString() => failureJoiner == ChoiceFailureJoiner.selectLast
+      ? children.join(' / ')
+      : '(${children.join(' / ')}).failureJoiner(${failureJoiner.name})';
 }
 
 /// A repeated expression with minimum, optional maximum, mode, and optional
@@ -1106,7 +1142,13 @@ final class RepeatExpr extends GrammarExpr {
 /// A separated list repetition (`element % separator`).
 final class SeparatedExpr extends GrammarExpr {
   /// Creates a [SeparatedExpr].
-  const new(this.element, this.separator, {this.min = 0, this.max});
+  const new(
+    this.element,
+    this.separator, {
+    this.min = 0,
+    this.max,
+    this.optionalSeparatorAtEnd = false,
+  });
 
   /// Element parser.
   final GrammarExpr element;
@@ -1120,6 +1162,9 @@ final class SeparatedExpr extends GrammarExpr {
   /// Maximum element count, or `null` for unbounded.
   final int? max;
 
+  /// Whether an optional trailing separator is allowed after the last element.
+  final bool optionalSeparatorAtEnd;
+
   @override
   Iterable<GrammarExpr> get childExpressions => [element, separator];
 
@@ -1130,7 +1175,13 @@ final class SeparatedExpr extends GrammarExpr {
     if (identical(nextElem, element) && identical(nextSep, separator)) {
       return this;
     }
-    return SeparatedExpr(nextElem, nextSep, min: min, max: max);
+    return SeparatedExpr(
+      nextElem,
+      nextSep,
+      min: min,
+      max: max,
+      optionalSeparatorAtEnd: optionalSeparatorAtEnd,
+    );
   }
 
   @override
@@ -1140,6 +1191,7 @@ final class SeparatedExpr extends GrammarExpr {
     'separator': separator.toJson(),
     if (min != 0) 'min': min,
     if (max != null) 'max': max,
+    if (optionalSeparatorAtEnd) 'optionalSeparatorAtEnd': true,
   };
 
   @override
@@ -1149,22 +1201,29 @@ final class SeparatedExpr extends GrammarExpr {
           element == other.element &&
           separator == other.separator &&
           min == other.min &&
-          max == other.max;
+          max == other.max &&
+          optionalSeparatorAtEnd == other.optionalSeparatorAtEnd;
 
   @override
-  int get hashCode => Object.hash(element, separator, min, max);
+  int get hashCode =>
+      Object.hash(element, separator, min, max, optionalSeparatorAtEnd);
 
   @override
-  String toString() => '$element % $separator';
+  String toString() => optionalSeparatorAtEnd
+      ? '($element % $separator).trailing()'
+      : '$element % $separator';
 }
 
-/// An optional expression (`expr?`).
+/// An optional expression (`expr?` or `expr.optionalWith { value }`).
 final class OptionalExpr extends GrammarExpr {
   /// Creates an [OptionalExpr].
-  const new(this.child);
+  const new(this.child, {this.defaultValue});
 
   /// Optional sub-expression.
   final GrammarExpr child;
+
+  /// Optional host-language default value expression (`.optionalWith`).
+  final String? defaultValue;
 
   @override
   Iterable<GrammarExpr> get childExpressions => [child];
@@ -1172,24 +1231,32 @@ final class OptionalExpr extends GrammarExpr {
   @override
   GrammarExpr mapChildren(GrammarExpr Function(GrammarExpr child) transform) {
     final nextChild = transform(child);
-    return identical(nextChild, child) ? this : OptionalExpr(nextChild);
+    return identical(nextChild, child)
+        ? this
+        : OptionalExpr(nextChild, defaultValue: defaultValue);
   }
 
   @override
   Map<String, Object?> toJson() => {
     'type': 'optional',
     'child': child.toJson(),
+    if (defaultValue != null) 'defaultValue': defaultValue,
   };
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is OptionalExpr && child == other.child;
+      identical(this, other) ||
+      other is OptionalExpr &&
+          child == other.child &&
+          defaultValue == other.defaultValue;
 
   @override
-  int get hashCode => Object.hash(OptionalExpr, child);
+  int get hashCode => Object.hash(OptionalExpr, child, defaultValue);
 
   @override
-  String toString() => '$child?';
+  String toString() => defaultValue == null
+      ? '$child?'
+      : '$child.optionalWith { $defaultValue }';
 }
 
 /// A zero-width positive (`&expr`) or negative (`!expr`) lookahead predicate.

@@ -382,7 +382,16 @@ final class _ParserDecompiler {
 
     if (node is ChoiceParser) {
       final items = [for (final child in node.children) convertNode(child)];
-      return items.length == 1 ? items.first : ChoiceExpr(items);
+      final joiner = identical(node.failureJoiner, selectFirst)
+          ? ChoiceFailureJoiner.selectFirst
+          : identical(node.failureJoiner, selectFarthest)
+          ? ChoiceFailureJoiner.selectFarthest
+          : identical(node.failureJoiner, selectFarthestJoined)
+          ? ChoiceFailureJoiner.selectFarthestJoined
+          : ChoiceFailureJoiner.selectLast;
+      return items.length == 1
+          ? items.first
+          : ChoiceExpr(items, failureJoiner: joiner);
     }
 
     if (node is SequentialParser) {

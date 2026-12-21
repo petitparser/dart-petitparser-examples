@@ -1653,7 +1653,22 @@ final class DartExprImporter {
       return sub(receiver);
     }
 
+    ChoiceFailureJoiner parseFailureJoiner(ExpressionNode? node) {
+      final name = switch (node) {
+        IdentifierNode(:final name) => name,
+        PropertyAccessNode(:final propertyName) => propertyName,
+        _ => null,
+      };
+      return switch (name) {
+        'selectFirst' => ChoiceFailureJoiner.selectFirst,
+        'selectFarthest' => ChoiceFailureJoiner.selectFarthest,
+        'selectFarthestJoined' => ChoiceFailureJoiner.selectFarthestJoined,
+        _ => ChoiceFailureJoiner.selectLast,
+      };
+    }
+
     if (method == 'toChoiceParser') {
+      final joiner = parseFailureJoiner(namedArg('failureJoiner')?.value);
       if (receiver is CollectionLiteralNode) {
         return ChoiceExpr(
           _convertCollection(
@@ -1668,6 +1683,7 @@ final class DartExprImporter {
             extraRules,
             inlineDepth,
           ),
+          failureJoiner: joiner,
         );
       }
       var choiceSource = receiver;
@@ -1690,7 +1706,7 @@ final class DartExprImporter {
             (mapper.name == 'string' || mapper.name == 'char')) {
           return ChoiceExpr([
             for (final item in items) StringLiteralExpr(item),
-          ]);
+          ], failureJoiner: joiner);
         }
       }
     }
@@ -1752,10 +1768,9 @@ final class DartExprImporter {
       case 'optionalWith':
         final defaultNode = posArgs.firstOrNull?.value;
         if (defaultNode == null) return OptionalExpr(base);
-        return ActionExpr(
-          OptionalExpr(base),
-          ActionKind.map,
-          formatDefaultValueMap(defaultNode),
+        return OptionalExpr(
+          base,
+          defaultValue: printDartExpression(defaultNode),
         );
       case 'times':
         final count = posArgs.isEmpty
@@ -1847,6 +1862,14 @@ final class DartExprImporter {
             ? const StringLiteralExpr(',')
             : sub(posArgs.first.value);
         return SeparatedExpr(base, sep, min: 1);
+      case 'timesSeparated':
+        final sep = posArgs.isEmpty
+            ? const StringLiteralExpr(',')
+            : sub(posArgs.first.value);
+        final count = posArgs.length < 2
+            ? 1
+            : (_evalInt(posArgs[1].value, ruleName: ruleName) ?? 1);
+        return SeparatedExpr(base, sep, min: count, max: count);
       case 'repeatSeparated':
         final sep = posArgs.isEmpty
             ? const StringLiteralExpr(',')
@@ -1930,10 +1953,16 @@ final class DartExprImporter {
       case 'or':
         if (posArgs.isEmpty) return base;
         final next = sub(posArgs.first.value);
+        final joinerNode = namedArg('failureJoiner')?.value;
+        final joiner = joinerNode != null
+            ? parseFailureJoiner(joinerNode)
+            : (base is ChoiceExpr
+                  ? base.failureJoiner
+                  : ChoiceFailureJoiner.selectLast);
         return ChoiceExpr([
           if (base is ChoiceExpr) ...base.children else base,
           next,
-        ]);
+        ], failureJoiner: joiner);
       case 'pick':
         final idxNode = posArgs.firstOrNull?.value;
         final idx = idxNode == null

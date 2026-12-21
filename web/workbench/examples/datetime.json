@@ -1,5 +1,20 @@
 {
   "name": "Rfc3339DateTime",
   "grammar": "// RFC 3339 Internet Date and Time\ngrammar Rfc3339DateTime\n\nstart = date_time eof\ndate_time = full_date [tT] full_time\nfull_date = date_fullyear '-' date_month '-' date_mday\ndate_fullyear = digit{4}\ndate_month = digit{2}\ndate_mday = digit{2}\nfull_time = partial_time time_offset\npartial_time = time_hour ':' time_minute ':' time_second time_secfrac?\ntime_hour = digit{2}\ntime_minute = digit{2}\ntime_second = digit{2}\ntime_secfrac = '.' digit+\ntime_offset = [zZ] / time_numoffset\ntime_numoffset = ('+' / '-') time_hour ':' time_minute\n",
-  "input": "2026-12-20T14:32:09.250Z"
+  "input": "2026-12-20T14:32:09.250Z",
+  "testCases": [
+    {
+      "name": "UTC timestamp",
+      "input": "2026-12-20T14:32:09.250Z"
+    },
+    {
+      "name": "Offset timestamp",
+      "input": "2026-06-15T09:00:00+02:00"
+    },
+    {
+      "name": "Invalid month separator",
+      "input": "2026/12/20 14:32",
+      "shouldPass": false
+    }
+  ]
 }

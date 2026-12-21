@@ -4,7 +4,9 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart';
 
-export 'helpers.dart' show sanitizeDownloadFilename;
+import 'helpers.dart';
+
+export 'helpers.dart' show GrammarTestCase, sanitizeDownloadFilename;
 
 const _storageKey = 'petitparser_workbench_grammars_v1';
 const _activeStorageKey = 'petitparser_workbench_active_v1';
@@ -20,6 +22,7 @@ final class SavedDraft {
     required this.displayName,
     required this.sourceKind,
     required this.updatedAt,
+    this.testCases = const [],
   });
 
   final String grammar;
@@ -27,6 +30,7 @@ final class SavedDraft {
   final String displayName;
   final String sourceKind;
   final int updatedAt;
+  final List<GrammarTestCase> testCases;
 }
 
 /// A grammar + sample input entry persisted in `localStorage`.
@@ -35,16 +39,20 @@ final class SavedEntry {
     required this.grammar,
     required this.input,
     required this.updatedAt,
+    this.testCases = const [],
   });
 
   final String grammar;
   final String input;
   final int updatedAt;
+  final List<GrammarTestCase> testCases;
 
   Map<String, Object?> toJson() => {
     'grammar': grammar,
     'input': input,
     'updatedAt': updatedAt,
+    if (testCases.isNotEmpty)
+      'testCases': [for (final tc in testCases) tc.toJson()],
   };
 }
 
@@ -147,6 +155,7 @@ Map<String, SavedEntry> readSavedEntries() {
             grammar: g,
             input: i is String ? i : '',
             updatedAt: t is int ? t : 0,
+            testCases: parseTestCasesJson(val['testCases']),
           );
         }
       }
@@ -214,6 +223,7 @@ SavedDraft? readDraft() {
           ? sourceKind
           : 'unsaved',
       updatedAt: updatedAt is int ? updatedAt : 0,
+      testCases: parseTestCasesJson(decoded['testCases']),
     );
   } on Object {
     return null;
@@ -231,6 +241,8 @@ void writeDraft(SavedDraft draft) {
         'displayName': draft.displayName,
         'sourceKind': draft.sourceKind,
         'updatedAt': draft.updatedAt,
+        if (draft.testCases.isNotEmpty)
+          'testCases': [for (final tc in draft.testCases) tc.toJson()],
       }),
     );
   } on Object {

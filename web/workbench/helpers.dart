@@ -1,5 +1,95 @@
 import 'dart:math' as math;
 
+/// A saved positive or negative Playground test case attached to a grammar.
+final class GrammarTestCase {
+  /// Creates a [GrammarTestCase].
+  const new({
+    required this.name,
+    required this.input,
+    this.shouldPass = true,
+    this.ruleName,
+  });
+
+  /// Short human-readable label for this test case.
+  final String name;
+
+  /// Sample input string to parse.
+  final String input;
+
+  /// Whether parsing [input] is expected to succeed (`true`) or fail (`false`).
+  final bool shouldPass;
+
+  /// Optional production rule name overriding the grammar start rule.
+  final String? ruleName;
+
+  /// Serializes this test case to a JSON-compatible map.
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'input': input,
+    if (!shouldPass) 'shouldPass': false,
+    if (ruleName != null && ruleName!.isNotEmpty) 'ruleName': ruleName,
+  };
+
+  /// Deserializes a [GrammarTestCase] from a JSON map.
+  factory fromJson(Map<String, Object?> json) {
+    final rawName = json['name'];
+    final rawInput = json['input'];
+    final rawShouldPass = json['shouldPass'];
+    final rawRule = json['ruleName'];
+    return GrammarTestCase(
+      name: rawName is String && rawName.trim().isNotEmpty
+          ? rawName.trim()
+          : 'Test',
+      input: rawInput is String ? rawInput : '',
+      shouldPass: rawShouldPass is bool ? rawShouldPass : true,
+      ruleName: rawRule is String && rawRule.trim().isNotEmpty
+          ? rawRule.trim()
+          : null,
+    );
+  }
+
+  /// Returns a copy with updated fields.
+  GrammarTestCase copyWith({
+    String? name,
+    String? input,
+    bool? shouldPass,
+    String? ruleName,
+  }) => GrammarTestCase(
+    name: name ?? this.name,
+    input: input ?? this.input,
+    shouldPass: shouldPass ?? this.shouldPass,
+    ruleName: ruleName ?? this.ruleName,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GrammarTestCase &&
+          name == other.name &&
+          input == other.input &&
+          shouldPass == other.shouldPass &&
+          ruleName == other.ruleName;
+
+  @override
+  int get hashCode => Object.hash(name, input, shouldPass, ruleName);
+}
+
+/// Parses a JSON array of [GrammarTestCase] maps, skipping malformed entries.
+List<GrammarTestCase> parseTestCasesJson(Object? raw) {
+  if (raw is! List) return const [];
+  final out = <GrammarTestCase>[];
+  for (final item in raw) {
+    if (item is Map) {
+      final typed = <String, Object?>{
+        for (final entry in item.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      };
+      out.add(GrammarTestCase.fromJson(typed));
+    }
+  }
+  return out;
+}
+
 final _pegHeaderPattern = RegExp(
   r'^\s*(?:grammar\s+(?:[A-Za-z_][A-Za-z0-9_-]*\s*)?\(|grammar\s+[A-Za-z_][A-Za-z0-9_-]*\s*(?:$|//|/\*)|header\s*\{|member\s*\{)',
   multiLine: true,

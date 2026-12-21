@@ -405,6 +405,15 @@ extension _WorkbenchMenus on _WorkbenchApp {
       _setGrammarIdentity(null, displayName: 'Untitled', sourceKind: 'new');
       _grammarEditor.value = newStarterGrammar;
       _pgInput.value = '42';
+      _testCases = [
+        const GrammarTestCase(name: 'Sample digits', input: '42'),
+        const GrammarTestCase(
+          name: 'Invalid letters',
+          input: 'abc',
+          shouldPass: false,
+        ),
+      ];
+      _testResults = {};
       _compileFromEditor(name: _currentGrammarName, autoScopeRailroad: true);
       _autoSave();
       _pushHistorySnapshot();
@@ -431,6 +440,10 @@ extension _WorkbenchMenus on _WorkbenchApp {
     _editInlineBtn.onClick.listen((_) {
       _closeMenus();
       _refactorInlineSelectedRule();
+    });
+    _editExtractBtn.onClick.listen((_) {
+      _closeMenus();
+      _openExtractDialog();
     });
     _editRemoveUnusedBtn.onClick.listen((_) {
       _closeMenus();
@@ -490,6 +503,8 @@ extension _WorkbenchMenus on _WorkbenchApp {
         _setGrammarIdentity(name);
         _grammarEditor.value = entry.grammar;
         _pgInput.value = entry.input;
+        _testCases = List<GrammarTestCase>.of(entry.testCases);
+        _testResults = {};
         _compileFromEditor(name: name, autoScopeRailroad: true);
         _pushHistorySnapshot();
         _showToast('Opened "$name"');
@@ -617,6 +632,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
       grammar: _grammarEditor.value,
       input: _pgInput.value,
       updatedAt: DateTime.now().millisecondsSinceEpoch,
+      testCases: _testCases,
     );
     if (!writeSavedEntries(entries)) {
       _saveAsError.hidden = false.toJS;
@@ -707,6 +723,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
       grammar: _grammarEditor.value,
       input: _pgInput.value,
       updatedAt: DateTime.now().millisecondsSinceEpoch,
+      testCases: _testCases,
     );
     if (!writeSavedEntries(entries)) {
       _showToast('Could not save to Local Storage');
@@ -730,6 +747,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
           displayName: _currentGrammarName,
           sourceKind: _sourceKind,
           updatedAt: now,
+          testCases: _testCases,
         ),
       );
       _updateSavePill();
@@ -740,6 +758,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
       grammar: _grammarEditor.value,
       input: _pgInput.value,
       updatedAt: now,
+      testCases: _testCases,
     );
     if (writeSavedEntries(entries)) {
       writeActiveSavedName(name);
@@ -795,6 +814,8 @@ extension _WorkbenchMenus on _WorkbenchApp {
       );
       _grammarEditor.value = loaded.grammar;
       _pgInput.value = loaded.input;
+      _testCases = List<GrammarTestCase>.of(loaded.testCases);
+      _testResults = {};
       _compileFromEditor(name: _currentGrammarName, autoScopeRailroad: true);
       _autoSave();
       _showToast('Loaded ${meta.title}');

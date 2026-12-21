@@ -255,6 +255,7 @@ extension _WorkbenchEditor on _WorkbenchApp {
     selectedRule: _selectedRule,
     selectionStart: _grammarEditor.selectionStart,
     selectionEnd: _grammarEditor.selectionEnd,
+    testCases: List<GrammarTestCase>.of(_testCases),
   );
 
   void _resetHistory() {
@@ -327,6 +328,8 @@ extension _WorkbenchEditor on _WorkbenchApp {
     );
     _grammarEditor.value = snap.grammar;
     _pgInput.value = snap.input;
+    _testCases = List<GrammarTestCase>.of(snap.testCases);
+    _testResults = {};
     _selectedRule = snap.selectedRule;
     _updateHighlightImmediate();
     _compileFromEditor(name: snap.grammarName);
@@ -524,5 +527,63 @@ extension _WorkbenchEditor on _WorkbenchApp {
     _pushHistorySnapshot();
     _autoSave();
     _showToast('Formatted grammar');
+  }
+
+  void _wireExtractDialog() {
+    _extractConfirmBtn.onClick.listen((_) => _submitExtractProduction());
+    _extractNameInput.addEventListener(
+      'keydown',
+      ((Event raw) {
+        if ((raw as KeyboardEvent).key == 'Enter') {
+          raw.preventDefault();
+          _submitExtractProduction();
+        }
+      }).toJS,
+    );
+  }
+
+  void _openExtractDialog() {
+    final start = _grammarEditor.selectionStart;
+    final end = _grammarEditor.selectionEnd;
+    final selected = _grammarEditor.value.substring(start, end).trim();
+    if (selected.isEmpty) {
+      _showToast('Select a sub-expression in the editor to extract');
+      return;
+    }
+    _pendingExtractRange = (start, end);
+    _extractPreview.textContent = selected;
+    _extractNameInput.value = '';
+    _extractError.hidden = true.toJS;
+    _extractDialog.showModal();
+    _extractNameInput.focus();
+  }
+
+  void _submitExtractProduction() {
+    final range = _pendingExtractRange;
+    if (range == null) return;
+    final newName = _extractNameInput.value.trim();
+    try {
+      final updated = extractProductionInPeg(
+        _grammarEditor.value,
+        range.$1,
+        range.$2,
+        newName,
+      );
+      _extractError.hidden = true.toJS;
+      if (_extractDialog.open) _extractDialog.close();
+      _pushHistoryBeforeEdit();
+      _selectedRule = newName;
+      _grammarEditor.value = updated;
+      _updateHighlightImmediate();
+      _compileFromEditor();
+      _pushHistorySnapshot();
+      _autoSave();
+      _revealRuleInEditor(newName, focusRule: true);
+      _showToast('Extracted production "$newName"');
+    } on ArgumentError catch (e) {
+      _extractError.hidden = false.toJS;
+      _extractError.textContent =
+          e.message?.toString() ?? 'Could not extract production.';
+    }
   }
 }

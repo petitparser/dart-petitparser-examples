@@ -429,5 +429,27 @@ start = 'a'.where({ true }, message: 'bad */ msg').constant { 1 }.callCC { x }
         check(parseDart(code).declarations).isNotEmpty;
       },
     );
+
+    test(
+      'exports failureJoiner, optionalWith, timesSeparated, and trailing',
+      () {
+        const peg = '''
+grammar IrExt(dart)
+choice = ('ab' / 'ac').failureJoiner(selectFarthest)
+opt = digit.optionalWith { '0' }
+fixed = letter %{2} ','
+list = (letter %+ ',').trailing()
+start = choice / opt / fixed / list
+''';
+        final code = exportDartGrammar(parsePeg(peg));
+        check(code).contains('toChoiceParser(failureJoiner: selectFarthest)');
+        check(code).contains(".optionalWith('0')");
+        check(code).contains(".timesSeparated(char(','), 2)");
+        check(code).contains(
+          ".plusSeparated(char(',')).skip(after: char(',').optional())",
+        );
+        check(parseDart(code).declarations).isNotEmpty;
+      },
+    );
   });
 }

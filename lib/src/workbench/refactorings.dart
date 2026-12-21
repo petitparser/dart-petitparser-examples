@@ -1,5 +1,8 @@
+import 'package:petitparser/petitparser.dart';
+
 import 'dependency_graph.dart';
 import 'model.dart';
+import 'peg/peg_grammar.dart';
 import 'peg/peg_lexer.dart';
 
 final _productionNamePattern = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_-]*$');
@@ -278,6 +281,117 @@ GrammarModel sortProductions(GrammarModel model) {
     });
   return model.copyWith(rules: sorted);
 }
+
+/// Extracts the PEG expression selected in `[selectionStart, selectionEnd)` of
+/// [source] into a new production named [newRuleName].
+///
+/// Validates [newRuleName], checks that the selection lies strictly inside an
+/// enclosing rule's body and parses as a valid standalone PEG expression,
+/// forwards any formal parameters of the enclosing rule referenced by the
+/// selection, replaces the selection with a call to [newRuleName], and inserts
+/// the new rule declaration immediately after the enclosing rule block.
+///
+/// Throws [ArgumentError] on invalid names, duplicates, selections outside a
+/// rule body, or invalid PEG expressions.
+String extractProductionInPeg(
+  String source,
+  int selectionStart,
+  int selectionEnd,
+  String newRuleName,
+) {
+  final validationError = validateProductionName(newRuleName);
+  if (validationError != null) {
+    throw ArgumentError.value(newRuleName, 'newRuleName', validationError);
+  }
+  final maxLen = source.length;
+  var start = selectionStart.clamp(0, maxLen);
+  var end = selectionEnd.clamp(start, maxLen);
+  while (start < end && _isWsCodeUnit(source.codeUnitAt(start))) {
+    start++;
+  }
+  while (end > start && _isWsCodeUnit(source.codeUnitAt(end - 1))) {
+    end--;
+  }
+  if (start == end) {
+    throw ArgumentError('Select a PEG expression before extracting.');
+  }
+
+  final defs = scanPegRuleDefinitions(source);
+  if (defs.any((d) => d.name == newRuleName)) {
+    throw ArgumentError.value(
+      newRuleName,
+      'newRuleName',
+      'A production named "$newRuleName" already exists.',
+    );
+  }
+
+  var enclosingIdx = -1;
+  for (var i = 0; i < defs.length; i++) {
+    final ruleStart = defs[i].offset;
+    final ruleEnd = i + 1 < defs.length ? defs[i + 1].offset : source.length;
+    if (start >= ruleStart && end <= ruleEnd) {
+      enclosingIdx = i;
+      break;
+    }
+  }
+  if (enclosingIdx < 0) {
+    throw ArgumentError('Selection must be inside a production rule body.');
+  }
+
+  final enclosingDef = defs[enclosingIdx];
+  final ruleEnd = enclosingIdx + 1 < defs.length
+      ? defs[enclosingIdx + 1].offset
+      : source.length;
+  final ruleSlice = source.substring(enclosingDef.offset, ruleEnd);
+  final ruleTokens = lexPeg(ruleSlice);
+  final assignTok = ruleTokens
+      .where((t) => t.kind == PegTokenKind.assign)
+      .firstOrNull;
+  if (assignTok == null || start < enclosingDef.offset + assignTok.end) {
+    throw ArgumentError('Selection must be strictly after the rule "=".');
+  }
+
+  final selectedExpr = source.substring(start, end);
+  try {
+    parsePeg('$newRuleName = $selectedExpr');
+  } on ParserException catch (error) {
+    throw ArgumentError(
+      'Selected text is not a valid PEG expression: ${error.message}',
+    );
+  }
+
+  final forwardedParams = <String>[];
+  if (enclosingDef.params.isNotEmpty) {
+    final seen = <String>{};
+    for (final tok in lexPeg(selectedExpr)) {
+      if (tok.kind == PegTokenKind.ref) {
+        final name = tok.text(selectedExpr);
+        if (enclosingDef.params.contains(name) && seen.add(name)) {
+          forwardedParams.add(name);
+        }
+      }
+    }
+  }
+
+  final paramSuffix = forwardedParams.isEmpty
+      ? ''
+      : '(${forwardedParams.join(', ')})';
+  final callSite = '$newRuleName$paramSuffix';
+  final newRuleDecl = '$newRuleName$paramSuffix = $selectedExpr';
+
+  final beforeInsert =
+      '${source.substring(0, start)}$callSite${source.substring(end, ruleEnd)}';
+  final afterInsert = source.substring(ruleEnd);
+  final trimmedBefore = beforeInsert.replaceFirst(RegExp(r'\s+$'), '');
+  if (afterInsert.isEmpty) {
+    return '$trimmedBefore\n$newRuleDecl\n';
+  }
+  final normalizedAfter = afterInsert.replaceFirst(RegExp(r'^\s+'), '');
+  return '$trimmedBefore\n$newRuleDecl\n\n$normalizedAfter';
+}
+
+bool _isWsCodeUnit(int code) =>
+    code == 0x20 || code == 0x09 || code == 0x0A || code == 0x0D;
 
 GrammarExpr _renameExprRefs(
   GrammarExpr expr, {

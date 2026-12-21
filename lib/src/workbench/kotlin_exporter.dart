@@ -502,7 +502,7 @@ String _emitKotlinExpr(
       imports.add('org.petitparser.core.parser.combinator.seqOf');
       return 'seqOf(${items.join(', ')})';
 
-    case ChoiceExpr(:final children):
+    case ChoiceExpr(:final children, :final failureJoiner):
       final items = children.map((c) => sub(c, listSeq: listSequence)).toList();
       if (items.isEmpty) {
         imports.add('org.petitparser.core.parser.misc.failure');
@@ -510,7 +510,10 @@ String _emitKotlinExpr(
       }
       if (items.length == 1) return items.first;
       imports.add('org.petitparser.core.parser.combinator.or');
-      return 'or(${items.join(', ')})';
+      final joinerComment = failureJoiner == ChoiceFailureJoiner.selectLast
+          ? ''
+          : ' /* failureJoiner: ${failureJoiner.name} */';
+      return 'or(${items.join(', ')})$joinerComment';
 
     case RepeatExpr(
       :final child,
@@ -587,28 +590,47 @@ String _emitKotlinExpr(
       :final separator,
       :final min,
       :final max,
+      :final optionalSeparatorAtEnd,
     ):
       final elem = sub(element);
       final sep = sub(separator);
+      String baseCode;
       if (min == 0 && max == null) {
         imports.add('org.petitparser.core.parser.repeater.starSeparated');
-        return '$elem.starSeparated($sep)';
-      }
-      if (min == 1 && max == null) {
+        baseCode = '$elem.starSeparated($sep)';
+      } else if (min == 1 && max == null) {
         imports.add('org.petitparser.core.parser.repeater.plusSeparated');
-        return '$elem.plusSeparated($sep)';
-      }
-      if (max != null && min == max) {
+        baseCode = '$elem.plusSeparated($sep)';
+      } else if (max != null && min == max) {
         imports.add('org.petitparser.core.parser.repeater.timesSeparated');
-        return '$elem.timesSeparated($sep, $min)';
+        baseCode = '$elem.timesSeparated($sep, $min)';
+      } else {
+        imports.add('org.petitparser.core.parser.repeater.repeatSeparated');
+        final maxCode = max?.toString() ?? 'Int.MAX_VALUE';
+        baseCode = '$elem.repeatSeparated($sep, $min, $maxCode)';
       }
-      imports.add('org.petitparser.core.parser.repeater.repeatSeparated');
-      final maxCode = max?.toString() ?? 'Int.MAX_VALUE';
-      return '$elem.repeatSeparated($sep, $min, $maxCode)';
+      if (optionalSeparatorAtEnd) {
+        imports.add('org.petitparser.core.parser.combinator.optional');
+        imports.add('org.petitparser.core.parser.combinator.skip');
+        return '$baseCode.skip(after = $sep.optional())';
+      }
+      return baseCode;
 
-    case OptionalExpr(:final child):
+    case OptionalExpr(:final child, :final defaultValue):
       imports.add('org.petitparser.core.parser.combinator.optional');
-      return '${sub(child)}.optional()';
+      final inner = sub(child);
+      if (defaultValue != null && defaultValue.trim().isNotEmpty) {
+        if (emitLiveActions) {
+          return '$inner.optionalWith(${defaultValue.trim()})';
+        }
+        if (emitForeignComments) {
+          final safe = _sanitizeKotlinDocLine(
+            defaultValue.trim().replaceAll('\r\n', ' ').replaceAll('\n', ' '),
+          );
+          return '$inner.optional() /* $foreignLang .optionalWith { $safe } */';
+        }
+      }
+      return '$inner.optional()';
 
     case LookaheadExpr(:final child, :final positive):
       final inner = sub(child);

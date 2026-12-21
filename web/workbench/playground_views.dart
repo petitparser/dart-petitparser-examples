@@ -49,6 +49,8 @@ final class PlaygroundViews {
   String _profileSortBy = 'time';
   bool showProfileBadges = true;
   bool _astTreeMode = true;
+  String _traceFilterQuery = '';
+  bool _traceFailuresOnly = false;
 
   final Set<String> _dirtySubtabs = {
     'result',
@@ -65,6 +67,8 @@ final class PlaygroundViews {
   void wireDelegatedEvents() {
     pgResult.onClick.listen(_handleResultClick);
     pgTrace.onClick.listen(_handleTraceClick);
+    pgTrace.onInput.listen(_handleTraceFilterInput);
+    pgTrace.onChange.listen(_handleTraceFilterChange);
     pgDiagnose.onClick.listen(_handleDiagnoseClick);
     pgProfile.onClick.listen(_handleProfileClick);
     pgProfile.onChange.listen(_handleProfileChange);
@@ -547,6 +551,80 @@ final class PlaygroundViews {
     }
   }
 
+  void _handleTraceFilterInput(Event event) {
+    final target = event.target as Element?;
+    if (target?.id == 'trace-filter-input') {
+      _traceFilterQuery = (target as HTMLInputElement).value
+          .trim()
+          .toLowerCase();
+      _applyTraceFilter();
+    }
+  }
+
+  void _handleTraceFilterChange(Event event) {
+    final target = event.target as Element?;
+    if (target?.id == 'trace-failures-only') {
+      _traceFailuresOnly = (target as HTMLInputElement).checked;
+      _applyTraceFilter();
+    }
+  }
+
+  void _applyTraceFilter() {
+    final filtering = _traceFilterQuery.isNotEmpty || _traceFailuresOnly;
+    final total = _result?.traceEntries.length ?? 0;
+    var matchedCount = 0;
+
+    bool visit(HTMLElement li) {
+      final row = li.querySelector(':scope > .wb-trace-row') as HTMLElement?;
+      final ok = row?.getAttribute('data-ok') == '1';
+      final rowText = (row?.textContent ?? '').toLowerCase();
+      final matchesSelf =
+          (!_traceFailuresOnly || !ok) &&
+          (_traceFilterQuery.isEmpty || rowText.contains(_traceFilterQuery));
+
+      final childList = li.querySelector(':scope > .wb-trace-children');
+      var anyChildVisible = false;
+      if (childList != null) {
+        final children = childList.querySelectorAll(':scope > .wb-trace-node');
+        for (var i = 0; i < children.length; i++) {
+          if (visit(children.item(i) as HTMLElement)) {
+            anyChildVisible = true;
+          }
+        }
+      }
+
+      final visible = !filtering || matchesSelf || anyChildVisible;
+      li.classList.toggle('wb-trace-hidden', !visible);
+      li.classList.toggle('wb-trace-match-highlight', filtering && matchesSelf);
+      if (filtering && anyChildVisible) {
+        li.classList.remove('collapsed');
+        final toggle = li.querySelector(
+          ':scope > .wb-trace-row > .wb-trace-toggle',
+        );
+        if (toggle != null) {
+          toggle.textContent = '▾';
+          toggle.setAttribute('aria-expanded', 'true');
+        }
+      }
+      if (matchesSelf) matchedCount++;
+      return visible;
+    }
+
+    final tree = pgTrace.querySelector('.wb-trace-tree');
+    if (tree != null) {
+      final roots = tree.querySelectorAll(':scope > .wb-trace-node');
+      for (var i = 0; i < roots.length; i++) {
+        visit(roots.item(i) as HTMLElement);
+      }
+    }
+    final countEl = pgTrace.querySelector('#trace-count');
+    if (countEl != null) {
+      countEl.textContent = filtering
+          ? '$matchedCount / $total event(s)'
+          : '$total event(s)';
+    }
+  }
+
   void _renderCollapsibleTrace(PlaygroundResult result) {
     _activeTraceRow = null;
     if (result.traceTree.isEmpty) {
@@ -559,9 +637,15 @@ final class PlaygroundViews {
     final out = StringBuffer()
       ..writeln(
         '<div class="wb-trace-toolbar">'
+        '<input id="trace-filter-input" type="search" class="wb-trace-filter" '
+        'placeholder="Filter trace…" value="${escapeHtmlAttr(_traceFilterQuery)}" '
+        'aria-label="Filter trace events">'
+        '<label class="checkbox-label wb-checkbox">'
+        '<input id="trace-failures-only" type="checkbox"'
+        '${_traceFailuresOnly ? ' checked' : ''}> Failures only</label>'
         '<button type="button" class="button button-outline button-sm" id="trace-expand-all">Expand all</button>'
         '<button type="button" class="button button-outline button-sm" id="trace-collapse-all">Collapse all</button>'
-        '<span class="wb-muted">${result.traceEntries.length} event(s)</span>'
+        '<span id="trace-count" class="wb-muted">${result.traceEntries.length} event(s)</span>'
         '</div>',
       )
       ..writeln('<ul class="wb-trace-tree">');
@@ -608,6 +692,9 @@ final class PlaygroundViews {
       );
     }
     pgTrace.innerHTML = out.toString().toJS;
+    if (_traceFilterQuery.isNotEmpty || _traceFailuresOnly) {
+      _applyTraceFilter();
+    }
   }
 
   void _renderDiagnose(

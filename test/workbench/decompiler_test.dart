@@ -180,5 +180,16 @@ void main() {
         ]);
       },
     );
+
+    test('preserves ChoiceParser failureJoiner on decompilation', () {
+      final parser = [
+        string('ab'),
+        string('ac'),
+      ].toChoiceParser(failureJoiner: selectFarthest);
+      final model = decompileParser(parser, name: 'Joiner');
+      check((model.ruleByName('start')!.expression as ChoiceExpr).failureJoiner)
+          .equals(ChoiceFailureJoiner.selectFarthest);
+      check(printPeg(model)).contains('.failureJoiner(selectFarthest)');
+    });
   });
 }

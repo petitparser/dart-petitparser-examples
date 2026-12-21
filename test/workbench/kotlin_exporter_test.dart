@@ -583,5 +583,22 @@ start = class fun
         check(code).contains('.skip(');
       },
     );
+
+    test(
+      'exports failureJoiner comment, optionalWith, and trailing separated',
+      () {
+        const peg = '''
+grammar IrExtKt(kotlin)
+choice = ('ab' / 'ac').failureJoiner(selectFarthest)
+opt = digit.optionalWith { '0' }
+list = (letter %+ ',').trailing()
+start = choice / opt / list
+''';
+        final kt = exportKotlinGrammar(parsePeg(peg));
+        check(kt).contains('/* failureJoiner: selectFarthest */');
+        check(kt).contains(".optionalWith('0')");
+        check(kt).contains(".skip(after = char(',').optional())");
+      },
+    );
   });
 }

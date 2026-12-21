@@ -418,5 +418,39 @@ void main() {
         ).throws<FormatException>();
       },
     );
+
+    test('round-trips failureJoiner, optionalWith defaultValue, and trailing separated', () {
+      final model = GrammarModel(
+        name: 'IrExtensions',
+        rules: const [
+          GrammarRule(
+            name: 'choice',
+            expression: ChoiceExpr([
+              StringLiteralExpr('ab'),
+              StringLiteralExpr('ac'),
+            ], failureJoiner: ChoiceFailureJoiner.selectFarthest),
+          ),
+          GrammarRule(
+            name: 'opt',
+            expression: OptionalExpr(
+              BuiltinCharExpr(BuiltinChar.digit),
+              defaultValue: "'0'",
+            ),
+          ),
+          GrammarRule(
+            name: 'list',
+            expression: SeparatedExpr(
+              BuiltinCharExpr(BuiltinChar.letter),
+              StringLiteralExpr(','),
+              min: 1,
+              optionalSeparatorAtEnd: true,
+            ),
+          ),
+        ],
+      );
+      final decoded = decodeGrammarJson(encodeGrammarJson(model));
+      check(decoded).equals(model);
+      check(decoded.hashCode).equals(model.hashCode);
+    });
   });
 }

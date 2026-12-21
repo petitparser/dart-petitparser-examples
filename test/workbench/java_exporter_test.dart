@@ -496,5 +496,22 @@ start = digit+.flatten()
       check('def("start"'.allMatches(java).length).equals(1);
       check(java).contains("CharacterParser.of('a')");
     });
+
+    test(
+      'exports failureJoiner comment, optionalWith, and trailing separated',
+      () {
+        const peg = '''
+grammar IrExtJava(java)
+choice = ('ab' / 'ac').failureJoiner(selectFarthest)
+opt = digit.optionalWith { '0' }
+list = (letter %+ ',').trailing()
+start = choice / opt / list
+''';
+        final java = exportJavaGrammar(parsePeg(peg));
+        check(java).contains('/* failureJoiner: selectFarthest */');
+        check(java).contains(".optionalWith('0')");
+        check(java).contains(".skip(null, CharacterParser.of(',').optional())");
+      },
+    );
   });
 }

@@ -51,6 +51,7 @@ final class _UndoSnapshot {
     required this.selectedRule,
     required this.selectionStart,
     required this.selectionEnd,
+    this.testCases = const [],
   });
 
   final String grammar;
@@ -61,6 +62,7 @@ final class _UndoSnapshot {
   final String? selectedRule;
   final int selectionStart;
   final int selectionEnd;
+  final List<GrammarTestCase> testCases;
 }
 
 extension _SafeMouseCoords on MouseEvent {
@@ -158,6 +160,8 @@ final class _WorkbenchApp {
       document.getElementById('edit-rename-btn') as HTMLButtonElement;
   final _editInlineBtn =
       document.getElementById('edit-inline-btn') as HTMLButtonElement;
+  final _editExtractBtn =
+      document.getElementById('edit-extract-btn') as HTMLButtonElement;
   final _editRemoveUnusedBtn =
       document.getElementById('edit-remove-unused-btn') as HTMLButtonElement;
   final _editSortBtn =
@@ -321,6 +325,21 @@ final class _WorkbenchApp {
   final _pgInputHighlight =
       document.getElementById('pg-input-highlight') as HTMLElement;
   final _pgInput = document.getElementById('pg-input') as HTMLTextAreaElement;
+  final _pgTests = document.getElementById('pg-tests') as HTMLElement;
+  final _pgTestsBadge =
+      document.getElementById('pg-tests-badge') as HTMLElement;
+
+  final _extractDialog =
+      document.getElementById('extract-dialog') as HTMLDialogElement;
+  final _extractPreview =
+      document.getElementById('extract-preview') as HTMLElement;
+  final _extractNameInput =
+      document.getElementById('extract-name-input') as HTMLInputElement;
+  final _extractError = document.getElementById('extract-error') as HTMLElement;
+  final _extractConfirmBtn =
+      document.getElementById('extract-confirm-btn') as HTMLButtonElement;
+  final _dropOverlay =
+      document.getElementById('wb-drop-overlay') as HTMLElement;
 
   final _importDialog =
       document.getElementById('import-dialog') as HTMLDialogElement;
@@ -363,6 +382,14 @@ final class _WorkbenchApp {
   OptimizationResult? _optimization;
   PlaygroundResult? _lastPlayground;
   List<GeneratedExample> _lastExamples = const [];
+  List<GrammarTestCase> _testCases = [];
+  Map<
+    int,
+    ({bool passed, bool succeeded, int steps, int elapsedUs, String summary})
+  >
+  _testResults = {};
+  (int start, int end)? _pendingExtractRange;
+  int _dragDepth = 0;
   String _lastExamplesRule = '';
   List<String>? _importedFileContents;
   String? _selectedRule;
@@ -463,8 +490,11 @@ final class _WorkbenchApp {
     _wirePaneControls();
     _wireDialogLightDismiss();
     _wireConfirmAndSaveAsDialogs();
+    _wireExtractDialog();
+    _wireDragAndDropImport();
     _wireDelegatedContainers();
     _wireEvents();
+    _renderTestCases();
     _renderSavedList();
 
     final loaded =
@@ -521,6 +551,8 @@ final class _WorkbenchApp {
     _depGraph = depGraph;
     _optimization = null;
     _lastPlayground = null;
+    _testResults = {};
+    _updateTestsBadge();
 
     if (autoScopeRailroad || !_rrScopeManualOverride) {
       _rrScope.value = model.rules.length > _autoSelectRailroadThreshold
@@ -589,6 +621,13 @@ final class _WorkbenchApp {
     _flushLeftPane();
     _flushRuleProperties();
     _flushActiveInspectorTab();
+    if (_isRightPaneVisible() &&
+        _activeInspectorTabName() == 'playground' &&
+        _activePlaygroundSubtabName() == 'tests') {
+      _runAllTestCases();
+    } else {
+      _renderTestCases();
+    }
   }
 
   void _selectRule(
@@ -676,6 +715,8 @@ final class _WorkbenchApp {
     _setGrammarIdentity(name);
     _grammarEditor.value = entry.grammar;
     _pgInput.value = entry.input;
+    _testCases = List<GrammarTestCase>.of(entry.testCases);
+    _testResults = {};
     _compileFromEditor(name: name, autoScopeRailroad: true);
     return true;
   }
@@ -691,6 +732,8 @@ final class _WorkbenchApp {
     );
     _grammarEditor.value = draft.grammar;
     _pgInput.value = draft.input;
+    _testCases = List<GrammarTestCase>.of(draft.testCases);
+    _testResults = {};
     _compileFromEditor(name: draft.displayName, autoScopeRailroad: true);
     return true;
   }

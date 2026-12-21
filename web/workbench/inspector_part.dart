@@ -91,7 +91,11 @@ extension _WorkbenchInspector on _WorkbenchApp {
       final sp = subpanels.item(j) as HTMLElement;
       sp.classList.toggle('active', sp.getAttribute('data-subpanel') == name);
     }
-    _playgroundViews.renderSubtabIfDirty(name);
+    if (name == 'tests') {
+      _renderTestCases();
+    } else {
+      _playgroundViews.renderSubtabIfDirty(name);
+    }
   }
 
   void _openExportTab(String kind, {bool? optimized}) {
@@ -341,6 +345,8 @@ extension _WorkbenchInspector on _WorkbenchApp {
         }
       }
     });
+
+    _pgTests.onClick.listen(_handleTestCasesClick);
 
     document.addEventListener(
       'click',
@@ -667,13 +673,14 @@ extension _WorkbenchInspector on _WorkbenchApp {
         'kotlin' => ('kt', 'text/x-kotlin'),
         'peg' => ('peg', 'text/plain'),
         'json' => ('json', 'application/json'),
-        'svg' => ('svg', 'image/svg+xml'),
+        'svg' || 'deps-svg' => ('svg', 'image/svg+xml'),
         'dot' => ('dot', 'text/vnd.graphviz'),
         'mermaid' => ('mmd', 'text/plain'),
         _ => ('txt', 'text/plain'),
       };
       final baseName = switch (_exportKind) {
         'java' || 'kotlin' => _model?.resolveClassName() ?? _currentGrammarName,
+        'deps-svg' => '${_currentGrammarName}_graph',
         _ => _currentGrammarName,
       };
       final safeBase = sanitizeDownloadFilename(baseName);
@@ -981,6 +988,23 @@ extension _WorkbenchInspector on _WorkbenchApp {
     final model = _model;
     if (model == null) return '';
     return renderGrammarRailroadSvg(model, selectedRule: _selectedRule);
+  }
+
+  String _currentDependencyGraphSvg() {
+    final dg = _depGraph;
+    if (dg == null) return '';
+    final layout = switch (_dgLayout.value) {
+      'stress' => DependencyLayoutKind.stress,
+      'tree' => DependencyLayoutKind.tree,
+      'radial' => DependencyLayoutKind.radial,
+      _ => DependencyLayoutKind.layered,
+    };
+    return renderDependencyGraphSvg(
+      dg,
+      layout: layout,
+      selectedRule: _selectedRule,
+      idPrefix: 'dg-export',
+    );
   }
 
   void _renderRailroad({bool scrollToSelected = false}) {
@@ -1393,6 +1417,7 @@ extension _WorkbenchInspector on _WorkbenchApp {
         includeActions: includeActions,
         useOptimized: useOptimized,
         currentRailroadSvg: _fullGrammarRailroadSvg,
+        currentGraphSvg: _currentDependencyGraphSvg,
       );
       if (token == _exportRequestToken) {
         _exportTextarea.value = output;
@@ -1400,6 +1425,310 @@ extension _WorkbenchInspector on _WorkbenchApp {
     } on Object catch (error) {
       if (token == _exportRequestToken) {
         _exportTextarea.value = 'Export failed: $error';
+      }
+    }
+  }
+
+  // --- Drag & Drop File Import ---
+
+  void _wireDragAndDropImport() {
+    bool hasFiles(DragEvent event) {
+      final dt = event.dataTransfer;
+      if (dt == null) return false;
+      final types = dt.types;
+      for (var i = 0; i < types.length; i++) {
+        if (types[i].toDart == 'Files') return true;
+      }
+      return false;
+    }
+
+    document.addEventListener(
+      'dragenter',
+      ((Event raw) {
+        final event = raw as DragEvent;
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        _dragDepth++;
+        _dropOverlay.hidden = false.toJS;
+      }).toJS,
+    );
+    document.addEventListener(
+      'dragover',
+      ((Event raw) {
+        final event = raw as DragEvent;
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+      }).toJS,
+    );
+    document.addEventListener(
+      'dragleave',
+      ((Event raw) {
+        final event = raw as DragEvent;
+        if (!hasFiles(event)) return;
+        if (_dragDepth > 0) _dragDepth--;
+        if (_dragDepth == 0) _dropOverlay.hidden = true.toJS;
+      }).toJS,
+    );
+    document.addEventListener(
+      'drop',
+      ((Event raw) {
+        final event = raw as DragEvent;
+        _dragDepth = 0;
+        _dropOverlay.hidden = true.toJS;
+        final files = event.dataTransfer?.files;
+        if (files == null || files.length == 0) return;
+        event.preventDefault();
+        unawaited(_handleDroppedFiles(files));
+      }).toJS,
+    );
+  }
+
+  Future<void> _handleDroppedFiles(FileList files) async {
+    final names = <String>[];
+    final contents = <String>[];
+    for (var i = 0; i < files.length; i++) {
+      final file = files.item(i);
+      if (file == null) continue;
+      names.add(file.name);
+      contents.add((await file.text().toDart).toDart);
+    }
+    if (names.isEmpty) return;
+    _importedFileContents = contents;
+    _importFileName.textContent = names.length == 1
+        ? names.first
+        : '${names.length} files (${names.join(', ')})';
+    _importTextarea.value = contents.join('\n\n');
+    final firstName = names.first.toLowerCase();
+    if (firstName.endsWith('.dart')) {
+      _importFormat.value = 'dart';
+    } else if (firstName.endsWith('.abnf')) {
+      _importFormat.value = 'abnf';
+    } else if (firstName.endsWith('.g4')) {
+      _importFormat.value = 'antlr';
+    } else if (firstName.endsWith('.json')) {
+      _importFormat.value = 'json';
+    } else if (firstName.endsWith('.peg') || firstName.endsWith('.ebnf')) {
+      _importFormat.value = 'peg';
+    } else {
+      _importFormat.value = 'auto';
+    }
+    if (_importDialog.open) return;
+    await _applyImport();
+    if (!_importError.hasAttribute('hidden')) {
+      if (!_importDialog.open) _importDialog.showModal();
+    }
+  }
+
+  // --- Playground Test Cases Suite ---
+
+  void _updateTestsBadge() {
+    final total = _testCases.length;
+    if (total == 0) {
+      _pgTestsBadge.textContent = '0';
+      _pgTestsBadge.className = 'wb-pill';
+      return;
+    }
+    if (_testResults.isEmpty) {
+      _pgTestsBadge.textContent = '$total';
+      _pgTestsBadge.className = 'wb-pill';
+      return;
+    }
+    var passed = 0;
+    var failed = 0;
+    for (var i = 0; i < total; i++) {
+      final res = _testResults[i];
+      if (res == null) continue;
+      if (res.passed) {
+        passed++;
+      } else {
+        failed++;
+      }
+    }
+    _pgTestsBadge.textContent = '$passed/$total';
+    _pgTestsBadge.className = failed > 0
+        ? 'wb-pill wb-pill-error'
+        : (passed == total ? 'wb-pill wb-pill-ok' : 'wb-pill');
+  }
+
+  void _runTestCaseAt(int index) {
+    final compiled = _compiled;
+    if (compiled == null || index < 0 || index >= _testCases.length) return;
+    final tc = _testCases[index];
+    final maxSteps = int.tryParse(_pgMaxSteps.value) ?? 100000;
+    final res = runPlayground(
+      compiled,
+      tc.input,
+      ruleName: tc.ruleName,
+      maxSteps: maxSteps,
+      collectTrace: false,
+      collectProfile: false,
+      collectBacktrack: false,
+      collectProgress: false,
+    );
+    final passed = res.succeeded == tc.shouldPass;
+    final summary = res.succeeded
+        ? 'matched'
+        : (res.failureLocation == null
+              ? 'failed'
+              : 'failed @ ${res.failureLocation!.line}:${res.failureLocation!.column}');
+    _testResults[index] = (
+      passed: passed,
+      succeeded: res.succeeded,
+      steps: res.steps,
+      elapsedUs: res.elapsedMicroseconds,
+      summary: summary,
+    );
+  }
+
+  void _runAllTestCases() {
+    _testResults = {};
+    for (var i = 0; i < _testCases.length; i++) {
+      _runTestCaseAt(i);
+    }
+    _updateTestsBadge();
+    _renderTestCases();
+  }
+
+  void _renderTestCases() {
+    _updateTestsBadge();
+    final out = StringBuffer()
+      ..writeln(
+        '<div class="wb-tests-toolbar">'
+        '<button type="button" class="button button-sm" id="pg-tests-run-all"'
+        '${_testCases.isEmpty ? ' disabled' : ''}>Run All</button>'
+        '<button type="button" class="button button-outline button-sm" id="pg-tests-add-pass">+ Add Pass</button>'
+        '<button type="button" class="button button-outline button-sm" id="pg-tests-add-fail">+ Add Fail</button>'
+        '<span class="wb-spacer"></span>'
+        '<span class="wb-muted">${_testCases.length} case(s)</span>'
+        '</div>',
+      );
+    if (_testCases.isEmpty) {
+      out.writeln(
+        '<p class="wb-muted">No test cases yet. Add the current Playground '
+        'input as a passing or failing case.</p>',
+      );
+      _pgTests.innerHTML = out.toString().toJS;
+      return;
+    }
+    out.writeln(
+      '<table class="wb-tests-table"><thead><tr>'
+      '<th>Status</th><th>Name</th><th>Expect</th><th>Input</th><th>Result</th><th>Actions</th>'
+      '</tr></thead><tbody>',
+    );
+    for (var i = 0; i < _testCases.length; i++) {
+      final tc = _testCases[i];
+      final res = _testResults[i];
+      final statusHtml = res == null
+          ? '<span class="wb-pill">not run</span>'
+          : res.passed
+          ? '<span class="wb-pill wb-test-pass">PASS</span>'
+          : '<span class="wb-pill wb-test-fail">FAIL</span>';
+      final expectLabel = tc.shouldPass ? 'pass' : 'fail';
+      final preview = tc.input.isEmpty
+          ? 'ε (empty)'
+          : tc.input.replaceAll('\n', '↵').replaceAll('\t', '⇥');
+      final metricText = res == null
+          ? '–'
+          : '${res.summary} · ${res.steps} steps · ${res.elapsedUs} µs';
+      out.writeln(
+        '<tr>'
+        '<td>$statusHtml</td>'
+        '<td>${escapeHtmlText(tc.name)}</td>'
+        '<td><button type="button" class="button button-outline button-sm" '
+        'data-test-toggle="$i" title="Toggle expected pass/fail">'
+        '$expectLabel</button></td>'
+        '<td class="wb-test-input" title="${escapeHtmlAttr(tc.input)}">'
+        '${escapeHtmlText(preview)}</td>'
+        '<td class="wb-muted">${escapeHtmlText(metricText)}</td>'
+        '<td><span class="wb-test-actions">'
+        '<button type="button" class="button button-outline button-sm" data-test-load="$i">Load</button>'
+        '<button type="button" class="button button-outline button-sm" data-test-run="$i">Run</button>'
+        '<button type="button" class="button button-outline button-sm" data-test-del="$i" aria-label="Delete test case">&times;</button>'
+        '</span></td>'
+        '</tr>',
+      );
+    }
+    out.writeln('</tbody></table>');
+    _pgTests.innerHTML = out.toString().toJS;
+  }
+
+  void _handleTestCasesClick(MouseEvent event) {
+    final target = event.target as Element?;
+    if (target == null) return;
+    if (target.closest('#pg-tests-run-all') != null) {
+      _runAllTestCases();
+      return;
+    }
+    if (target.closest('#pg-tests-add-pass') != null) {
+      final idx = _testCases.length + 1;
+      _testCases.add(
+        GrammarTestCase(name: 'Pass case $idx', input: _pgInput.value),
+      );
+      _runTestCaseAt(_testCases.length - 1);
+      _autoSave();
+      _renderTestCases();
+      return;
+    }
+    if (target.closest('#pg-tests-add-fail') != null) {
+      final idx = _testCases.length + 1;
+      _testCases.add(
+        GrammarTestCase(
+          name: 'Fail case $idx',
+          input: _pgInput.value,
+          shouldPass: false,
+        ),
+      );
+      _runTestCaseAt(_testCases.length - 1);
+      _autoSave();
+      _renderTestCases();
+      return;
+    }
+    final toggleBtn = target.closest('[data-test-toggle]');
+    if (toggleBtn != null) {
+      final idx = int.tryParse(
+        toggleBtn.getAttribute('data-test-toggle') ?? '',
+      );
+      if (idx != null && idx >= 0 && idx < _testCases.length) {
+        final tc = _testCases[idx];
+        _testCases[idx] = tc.copyWith(shouldPass: !tc.shouldPass);
+        _runTestCaseAt(idx);
+        _autoSave();
+        _renderTestCases();
+      }
+      return;
+    }
+    final runBtn = target.closest('[data-test-run]');
+    if (runBtn != null) {
+      final idx = int.tryParse(runBtn.getAttribute('data-test-run') ?? '');
+      if (idx != null && idx >= 0 && idx < _testCases.length) {
+        _runTestCaseAt(idx);
+        _renderTestCases();
+      }
+      return;
+    }
+    final loadBtn = target.closest('[data-test-load]');
+    if (loadBtn != null) {
+      final idx = int.tryParse(loadBtn.getAttribute('data-test-load') ?? '');
+      if (idx != null && idx >= 0 && idx < _testCases.length) {
+        final tc = _testCases[idx];
+        _pgInput.value = tc.input;
+        if (tc.ruleName != null && _model?.ruleByName(tc.ruleName!) != null) {
+          _pgRuleSelect.value = tc.ruleName!;
+        }
+        _dirtyPlayground = false;
+        _activatePlaygroundTab('result');
+        unawaited(_runPlaygroundAsync());
+      }
+      return;
+    }
+    final delBtn = target.closest('[data-test-del]');
+    if (delBtn != null) {
+      final idx = int.tryParse(delBtn.getAttribute('data-test-del') ?? '');
+      if (idx != null && idx >= 0 && idx < _testCases.length) {
+        _testCases.removeAt(idx);
+        _testResults = {};
+        _autoSave();
+        _renderTestCases();
       }
     }
   }

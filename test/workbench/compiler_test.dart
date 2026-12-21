@@ -504,5 +504,32 @@ expr = (digit+ / 'x')
       check(limited.succeeded).isFalse;
       check(limited.stepLimitExceeded).isTrue;
     });
+
+    test('honors ChoiceFailureJoiner and trailing SeparatedExpr', () {
+      final choiceModel = parsePeg('''
+last = ('a' 'b' / 'c') eof
+farthest = ('a' 'b' / 'c').failureJoiner(selectFarthest) eof
+''');
+      final lastRes = runPlayground(
+        compileGrammar(choiceModel),
+        'ax',
+        ruleName: 'last',
+      );
+      final farRes = runPlayground(
+        compileGrammar(choiceModel),
+        'ax',
+        ruleName: 'farthest',
+      );
+      check(lastRes.succeeded).isFalse;
+      check(farRes.succeeded).isFalse;
+      check(lastRes.failurePosition).equals(0);
+      check(farRes.failurePosition).equals(1);
+
+      final trailModel = parsePeg("start = (letter %+ ',').trailing() eof");
+      final compiledTrail = compileGrammar(trailModel);
+      check(runPlayground(compiledTrail, 'a,b').succeeded).isTrue;
+      check(runPlayground(compiledTrail, 'a,b,').succeeded).isTrue;
+      check(runPlayground(compiledTrail, 'a,,b').succeeded).isFalse;
+    });
   });
 }

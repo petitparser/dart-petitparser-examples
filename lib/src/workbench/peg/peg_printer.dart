@@ -306,13 +306,17 @@ String _formatExpr(
           .join(' ');
       return parentPrec > _precSequence ? '($body)' : body;
 
-    case ChoiceExpr(:final children):
+    case ChoiceExpr(:final children, :final failureJoiner):
       final body = children
           .map(
             (c) =>
                 _formatExpr(c, _precChoice + 1, includeActions: includeActions),
           )
           .join(' / ');
+      if (failureJoiner != ChoiceFailureJoiner.selectLast) {
+        final joined = '($body).failureJoiner(${failureJoiner.name})';
+        return parentPrec > _precPostfix ? '($joined)' : joined;
+      }
       return parentPrec > _precChoice ? '($body)' : body;
 
     case LookaheadExpr(:final child, :final positive):
@@ -321,7 +325,16 @@ String _formatExpr(
           '$op${_formatExpr(child, _precPrefix, includeActions: includeActions)}';
       return parentPrec > _precPrefix ? '($body)' : body;
 
-    case OptionalExpr(:final child):
+    case OptionalExpr(:final child, :final defaultValue):
+      if (defaultValue != null && includeActions) {
+        final inner = _formatExpr(
+          child,
+          _precPostfix,
+          includeActions: includeActions,
+        );
+        final body = '$inner.optionalWith { $defaultValue }';
+        return parentPrec > _precPostfix ? '($body)' : body;
+      }
       final body =
           '${_formatExpr(child, _precPrimary, includeActions: includeActions)}?';
       return parentPrec > _precPostfix ? '($body)' : body;
@@ -376,6 +389,7 @@ String _formatExpr(
       :final separator,
       :final min,
       :final max,
+      :final optionalSeparatorAtEnd,
     ):
       final elem = _formatExpr(
         element,
@@ -395,6 +409,10 @@ String _formatExpr(
         (final n, final m) => '%{$n,$m}',
       };
       final body = '$elem $op $sep';
+      if (optionalSeparatorAtEnd) {
+        final trailing = '($body).trailing()';
+        return parentPrec > _precPostfix ? '($trailing)' : trailing;
+      }
       return parentPrec > _precSeparated ? '($body)' : body;
 
     case ModifierExpr(

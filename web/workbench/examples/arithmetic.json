@@ -1,5 +1,20 @@
 {
   "name": "Arithmetic",
   "grammar": "// Arithmetic expressions with operator precedence\ngrammar Arithmetic\n\nstart = expr eof\nexpr = term (('+' / '-') term)*\nterm = factor (('*' / '/') factor)*\nfactor = '-'.trim() factor / primary\nprimary = '('.trim() expr ')'.trim() / number\nnumber = (digit+ ('.' digit+)?).flatten().trim()\n",
-  "input": "1 + 2 * (3 - 4.5) / -2"
+  "input": "1 + 2 * (3 - 4.5) / -2",
+  "testCases": [
+    {
+      "name": "Precedence & parens",
+      "input": "1 + 2 * (3 - 4.5) / -2"
+    },
+    {
+      "name": "Simple integer",
+      "input": "42"
+    },
+    {
+      "name": "Trailing operator",
+      "input": "1 + 2 *",
+      "shouldPass": false
+    }
+  ]
 }

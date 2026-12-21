@@ -3,6 +3,8 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart';
 
+import 'helpers.dart';
+
 /// Built-in starter grammar for `File → New`.
 const newStarterGrammar = '''// New grammar
 start = expr eof
@@ -58,7 +60,12 @@ final class WorkbenchExample {
 /// Loaded payload of a curated JSON example.
 final class LoadedExample {
   /// Creates a [LoadedExample].
-  const new({required this.name, required this.grammar, required this.input});
+  const new({
+    required this.name,
+    required this.grammar,
+    required this.input,
+    this.testCases = const [],
+  });
 
   /// Default grammar name.
   final String name;
@@ -68,6 +75,9 @@ final class LoadedExample {
 
   /// Default playground sample input.
   final String input;
+
+  /// Curated positive/negative test cases bundled with the example.
+  final List<GrammarTestCase> testCases;
 }
 
 /// Curated catalog of self-contained, verified workbench examples spanning
@@ -199,6 +209,7 @@ Future<LoadedExample> loadWorkbenchExample(String id) async {
     name: name is String && name.trim().isNotEmpty ? name.trim() : meta.title,
     grammar: grammar,
     input: input is String ? input : '',
+    testCases: parseTestCasesJson(decoded['testCases']),
   );
   _exampleCache[id] = loaded;
   return loaded;

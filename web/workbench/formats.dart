@@ -58,6 +58,7 @@ Future<String> exportGrammarAsync({
   required bool includeActions,
   bool useOptimized = false,
   required String Function() currentRailroadSvg,
+  String Function()? currentGraphSvg,
 }) async {
   switch (kind) {
     case 'dart':
@@ -85,6 +86,8 @@ Future<String> exportGrammarAsync({
       return encodeGrammarJson(model);
     case 'svg':
       return currentRailroadSvg();
+    case 'deps-svg':
+      return currentGraphSvg?.call() ?? '';
     case 'dot':
       return exportDependencyDot(depGraph);
     case 'mermaid':

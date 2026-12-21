@@ -1,5 +1,20 @@
 {
   "name": "Json",
   "grammar": "// RFC 8259 JSON with typed Dart actions\ngrammar JsonDefinition(dart)\n\nstart = value.end()\n\nvalue =\n    object\n  / array\n  / stringToken\n  / numberToken\n  / trueToken\n  / falseToken\n  / nullToken\n\nobject: Map<String, Object?> = objectElements\n  .skip(before: '{'.trim(), after: '}'.trim())\n\nobjectElements: Map<String, Object?> = (objectElement % ','.trim())\n  .map { (list) => Map.fromEntries(list.elements) }\n\nobjectElement: MapEntry<String, Object?> = (stringToken ':'.trim() value)\n  .map { (key, _, value) => MapEntry(key, value) }\n\narray: List<Object?> = arrayElements.skip(before: '['.trim(), after: ']'.trim())\n\narrayElements: List<Object?> = (value % ','.trim())\n  .map { (list) => list.elements }\n\ntrueToken: bool = 'true'.trim().map { (_) => true }\n\nfalseToken: bool = 'false'.trim().map { (_) => false }\n\nnullToken = 'null'.trim().map { (_) => null }\n\nstringToken: String = characterPrimitive*\n  .skip(before: '\"', after: '\"')\n  .trim()\n  .map { (chars) => chars.join() }\n\ncharacterPrimitive: String =\n    characterNormal\n  / characterEscape\n  / characterUnicode\n\ncharacterNormal: String = [^\"\\\\]\n\ncharacterEscape: String = ('\\\\' [\"\\\\/bfnrt]).flatten()\n\ncharacterUnicode: String = ('\\\\u' [0-9A-Fa-f].timesString(4)).flatten()\n\nnumberToken: num = numberPrimitive\n  .flatten('number expected')\n  .trim()\n  .map { num.parse }\n\nnumberPrimitive: void = '-'? ('0' / digit+) ('.' digit+)? ([eE] [\\-+]? digit+)?\n",
-  "input": "{\n  \"name\": \"PetitParser\",\n  \"year\": 2010,\n  \"dynamic\": true,\n  \"tags\": [\"peg\", \"dart\", \"combinators\"]\n}"
+  "input": "{\n  \"name\": \"PetitParser\",\n  \"year\": 2010,\n  \"dynamic\": true,\n  \"tags\": [\"peg\", \"dart\", \"combinators\"]\n}",
+  "testCases": [
+    {
+      "name": "Nested object",
+      "input": "{\"ok\": true, \"nums\": [1, -2.5e3, null]}"
+    },
+    {
+      "name": "String literal",
+      "input": "\"hello\\nworld\""
+    },
+    {
+      "name": "Trailing comma",
+      "input": "[1, 2,]",
+      "shouldPass": false
+    }
+  ]
 }

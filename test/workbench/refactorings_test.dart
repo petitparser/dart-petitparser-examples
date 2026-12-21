@@ -246,4 +246,51 @@ alpha = 'a'
           .deepEquals(['start', 'alpha', 'zeta']);
     });
   });
+
+  group('extractProductionInPeg', () {
+    test('extracts a valid sub-expression into a new rule', () {
+      const src = "start = digit+ ('.' digit+)? eof\n";
+      const sub = "('.' digit+)?";
+      final start = src.indexOf(sub);
+      final end = start + sub.length;
+      final updated = extractProductionInPeg(src, start, end, 'fraction');
+      check(updated).contains('start = digit+ fraction eof');
+      check(updated).contains("fraction = ('.' digit+)?");
+      final compiled = compileGrammar(parsePeg(updated));
+      check(runPlayground(compiled, '12.34').succeeded).isTrue;
+      check(runPlayground(compiled, '12').succeeded).isTrue;
+    });
+
+    test('forwards referenced formal parameters from enclosing rule', () {
+      const src = '''
+wrap(a, b) = '[' a ',' b ']'
+start = wrap(digit, letter) eof
+''';
+      const sub = "a ',' b";
+      final start = src.indexOf(sub);
+      final end = start + sub.length;
+      final updated = extractProductionInPeg(src, start, end, 'pair');
+      check(updated).contains("wrap(a, b) = '[' pair(a, b) ']'");
+      check(updated).contains("pair(a, b) = a ',' b");
+      final compiled = compileGrammar(parsePeg(updated));
+      check(runPlayground(compiled, '[1,a]').succeeded).isTrue;
+    });
+
+    test(
+      'rejects invalid names, duplicates, headers, and malformed selections',
+      () {
+        const src = "start = 'a' 'b' eof\nother = 'x'\n";
+        check(() => extractProductionInPeg(src, 8, 11, '123bad'))
+            .throws<ArgumentError>();
+        check(() => extractProductionInPeg(src, 8, 11, 'other'))
+            .throws<ArgumentError>();
+        check(() => extractProductionInPeg(src, 0, 5, 'extracted'))
+            .throws<ArgumentError>();
+        check(() => extractProductionInPeg(src, 8, 10, 'extracted'))
+            .throws<ArgumentError>();
+        check(() => extractProductionInPeg(src, 0, 0, 'extracted'))
+            .throws<ArgumentError>();
+      },
+    );
+  });
 }

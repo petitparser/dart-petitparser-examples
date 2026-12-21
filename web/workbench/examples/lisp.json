@@ -1,5 +1,20 @@
 {
   "name": "Lisp",
   "grammar": "// Lisp / S-expression grammar\ngrammar Lisp\n\nstart = atom*.end()\n\natom = atomChoice.trim(space)\n\natomChoice =\n    list\n  / number\n  / string\n  / symbol\n  / quote\n  / quasiquote\n  / unquote\n  / splice\n\nlist =\n    cells.trim(space).skip(before: '(', after: ')')\n  / cells.trim(space).skip(before: '[', after: ']')\n  / cells.trim(space).skip(before: '{', after: '}')\n\ncells = cell / empty\n\ncell = atom cells\n\nempty = epsilon\n\nnumber = numberToken.flatten('Number expected')\n\nnumberToken = [\\-+]? ('0' / digit+) ('.' digit+)? ([eE] [\\-+]? digit+)?\n\nstring = character*.skip(before: '\"', after: '\"')\n\ncharacter = characterEscape / characterRaw\n\ncharacterEscape = '\\\\' any\n\ncharacterRaw = [^\"]\n\nsymbol = symbolToken.flatten('Symbol expected')\n\nsymbolToken = [a-zA-Z!#$%&*/:<=>?@\\\\_|~+-] [a-zA-Z0-9!#$%&*/:<=>?@\\\\_|~+-].starString()\n\nquote = \"'\" atom\n\nquasiquote = '`' list\n\nunquote = ',' list\n\nsplice = '@' list\n\nspace = whitespace / comment\n\ncomment = ';' [^\\r\\n].starString()\n",
-  "input": "; Factorial in Lisp\n(define (fact n)\n  (if (= n 0) 1 (* n (fact (- n 1)))))\n(fact 5)\n"
+  "input": "; Factorial in Lisp\n(define (fact n)\n  (if (= n 0) 1 (* n (fact (- n 1)))))\n(fact 5)\n",
+  "testCases": [
+    {
+      "name": "Nested call",
+      "input": "(+ 1 (* 2 3))"
+    },
+    {
+      "name": "Quote & list",
+      "input": "(define xs (list 1 2 3))"
+    },
+    {
+      "name": "Unbalanced paren",
+      "input": "(+ 1 (* 2 3)",
+      "shouldPass": false
+    }
+  ]
 }

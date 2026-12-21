@@ -92,6 +92,43 @@ void main() {
               '$id sample failed: ${parsed is Failure ? '${parsed.message} at ${parsed.toPositionString()}' : ''}',
         ).isA<Success>();
 
+        // Curated testCases suite has valid + invalid cases and all match.
+        final rawTestCases = map['testCases'];
+        check(
+          rawTestCases,
+          because: '$id must ship testCases',
+        ).isA<List<Object?>>();
+        final testCases = rawTestCases as List<Object?>;
+        check(
+          testCases.length,
+          because: '$id needs >= 2 testCases',
+        ).isGreaterOrEqual(2);
+        var hasPositive = false;
+        var hasNegative = false;
+        for (final rawCase in testCases) {
+          final tc = rawCase as Map<String, Object?>;
+          final tcName = tc['name'] as String;
+          final tcInput = tc['input'] as String;
+          final shouldPass = tc['shouldPass'] as bool? ?? true;
+          final tcRule = tc['ruleName'] as String?;
+          if (shouldPass) {
+            hasPositive = true;
+          } else {
+            hasNegative = true;
+          }
+          final targetParser = tcRule != null
+              ? (compiled.rules[tcRule] ?? compiled.parser)
+              : compiled.parser;
+          final tcResult = targetParser.parse(tcInput);
+          check(
+            tcResult is Success,
+            because:
+                '$id testCase "$tcName" expected shouldPass=$shouldPass, got $tcResult',
+          ).equals(shouldPass);
+        }
+        check(hasPositive, because: '$id needs a positive test case').isTrue;
+        check(hasNegative, because: '$id needs a negative test case').isTrue;
+
         // Dependency graph renders fast across all layouts.
         for (final layout in DependencyLayoutKind.values) {
           final sw = Stopwatch()..start();

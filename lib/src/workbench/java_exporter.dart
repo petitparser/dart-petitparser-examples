@@ -587,21 +587,24 @@ String _emitJavaExpr(
       imports.add('org.petitparser.parser.combinators.SequenceParser');
       return 'new SequenceParser(${items.join(', ')})';
 
-    case ChoiceExpr(:final children):
+    case ChoiceExpr(:final children, :final failureJoiner):
       final items = children.map((c) => sub(c, listSeq: listSequence)).toList();
       if (items.isEmpty) {
         imports.add('org.petitparser.parser.primitive.FailureParser');
         return 'FailureParser.withMessage("empty choice")';
       }
       if (items.length == 1) return items.first;
+      final joinerComment = failureJoiner == ChoiceFailureJoiner.selectLast
+          ? ''
+          : ' /* failureJoiner: ${failureJoiner.name} */';
       if (items.length == 2) {
-        return '${items[0]}.or(${items[1]})';
+        return '${items[0]}.or(${items[1]})$joinerComment';
       }
       if (items.length <= 9) {
-        return 'Parser.or(${items.join(', ')})';
+        return 'Parser.or(${items.join(', ')})$joinerComment';
       }
       imports.add('org.petitparser.parser.combinators.ChoiceParser');
-      return 'new ChoiceParser(${items.join(', ')})';
+      return 'new ChoiceParser(${items.join(', ')})$joinerComment';
 
     case RepeatExpr(
       :final child,
@@ -656,20 +659,42 @@ String _emitJavaExpr(
       :final separator,
       :final min,
       :final max,
+      :final optionalSeparatorAtEnd,
     ):
       final elem = sub(element);
       final sep = sub(separator);
-      if (min == 0 && max == null) return '$elem.starSeparated($sep)';
-      if (min == 1 && max == null) return '$elem.plusSeparated($sep)';
-      if (max != null && min == max) return '$elem.timesSeparated($sep, $min)';
-      if (max == null) {
+      String baseCode;
+      if (min == 0 && max == null) {
+        baseCode = '$elem.starSeparated($sep)';
+      } else if (min == 1 && max == null) {
+        baseCode = '$elem.plusSeparated($sep)';
+      } else if (max != null && min == max) {
+        baseCode = '$elem.timesSeparated($sep, $min)';
+      } else if (max == null) {
         imports.add('org.petitparser.parser.repeating.RepeatingParser');
-        return '$elem.repeatSeparated($sep, $min, RepeatingParser.UNBOUNDED)';
+        baseCode =
+            '$elem.repeatSeparated($sep, $min, RepeatingParser.UNBOUNDED)';
+      } else {
+        baseCode = '$elem.repeatSeparated($sep, $min, $max)';
       }
-      return '$elem.repeatSeparated($sep, $min, $max)';
+      return optionalSeparatorAtEnd
+          ? '$baseCode.skip(null, $sep.optional())'
+          : baseCode;
 
-    case OptionalExpr(:final child):
-      return '${sub(child)}.optional()';
+    case OptionalExpr(:final child, :final defaultValue):
+      final inner = sub(child);
+      if (defaultValue != null && defaultValue.trim().isNotEmpty) {
+        if (emitLiveActions) {
+          return '$inner.optionalWith(${defaultValue.trim()})';
+        }
+        if (emitForeignComments) {
+          final safe = _sanitizeJavaDocLine(
+            defaultValue.trim().replaceAll('\r\n', ' ').replaceAll('\n', ' '),
+          );
+          return '$inner.optional() /* $foreignLang .optionalWith { $safe } */';
+        }
+      }
+      return '$inner.optional()';
 
     case LookaheadExpr(:final child, :final positive):
       final inner = sub(child);

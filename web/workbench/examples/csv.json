@@ -1,5 +1,21 @@
 {
   "name": "Csv",
   "grammar": "// RFC 4180 Comma-Separated Values (CSV)\ngrammar Csv\n\nstart = row % newline eof\nrow = field % ','\nfield = quoted / unquoted\nquoted = '\"' ('\"\"' / [^\"])* '\"'\nunquoted = [^,\\r\\n]*\n",
-  "input": "language,year,paradigm\nSmalltalk,1980,object-oriented\nDart,2011,\"multi-paradigm, typed\"\n"
+  "input": "language,year,paradigm\nSmalltalk,1980,object-oriented\nDart,2011,\"multi-paradigm, typed\"\n",
+  "testCases": [
+    {
+      "name": "Quoted comma field",
+      "input": "a,b,c\n1,\"two, three\",4\n"
+    },
+    {
+      "name": "Simple row",
+      "input": "foo,bar,baz"
+    },
+    {
+      "name": "Unclosed quoted field",
+      "input": "\"unclosed",
+      "shouldPass": false,
+      "ruleName": "quoted"
+    }
+  ]
 }

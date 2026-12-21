@@ -68,6 +68,9 @@
                 <button id="edit-inline-btn" type="button" class="wb-menu-item" role="menuitem">
                   <span>Inline Production</span>
                 </button>
+                <button id="edit-extract-btn" type="button" class="wb-menu-item" role="menuitem">
+                  <span>Extract Production…</span>
+                </button>
                 <button id="edit-remove-unused-btn" type="button" class="wb-menu-item" role="menuitem">
                   <span>Remove Unused Productions</span>
                 </button>
@@ -332,6 +335,7 @@
                 <button type="button" class="tab-button" data-subtab="profile" role="tab" aria-selected="false" tabindex="-1">Profile</button>
                 <button type="button" class="tab-button" data-subtab="backtrack" role="tab" aria-selected="false" tabindex="-1">Backtrack</button>
                 <button type="button" class="tab-button" data-subtab="progress" role="tab" aria-selected="false" tabindex="-1">Progress</button>
+                <button type="button" class="tab-button" data-subtab="tests" role="tab" aria-selected="false" tabindex="-1">Tests <span id="pg-tests-badge" class="wb-pill">0</span></button>
               </div>
               <div class="tab-bodies wb-tab-bodies">
                 <div id="pg-result" class="tab-body active wb-pg-output" data-subpanel="result"></div>
@@ -340,6 +344,7 @@
                 <div id="pg-profile" class="tab-body wb-pg-output" data-subpanel="profile"></div>
                 <div id="pg-backtrack" class="tab-body wb-pg-output" data-subpanel="backtrack"></div>
                 <div id="pg-progress" class="tab-body wb-pg-output" data-subpanel="progress"></div>
+                <div id="pg-tests" class="tab-body wb-pg-output" data-subpanel="tests"></div>
               </div>
             </div>
           </div>
@@ -430,6 +435,7 @@
           <button type="button" class="tab-button" data-export="peg" role="tab" aria-selected="false" tabindex="-1">PEG / EBNF</button>
           <button type="button" class="tab-button" data-export="json" role="tab" aria-selected="false" tabindex="-1">JSON IR</button>
           <button type="button" class="tab-button" data-export="svg" role="tab" aria-selected="false" tabindex="-1">Railroad SVG</button>
+          <button type="button" class="tab-button" data-export="deps-svg" role="tab" aria-selected="false" tabindex="-1">Graph SVG</button>
           <button type="button" class="tab-button" data-export="dot" role="tab" aria-selected="false" tabindex="-1">Graphviz DOT</button>
           <button type="button" class="tab-button" data-export="mermaid" role="tab" aria-selected="false" tabindex="-1">Mermaid</button>
           <button type="button" class="tab-button" data-export="share" role="tab" aria-selected="false" tabindex="-1">Share URL</button>
@@ -470,13 +476,14 @@
             <tr><td>Quantifiers</td><td><code>*</code>, <code>+</code>, <code>?</code>, <code>{n}</code>, <code>{m,n}</code>, <code>{m,}</code></td><td><code>digit{2,4}</code></td></tr>
             <tr><td>String repeat</td><td><code>.starString()</code>, <code>.plusString()</code>, <code>.timesString(n)</code>, <code>.repeatString(m, n)</code></td><td><code>digit.plusString()</code></td></tr>
             <tr><td>Lazy / Greedy repeat</td><td><code>*.lazy(lim)</code>, <code>+.lazy(lim)</code>, <code>*.greedy(lim)</code></td><td><code>any*.lazy('*/')</code></td></tr>
-            <tr><td>Separated list</td><td><code>elem % sep</code> (0+), <code>elem %+ sep</code> (1+), <code>%{m,n}</code></td><td><code>item %+ ','.trim()</code></td></tr>
+            <tr><td>Separated list</td><td><code>elem % sep</code> (0+), <code>elem %+ sep</code> (1+), <code>%{m,n}</code>, <code>.trailing()</code></td><td><code>(item %+ ',').trailing()</code></td></tr>
             <tr><td>String literals</td><td><code>'...'</code>, <code>"..."</code>, suffix <code>i</code> (case-insensitive)</td><td><code>'select'i</code></td></tr>
             <tr><td>Character class</td><td><code>[...]</code>, negated <code>[^...]</code>, escapes <code>\xHH</code>, <code>\uHHHH</code>, <code>\u{H...}</code></td><td><code>[a-zA-Z0-9_-]</code></td></tr>
             <tr><td>Built-ins</td><td colspan="2"><code>any</code>, <code>digit</code>, <code>letter</code>, <code>word</code>, <code>whitespace</code>, <code>uppercase</code>, <code>lowercase</code>, <code>newline</code>, <code>eof</code>, <code>epsilon</code>, <code>position</code>, <code>failure('msg')</code></td></tr>
             <tr><td><code>.pick</code> / <code>.permute</code></td><td><code>.pick(i)</code>, <code>.permute(i1, i2, ...)</code> (live &amp; portable)</td><td><code>('(' expr ')').pick(1)</code></td></tr>
             <tr><td><code>.map</code> / <code>.where</code></td><td><code>.map { ... }</code>, <code>.map({ ... }, arity: n)</code>, <code>.where({ ... }, message: '...')</code></td><td><code>digit+.flatten().map { int.parse }</code></td></tr>
-            <tr><td>Other actions</td><td><code>.cast&lt;T&gt;()</code>, <code>.castList&lt;T&gt;()</code>, <code>.constant { ... }</code>, <code>.callCC { ... }</code></td><td><code>'true'.constant { true }</code></td></tr>
+            <tr><td>Other actions</td><td><code>.cast&lt;T&gt;()</code>, <code>.castList&lt;T&gt;()</code>, <code>.constant { ... }</code>, <code>.optionalWith { ... }</code>, <code>.callCC { ... }</code></td><td><code>num.optionalWith { 0 }</code></td></tr>
+            <tr><td>Failure joiner</td><td><code>.failureJoiner(selectLast | selectFirst | selectFarthest | selectFarthestJoined)</code></td><td><code>('ab' / 'ac').failureJoiner(selectFarthest)</code></td></tr>
             <tr><td><code>.trim</code></td><td><code>.trim()</code>, <code>.trim(p)</code>, <code>.trim(l, r)</code>, <code>before:/after:</code></td><td><code>num.trim(ws)</code></td></tr>
             <tr><td><code>.flatten</code></td><td><code>.flatten()</code>, <code>.flatten('msg')</code>, <code>message:</code></td><td><code>digit+.flatten('num')</code></td></tr>
             <tr><td><code>.token</code></td><td><code>.token()</code></td><td><code>word+.token()</code></td></tr>
@@ -484,7 +491,7 @@
             <tr><td><code>.skip</code></td><td><code>.skip(b)</code>, <code>.skip(b, a)</code>, <code>before:/after:</code></td><td><code>val.skip('(', ')')</code></td></tr>
             <tr><td><code>.label</code></td><td><code>.label('name')</code>, <code>label:</code></td><td><code>digit+.label('int')</code></td></tr>
             <tr><td>Comments</td><td><code>// line</code>, <code>/* block */</code> (preserved on export)</td><td><code>// doc comment</code></td></tr>
-            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>Tab / Shift+Tab</code> indent/outdent · <code>⌘/Ctrl+S</code> Save · <code>⇧⌘F / Ctrl+Shift+F</code> Format · <code>⌘/Ctrl+K</code> Filter rules · <code>⌘/Ctrl+Click</code> jump to definition · <code>Double-click</code> rule or <code>F2</code> rename · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
+            <tr><td>Navigation &amp; Edit</td><td colspan="2"><code>Tab / Shift+Tab</code> indent/outdent · <code>⌘/Ctrl+S</code> Save · <code>⇧⌘F / Ctrl+Shift+F</code> Format · <code>⌘/Ctrl+K</code> Filter rules · <code>⌘/Ctrl+Click</code> jump to definition · <code>Double-click</code> rule or <code>F2</code> rename · <code>Edit → Extract Production…</code> · Drag &amp; drop grammar files to import · <code>⌘/Ctrl+Z</code> Undo · <code>⇧⌘Z / Ctrl+Y</code> Redo</td></tr>
           </tbody>
         </table>
       </div>
@@ -556,6 +563,35 @@
       </div>
     </div>
   </dialog>
+
+  <!-- Extract Production Dialog -->
+  <dialog id="extract-dialog" class="wb-dialog wb-dialog-sm" closedby="any" aria-labelledby="extract-dialog-title">
+    <div class="wb-dialog-surface">
+      <div class="wb-dialog-header">
+        <h2 id="extract-dialog-title">Extract Production</h2>
+        <button type="button" class="wb-icon-btn wb-dialog-close" data-close="extract-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="wb-dialog-body">
+        <div class="wb-inline-label">Selected expression</div>
+        <pre id="extract-preview" class="wb-extract-preview"></pre>
+        <label class="wb-inline-label" for="extract-name-input">New production name</label>
+        <input id="extract-name-input" type="text" class="wb-save-as-input" placeholder="extractedRule" autocomplete="off">
+        <div id="extract-error" class="wb-error" hidden></div>
+      </div>
+      <div class="wb-dialog-footer">
+        <button type="button" class="button button-outline button-sm" data-close="extract-dialog">Cancel</button>
+        <button id="extract-confirm-btn" type="button" class="button button-sm">Extract</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Drag & Drop Import Overlay -->
+  <div id="wb-drop-overlay" class="wb-drop-overlay" hidden aria-hidden="true">
+    <div class="wb-drop-card">
+      <strong>Drop grammar file(s) to import</strong>
+      <span class="wb-muted">.peg, .ebnf, .dart, .abnf, .g4, or .json</span>
+    </div>
+  </div>
 
   <script src="workbench.dart.js"></script>
 </body>

@@ -773,7 +773,7 @@ final class _ExprCompiler {
             ),
         ].toSequenceParser();
 
-      case ChoiceExpr(:final children):
+      case ChoiceExpr(:final children, :final failureJoiner):
         if (children.isEmpty) return failure<Object?>(message: 'empty choice');
         if (children.length == 1) {
           return compile(
@@ -792,10 +792,18 @@ final class _ExprCompiler {
               depth: depth + 1,
             ),
         ];
+        final joiner = switch (failureJoiner) {
+          ChoiceFailureJoiner.selectLast => selectLast,
+          ChoiceFailureJoiner.selectFirst => selectFirst,
+          ChoiceFailureJoiner.selectFarthest => selectFarthest,
+          ChoiceFailureJoiner.selectFarthestJoined => selectFarthestJoined,
+        };
         if (compiled.every((p) => p is Parser<String>)) {
-          return compiled.cast<Parser<String>>().toChoiceParser();
+          return compiled.cast<Parser<String>>().toChoiceParser(
+            failureJoiner: joiner,
+          );
         }
-        return compiled.toChoiceParser();
+        return compiled.toChoiceParser(failureJoiner: joiner);
 
       case RepeatExpr(
         :final child,
@@ -859,6 +867,7 @@ final class _ExprCompiler {
         :final separator,
         :final min,
         :final max,
+        :final optionalSeparatorAtEnd,
       ):
         if (max != null && min > max) {
           diagnostics.add(
@@ -884,7 +893,14 @@ final class _ExprCompiler {
           env: env,
           depth: depth + 1,
         );
-        return elemParser.repeatSeparated(sepParser, min, max ?? unbounded);
+        final repeated = elemParser.repeatSeparated(
+          sepParser,
+          min,
+          max ?? unbounded,
+        );
+        return optionalSeparatorAtEnd
+            ? repeated.skip(after: sepParser.optional())
+            : repeated;
 
       case OptionalExpr(:final child):
         return compile(

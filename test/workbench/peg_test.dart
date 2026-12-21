@@ -531,5 +531,34 @@ pair = 'a' 'b' / digit+
         check(rebuilt).equals(broken);
       }
     });
+
+    test('round-trips optionalWith, failureJoiner, and trailing', () {
+      const peg = '''
+choice = ('ab' / 'ac').failureJoiner(selectFarthest)
+joined = ('xy' / 'xz').failureJoiner(selectFarthestJoined)
+first = ('p' / 'q').failureJoiner(selectFirst)
+opt = digit.optionalWith { '0' }
+list = (letter %+ ',').trailing()
+start = choice / joined / first / opt / list
+''';
+      final model = parsePeg(peg);
+      check(
+        (model.ruleByName('choice')!.expression as ChoiceExpr).failureJoiner,
+      ).equals(ChoiceFailureJoiner.selectFarthest);
+      check(
+        (model.ruleByName('joined')!.expression as ChoiceExpr).failureJoiner,
+      ).equals(ChoiceFailureJoiner.selectFarthestJoined);
+      check((model.ruleByName('first')!.expression as ChoiceExpr).failureJoiner)
+          .equals(ChoiceFailureJoiner.selectFirst);
+      check((model.ruleByName('opt')!.expression as OptionalExpr).defaultValue)
+          .equals("'0'");
+      check(
+        (model.ruleByName('list')!.expression as SeparatedExpr)
+            .optionalSeparatorAtEnd,
+      ).isTrue;
+
+      final reprinted = printPeg(model);
+      check(parsePeg(reprinted)).equals(model);
+    });
   });
 }

@@ -2475,3 +2475,127 @@ input.wb-save-as-input {
   min-width: auto;
   padding-inline: 0.4rem;
 }
+
+/* --- Drag & Drop Import Overlay --- */
+.wb-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 57, 98, 0.28);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+}
+
+.wb-drop-overlay[hidden] {
+  display: none;
+}
+
+.wb-drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 2.2rem 3rem;
+  background: #ffffff;
+  border: 2px dashed var(--color-accent);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 39, 68, 0.22);
+  color: var(--color-primary);
+  font-size: 1.5rem;
+}
+
+/* --- Extract Production Preview --- */
+.wb-extract-preview {
+  max-height: 9rem;
+  overflow: auto;
+  margin: 0.35rem 0 0.9rem;
+  padding: 0.6rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 1.2rem;
+  background: #f8fafc;
+  border: 1px solid var(--color-border-light);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- Trace Filter --- */
+.wb-trace-filter {
+  height: 2.4rem;
+  min-width: 11rem;
+  max-width: 18rem;
+  margin: 0;
+  padding: 0 0.65rem;
+  font-size: 1.15rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.wb-trace-hidden {
+  display: none;
+}
+
+.wb-trace-match-highlight > .wb-trace-row {
+  background: #fef9c3;
+  border-radius: 2px;
+}
+
+/* --- Playground Test Cases --- */
+.wb-tests-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.65rem;
+}
+
+.wb-tests-table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 1.18rem;
+}
+
+.wb-tests-table th,
+.wb-tests-table td {
+  padding: 0.42rem 0.65rem;
+  border-bottom: 1px solid var(--color-border-light);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.wb-tests-table thead th {
+  font-size: 1.1rem;
+  color: var(--color-text-muted);
+  background: #f8fafc;
+}
+
+.wb-test-input {
+  max-width: 24rem;
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #334155;
+}
+
+.wb-test-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  white-space: nowrap;
+}
+
+.wb-test-pass {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.wb-test-fail {
+  background: #fee2e2;
+  color: #991b1b;
+}

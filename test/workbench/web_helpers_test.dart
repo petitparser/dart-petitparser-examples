@@ -173,4 +173,27 @@ void main() {
       check(runs.first.maxHits).equals(10);
     });
   });
+
+  group('GrammarTestCase and parseTestCasesJson', () {
+    test('round-trips JSON and ignores malformed entries', () {
+      final list = parseTestCasesJson([
+        {'name': 'Good', 'input': '1+2'},
+        {'name': 'Bad', 'input': '1+', 'shouldPass': false, 'ruleName': 'expr'},
+        'skip-me',
+        42,
+      ]);
+      check(list.length).equals(2);
+      check(list[0]).equals(const GrammarTestCase(name: 'Good', input: '1+2'));
+      check(list[1]).equals(
+        const GrammarTestCase(
+          name: 'Bad',
+          input: '1+',
+          shouldPass: false,
+          ruleName: 'expr',
+        ),
+      );
+      check(GrammarTestCase.fromJson(list[1].toJson())).equals(list[1]);
+      check(parseTestCasesJson(null)).isEmpty;
+    });
+  });
 }
