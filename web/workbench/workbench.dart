@@ -336,10 +336,16 @@ final class _WorkbenchApp {
   final _dgZoomIn = document.getElementById('dg-zoom-in') as HTMLButtonElement;
   final _dgZoomFit =
       document.getElementById('dg-zoom-fit') as HTMLButtonElement;
+  final _dgCopyMenuBtn =
+      document.getElementById('dg-copy-menu-btn') as HTMLButtonElement;
+  final _dgCopyMenuPanel =
+      document.getElementById('dg-copy-menu-panel') as HTMLElement;
   final _dgCopyDotBtn =
       document.getElementById('dg-copy-dot-btn') as HTMLButtonElement;
   final _dgCopyMermaidBtn =
       document.getElementById('dg-copy-mermaid-btn') as HTMLButtonElement;
+  final _dgCopySvgBtn =
+      document.getElementById('dg-copy-svg-btn') as HTMLButtonElement;
   final _depsOutput = document.getElementById('deps-output') as HTMLElement;
 
   final _linterOutput = document.getElementById('linter-output') as HTMLElement;
@@ -820,6 +826,7 @@ final class _WorkbenchApp {
   }
 
   final _copyResetTimers = Expando<Timer>();
+  final _copyOriginalSvgs = Expando<Element>();
 
   Future<void> _copyText(
     String text,
@@ -868,13 +875,38 @@ final class _WorkbenchApp {
 
   void _flashCopiedButton(HTMLButtonElement button) {
     _copyResetTimers[button]?.cancel();
-    button.setAttribute('data-copied', '');
-    button.innerHTML = applyIconSvg.toJS;
+    final svg = button.querySelector('svg');
+    if (svg != null) {
+      if (!button.hasAttribute('data-copied')) {
+        _copyOriginalSvgs[button] = svg;
+      }
+      button.setAttribute('data-copied', '');
+      final temp = document.createElement('div')..innerHTML = applyIconSvg.toJS;
+      final checkSvg = temp.firstElementChild;
+      if (checkSvg != null) {
+        svg.replaceWith(checkSvg);
+      }
+    } else {
+      button.setAttribute('data-copied', '');
+      button.innerHTML = applyIconSvg.toJS;
+    }
     _copyResetTimers[button] = Timer(const Duration(milliseconds: 1500), () {
       _copyResetTimers[button] = null;
       if (!button.isConnected) return;
       button.removeAttribute('data-copied');
-      button.innerHTML = copyIconSvg.toJS;
+      final originalSvg = _copyOriginalSvgs[button];
+      final currentSvg = button.querySelector('svg');
+      if (originalSvg != null && currentSvg != null) {
+        currentSvg.replaceWith(originalSvg);
+      } else if (currentSvg != null) {
+        final temp = document.createElement('div')
+          ..innerHTML = copyIconSvg.toJS;
+        final fallbackSvg = temp.firstElementChild;
+        if (fallbackSvg != null) currentSvg.replaceWith(fallbackSvg);
+      } else {
+        button.innerHTML = copyIconSvg.toJS;
+      }
+      _copyOriginalSvgs[button] = null;
     });
   }
 

@@ -286,20 +286,20 @@
                 <button id="dg-zoom-in" type="button" class="button button-outline button-sm wb-zoom-step" title="Zoom in" aria-label="Zoom in dependency graph">+</button>
                 <button id="dg-zoom-fit" type="button" class="button button-outline button-sm" title="Fit graph in view">Fit</button>
               </span>
-              <button id="dg-copy-dot-btn" type="button" class="wb-btn-icon-label" title="Copy Graphviz DOT" aria-label="Copy Graphviz DOT">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <button id="dg-copy-menu-btn" type="button" class="wb-btn-icon-label wb-icon-menu-trigger wb-anchor-dg-copy" popovertarget="dg-copy-menu-panel" aria-haspopup="menu" aria-expanded="false" title="Copy graph" aria-label="Copy graph">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="6" y="6" width="8" height="8" rx="1.5"/>
                   <path d="M4 10H3.5A1.5 1.5 0 0 1 2 8.5v-5A1.5 1.5 0 0 1 3.5 2h5A1.5 1.5 0 0 1 10 3.5V4"/>
                 </svg>
-                <span>DOT</span>
+                <span class="wb-menu-caret" aria-hidden="true">&#9662;</span>
               </button>
-              <button id="dg-copy-mermaid-btn" type="button" class="wb-btn-icon-label" title="Copy Mermaid diagram" aria-label="Copy Mermaid diagram">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="6" y="6" width="8" height="8" rx="1.5"/>
-                  <path d="M4 10H3.5A1.5 1.5 0 0 1 2 8.5v-5A1.5 1.5 0 0 1 3.5 2h5A1.5 1.5 0 0 1 10 3.5V4"/>
-                </svg>
-                <span>Mermaid</span>
-              </button>
+              <div id="dg-copy-menu-panel" class="wb-menu-popover wb-dg-copy-popover" popover="auto">
+                <div class="wb-menu-list" role="menu" aria-labelledby="dg-copy-menu-btn">
+                  <button id="dg-copy-dot-btn" type="button" class="wb-menu-item" role="menuitem">Copy Graphviz DOT</button>
+                  <button id="dg-copy-mermaid-btn" type="button" class="wb-menu-item" role="menuitem">Copy Mermaid</button>
+                  <button id="dg-copy-svg-btn" type="button" class="wb-menu-item" role="menuitem">Copy SVG</button>
+                </div>
+              </div>
             </div>
             <div id="deps-output" class="wb-svg-canvas"></div>
           </div>

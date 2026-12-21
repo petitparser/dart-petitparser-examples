@@ -284,6 +284,7 @@ extension _WorkbenchMenus on _WorkbenchApp {
       beforeOpen: _renderSavedList,
     );
     _wireMenuKeyboard(_menuExamplesPanel, _menuExamplesBtn, isSubmenu: true);
+    _wireMenuKeyboard(_dgCopyMenuPanel, _dgCopyMenuBtn, isSubmenu: false);
 
     void openRootMenuAndFocusFirst(
       HTMLButtonElement btn,

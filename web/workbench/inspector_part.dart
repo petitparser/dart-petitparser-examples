@@ -684,26 +684,34 @@ extension _WorkbenchInspector on _WorkbenchApp {
     _dgZoomIn.onClick.listen((_) => _depsCanvas.zoomIn());
     _dgZoomFit.onClick.listen((_) => _depsCanvas.fitToView());
     _dgCopyDotBtn.onClick.listen((_) {
+      _hidePopoverSafe(_dgCopyMenuPanel);
       final dg = _scopedDependencyGraph();
       if (dg == null) return;
       unawaited(
         _copyText(
           exportDependencyDot(dg),
           'DOT graph copied',
-          button: _dgCopyDotBtn,
+          button: _dgCopyMenuBtn,
         ),
       );
     });
     _dgCopyMermaidBtn.onClick.listen((_) {
+      _hidePopoverSafe(_dgCopyMenuPanel);
       final dg = _scopedDependencyGraph();
       if (dg == null) return;
       unawaited(
         _copyText(
           exportDependencyMermaid(dg),
           'Mermaid diagram copied',
-          button: _dgCopyMermaidBtn,
+          button: _dgCopyMenuBtn,
         ),
       );
+    });
+    _dgCopySvgBtn.onClick.listen((_) {
+      _hidePopoverSafe(_dgCopyMenuPanel);
+      final svg = _currentDependencyGraphSvg();
+      if (svg.isEmpty) return;
+      unawaited(_copyText(svg, 'SVG graph copied', button: _dgCopyMenuBtn));
     });
 
     for (final filterBox in [
@@ -1506,9 +1514,9 @@ extension _WorkbenchInspector on _WorkbenchApp {
         '<span><span class="wb-pill $badgeCls">$badgeText</span> '
         '<span class="wb-muted">seed ${ex.seed} · ${ex.text.length} chars</span></span>'
         '<span class="wb-example-actions">'
+        '<button type="button" class="wb-playground-btn" data-ex-send="$i" title="Open example in Playground">$openInNewIconSvg<span>Playground</span></button>'
         '<button type="button" class="wb-icon-action wb-icon-sm" data-ex-add-test="$i" title="Add example to Test Suite" aria-label="Add example to Test Suite">$addTestIconSvg</button>'
         '<button type="button" class="wb-icon-action wb-icon-sm" data-ex-copy="$i" title="Copy example" aria-label="Copy example">$copyIconSvg</button>'
-        '<button type="button" class="wb-playground-btn" data-ex-send="$i" title="Open example in Playground">$playIconSvg<span>Playground</span></button>'
         '</span>'
         '</div>'
         '<pre class="wb-example-pre">${escapeHtmlText(display)}</pre>'

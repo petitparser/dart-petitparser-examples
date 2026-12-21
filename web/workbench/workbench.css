@@ -1561,7 +1561,7 @@ button.wb-playground-btn {
   justify-content: center;
   gap: 0.45rem;
   flex: none;
-  height: 2.8rem;
+  height: 2.6rem;
   line-height: 1;
   margin: 0;
   padding: 0 0.9rem;
@@ -3170,6 +3170,40 @@ button.wb-btn-icon-label.wb-btn-primary:hover:not(:disabled) {
 
 button.wb-btn-icon-label svg {
   flex-shrink: 0;
+}
+
+button.wb-btn-icon-label[data-copied],
+button.wb-btn-icon-label[data-copied]:hover {
+  color: #166534;
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+button.wb-icon-menu-trigger {
+  padding: 0 0.55rem;
+  gap: 0.25rem;
+}
+
+.wb-menu-caret {
+  font-size: 0.95rem;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.wb-anchor-dg-copy {
+  anchor-name: --wb-dg-copy-anchor;
+}
+
+.wb-dg-copy-popover {
+  min-width: 16rem;
+}
+
+@supports (position-area: block-end) {
+  .wb-dg-copy-popover {
+    position-anchor: --wb-dg-copy-anchor;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
 }
 
 button.wb-filter-chip {
