@@ -29,7 +29,7 @@ void main() {
       final compiled = compileGrammar(model);
       check(compiled.isSafeToRun).isTrue;
       check(runPlayground(compiled, '{"a": [1, true, null]}').succeeded).isTrue;
-    });
+    }, testOn: 'vm');
 
     test('imports Smalltalk without preserved-action info or StringParser flatten warnings', () {
       final source = File('lib/src/smalltalk/parser.dart').readAsStringSync();
@@ -48,7 +48,7 @@ void main() {
       );
       check(badFlattens).isEmpty;
       check(compiled.ruleLintCount('start')).equals(0);
-    });
+    }, testOn: 'vm');
 
     test('translates ExpressionBuilder into precedence-tiered rules', () {
       const source = '''
@@ -241,7 +241,7 @@ class FeatureDefinition extends GrammarDefinition<Object?> {
       check(compiled.isSafeToRun).isTrue;
       check(runPlayground(compiled, '# Heading\n\nParagraph.\n').succeeded)
           .isTrue;
-    });
+    }, testOn: 'vm');
 
     test('round-trips headers, members, doc comments, types, generics, portable combinators, and all actions', () {
       const source = r'''
@@ -610,7 +610,7 @@ class ConcreteDef extends BaseDef {
 
         final exported = exportDartGrammar(reparsed);
         check(parseDart(exported).declarations).isNotEmpty;
-      });
+      }, testOn: 'vm');
     }
 
     test('imports range starting at caret with ignoreCase without negating the class', () {

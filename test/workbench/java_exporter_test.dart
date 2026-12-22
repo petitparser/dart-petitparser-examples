@@ -306,7 +306,7 @@ term = digit+.flatten().trim()
       check(pureRecognizer.contains('/* dart')).isFalse;
       check(pureRecognizer.contains('// dart')).isFalse;
       check(pureRecognizer.contains('.map(')).isFalse;
-    });
+    }, testOn: 'vm');
 
     test('sanitizes Javadoc terminators and Java 9 _', () {
       final model = GrammarModel(

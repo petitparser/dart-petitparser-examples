@@ -315,7 +315,7 @@ term = digit+.flatten().trim()
       check(pureRecognizer.contains('/* dart')).isFalse;
       check(pureRecognizer.contains('// dart')).isFalse;
       check(pureRecognizer.contains('.map(')).isFalse;
-    });
+    }, testOn: 'vm');
 
     test('handles recursive start, underscore params, >9 args, KDoc, and Kotlin actions', () {
       final model = GrammarModel(
