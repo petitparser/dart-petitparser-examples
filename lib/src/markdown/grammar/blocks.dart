@@ -193,10 +193,10 @@ mixin MarkdownBlockGrammar
       });
 
   Parser<FencedCodeBlockNode> fencedCodeBlockBacktick() =>
-      _fencedCodeBlock('```', '`');
+      ref2(_fencedCodeBlock, '```', '`');
 
   Parser<FencedCodeBlockNode> fencedCodeBlockTilde() =>
-      _fencedCodeBlock('~~~', '~');
+      ref2(_fencedCodeBlock, '~~~', '~');
 
   /// Indented code block (4 spaces or tab).
   Parser<IndentedCodeBlockNode> indentedCodeBlock() =>
@@ -450,7 +450,7 @@ mixin MarkdownBlockGrammar
       });
 
   Parser<bool> taskCheckbox() => seq3(
-    string('['),
+    char('['),
     pattern(' xX'),
     string('] ').then(ref0(sp)),
   ).map3((_, check, _) => check.trim().toLowerCase() == 'x');
@@ -542,7 +542,7 @@ mixin MarkdownBlockGrammar
       [ref0(hardLineBreak), ref0(softLineBreak)].toChoiceParser();
 
   /// Block constructs that interrupt a paragraph line.
-  Parser<dynamic> paragraphInterruptBlock() => [
+  Parser<Object?> paragraphInterruptBlock() => [
     ref0(atxHeading),
     ref0(thematicBreak),
     ref0(fencedCodeBlock),

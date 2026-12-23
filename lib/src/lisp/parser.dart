@@ -15,9 +15,9 @@ class LispParserDefinition extends GrammarDefinition<List<dynamic>> {
   @override
   Parser<List<dynamic>> start() => ref0(atom).star().end();
 
-  Parser<dynamic> atom() => ref0(atomChoice).trim(ref0(space));
+  Parser<Object?> atom() => ref0(atomChoice).trim(ref0(space));
 
-  Parser<dynamic> atomChoice() => [
+  Parser<Object?> atomChoice() => [
     ref2(bracket, '()', ref0(cells)),
     ref2(bracket, '[]', ref0(cells)),
     ref2(bracket, '{}', ref0(cells)),
@@ -30,18 +30,18 @@ class LispParserDefinition extends GrammarDefinition<List<dynamic>> {
     ref0(splice),
   ].toChoiceParser();
 
-  Parser<dynamic> list() => [
+  Parser<Object?> list() => [
     ref2(bracket, '()', ref0(cells)),
     ref2(bracket, '[]', ref0(cells)),
     ref2(bracket, '{}', ref0(cells)),
   ].toChoiceParser();
 
-  Parser<dynamic> cells() => [ref0(cell), ref0(empty)].toChoiceParser();
+  Parser<Object?> cells() => [ref0(cell), ref0(empty)].toChoiceParser();
 
   Parser<Cons> cell() =>
       seq2(ref0(atom), ref0(cells)).map2((car, cdr) => Cons(car, cdr));
 
-  Parser<dynamic> empty() => epsilonWith(null);
+  Parser<Object?> empty() => epsilonWith(null);
 
   Parser<num> number() =>
       ref0(numberToken).flatten(message: 'Number expected').map(num.parse);
@@ -97,7 +97,7 @@ class LispParserDefinition extends GrammarDefinition<List<dynamic>> {
 
   Parser<void> comment() => seq2(char(';'), pattern('^\r\n').starString());
 
-  Parser<dynamic> bracket(String brackets, Parser<dynamic> parser) => parser
+  Parser<T> bracket<T>(String brackets, Parser<T> parser) => parser
       .trim(ref0(space))
       .skip(before: char(brackets[0]), after: char(brackets[1]));
 }

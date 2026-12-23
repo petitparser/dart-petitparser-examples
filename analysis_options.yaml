@@ -48,8 +48,10 @@ plugins:
     version: ^0.1.0
     diagnostics:
       character_repeater: true
-      unoptimized_flatten: true
       prefer_typed_ref: true
       prefer_typed_sequence: true
+      prefer_typed_map: true
+      prefer_to_choice_parser: true
       avoid_single_char_string: true
-      missing_end_on_start: true
+      avoid_dynamic_parser_type: true
+      merge_string_sequence: true

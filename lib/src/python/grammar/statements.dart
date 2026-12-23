@@ -150,7 +150,7 @@ mixin PythonStatementGrammar
         [
           seq3(
             ref1(token, '('),
-            ignore(ref0(withItems)),
+            ref1(ignore, ref0(withItems)),
             ref1(token, ')'),
           ).map3((_, items, _) => items),
           ref0(withItems),
@@ -435,7 +435,7 @@ mixin PythonStatementGrammar
           ref1(token, '*').map((_) => [const AliasNode(name: '*')]),
           seq3(
             ref1(token, '('),
-            ignore(ref0(dottedAsNames)),
+            ref1(ignore, ref0(dottedAsNames)),
             ref1(token, ')'),
           ).map3((_, names, _) => names),
           ref0(dottedAsNames),

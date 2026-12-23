@@ -67,14 +67,10 @@ class JsonDefinition extends GrammarDefinition<Json> {
           .flatten(message: 'number expected')
           .trim()
           .map(num.parse);
-  Parser<void> numberPrimitive() => <Parser<void>>[
+  Parser<void> numberPrimitive() => seq4(
     char('-').optional(),
     [char('0'), digit().plus()].toChoiceParser(),
-    [char('.'), digit().plus()].toSequenceParser().optional(),
-    [
-      anyOf('eE'),
-      anyOf('-+').optional(),
-      digit().plus(),
-    ].toSequenceParser().optional(),
-  ].toSequenceParser();
+    seq2(char('.'), digit().plus()).optional(),
+    seq3(anyOf('eE'), anyOf('-+').optional(), digit().plus()).optional(),
+  );
 }

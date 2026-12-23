@@ -214,7 +214,7 @@ mixin PythonExpressionGrammar
   Parser<ExpressionNode Function(ExpressionNode)> subscriptSelector() =>
       seq3(
         ref1(token, '['),
-        ignore(ref0(sliceOrExprList)),
+        ref1(ignore, ref0(sliceOrExprList)),
         ref1(token, ']'),
       ).map3(
         (_, slice, _) =>
@@ -252,7 +252,8 @@ mixin PythonExpressionGrammar
   Parser<ExpressionNode Function(ExpressionNode)> callSelector() =>
       seq3(
         ref1(token, '('),
-        ignore(
+        ref1(
+          ignore,
           [
             ref0(generatorExpression),
             ref0(callArgumentList),
@@ -353,7 +354,8 @@ mixin PythonExpressionGrammar
 
   Parser<ExpressionNode> enclosedInParen() => seq3(
     ref1(token, '('),
-    ignore(
+    ref1(
+      ignore,
       [
         ref0(generatorExpr),
         ref0(tupleOrSingleExpr),
@@ -384,7 +386,7 @@ mixin PythonExpressionGrammar
 
   Parser<ExpressionNode> enclosedInBrackets() => seq3(
     ref1(token, '['),
-    ignore([ref0(listComp), ref0(listItems)].toChoiceParser().optional()),
+    ref1(ignore, [ref0(listComp), ref0(listItems)].toChoiceParser().optional()),
     ref1(token, ']'),
   ).map3((_, expr, _) => expr ?? const ListNode(elements: []));
 
@@ -395,7 +397,8 @@ mixin PythonExpressionGrammar
 
   Parser<ExpressionNode> enclosedInBraces() => seq3(
     ref1(token, '{'),
-    ignore(
+    ref1(
+      ignore,
       [ref0(dictOrSetComp), ref0(dictOrSetItems)].toChoiceParser().optional(),
     ),
     ref1(token, '}'),

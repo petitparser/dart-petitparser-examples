@@ -15,12 +15,14 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
   /// Helper to convert a string or parser into a trimmed token.
   Parser<Token<T>> token<T>(Object input) => switch (input) {
     final Parser<T> parser => parser.token().trim(ref0(hiddenStuffWhitespace)),
+    // ignore: petitparser_tools/direct_call_in_grammar
     final String string => token(string.toParser()),
     _ => throw ArgumentError.value(input, 'input', 'Invalid token parser'),
   };
 
   /// Helper for keywords that must not be followed by an identifier character.
-  Parser<Token<String>> keyword(String name) => token(
+  Parser<Token<String>> keyword(String name) => ref1(
+    token,
     (string(name) & ref0(identifierPart).not()).flatten(
       message: '$name expected',
     ),
@@ -127,11 +129,9 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
   // Identifiers
   // ---------------------------------------------------------------------------
 
-  Parser<String> identifierStart() =>
-      [letter(), char('_'), char(r'$')].toChoiceParser().flatten();
+  Parser<String> identifierStart() => pattern(r'a-zA-Z_$');
 
-  Parser<String> identifierPart() =>
-      [letter(), digit(), char('_'), char(r'$')].toChoiceParser().flatten();
+  Parser<String> identifierPart() => pattern(r'a-zA-Z0-9_$');
 
   static const Set<String> _reservedWords = {
     'assert',
@@ -261,23 +261,23 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
               string('=='),
               string('[]='),
               string('[]'),
-              string('+'),
-              string('-'),
-              string('*'),
-              string('/'),
+              char('+'),
+              char('-'),
+              char('*'),
+              char('/'),
               string('~/'),
-              string('%'),
+              char('%'),
               string('<<'),
               string('>>>'),
               string('>>'),
               string('<='),
               string('>='),
-              string('<'),
-              string('>'),
-              string('&'),
-              string('^'),
-              string('|'),
-              string('~'),
+              char('<'),
+              char('>'),
+              char('&'),
+              char('^'),
+              char('|'),
+              char('~'),
             ].toChoiceParser())
         .flatten(),
   ).map((token) => SymbolLiteralNode(token.value.substring(1)));

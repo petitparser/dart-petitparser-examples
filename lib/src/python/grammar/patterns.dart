@@ -55,7 +55,7 @@ mixin PythonPatternGrammar
         ref0(dottedName),
         seq3(
           ref1(token, '('),
-          ignore(ref0(patternArguments).optional()),
+          ref1(ignore, ref0(patternArguments).optional()),
           ref1(token, ')'),
         ).map3((_, args, _) => args).optional(),
       ).map2((name, args) {
@@ -119,12 +119,12 @@ mixin PythonPatternGrammar
   Parser<PatternNode> sequencePattern() => [
     seq3(
       ref1(token, '['),
-      ignore(ref0(patternItems).optional()),
+      ref1(ignore, ref0(patternItems).optional()),
       ref1(token, ']'),
     ).map3((_, items, _) => MatchSequenceNode(items ?? const [])),
     seq3(
       ref1(token, '('),
-      ignore(ref0(patternItems).optional()),
+      ref1(ignore, ref0(patternItems).optional()),
       ref1(token, ')'),
     ).map3((_, items, _) => MatchSequenceNode(items ?? const [])),
   ].toChoiceParser();
@@ -146,7 +146,7 @@ mixin PythonPatternGrammar
   Parser<PatternNode> mappingPattern() =>
       seq3(
         ref1(token, '{'),
-        ignore(ref0(mappingItems).optional()),
+        ref1(ignore, ref0(mappingItems).optional()),
         ref1(token, '}'),
       ).map3((_, items, _) {
         if (items == null) return const MatchMappingNode();

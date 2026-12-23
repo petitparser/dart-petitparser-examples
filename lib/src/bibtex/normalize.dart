@@ -192,7 +192,7 @@ class LatexDecoderDefinition extends GrammarDefinition<String> {
     ].toChoiceParser();
     return [
       charParser.trim().skip(before: char('{'), after: char('}')),
-      charParser,
+      ...charParser.children,
     ].toChoiceParser();
   }
 

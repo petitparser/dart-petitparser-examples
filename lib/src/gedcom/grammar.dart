@@ -110,8 +110,7 @@ class GedcomGrammarDefinition extends GrammarDefinition<List<GedcomLine>> {
   Parser<void> lineEnd() => [ref0(eol), endOfInput()].toChoiceParser();
 
   /// Matches `\r\n`, `\n`, or `\r`.
-  Parser<String> eol() =>
-      [string('\r\n'), char('\n'), char('\r')].toChoiceParser();
+  Parser<String> eol() => newline();
 
   /// Matches one or more horizontal whitespace characters (space or tab).
   Parser<String> hspace() =>

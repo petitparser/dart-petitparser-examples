@@ -23,12 +23,14 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   /// Helper to convert a string or parser into a trimmed token.
   Parser<Token<T>> token<T>(Object input) => switch (input) {
     final Parser<T> parser => parser.token().trim(ref0(hiddenStuffWhitespace)),
+    // ignore: petitparser_tools/direct_call_in_grammar
     final String string => token(string.toParser()),
     _ => throw ArgumentError.value(input, 'input', 'Invalid token parser'),
   };
 
   /// Helper for keywords that must not be followed by an identifier character.
-  Parser<Token<String>> keyword(String name) => token(
+  Parser<Token<String>> keyword(String name) => ref1(
+    token,
     (string(name) & ref0(identifierPart).not()).flatten(
       message: '$name expected',
     ),
@@ -82,7 +84,7 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
 
   /// Token for the assignment operator `=`, distinct from `==`, `:=`, `+=` etc.
   Parser<Token<String>> assignToken() =>
-      token((char('=') & char('=').not()).flatten(message: '= expected'));
+      ref1(token, (char('=') & char('=').not()).flatten(message: '= expected'));
 
   Parser<Token<String>> andToken() => ref1(keyword, 'and');
   Parser<Token<String>> asToken() => ref1(keyword, 'as');
@@ -129,7 +131,8 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   // Identifiers
   // ---------------------------------------------------------------------------
 
-  Parser<String> identifier() => token(
+  Parser<String> identifier() => ref1(
+    token,
     (ref0(identifierStart) & ref0(identifierPart).star())
         .flatten(message: 'identifier expected')
         .where((id) => !keywords.contains(id), message: 'identifier expected'),
@@ -181,7 +184,8 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   // Numbers
   // ---------------------------------------------------------------------------
 
-  Parser<ConstantNode> numberLiteral() => token(
+  Parser<ConstantNode> numberLiteral() => ref1(
+    token,
     [
       ref0(complexLiteral),
       ref0(floatLiteral),
@@ -283,7 +287,8 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
         }
       });
 
-  Parser<ExpressionNode> singleStringLiteral() => token(
+  Parser<ExpressionNode> singleStringLiteral() => ref1(
+    token,
     [
       ref0(tripleQuotedString),
       ref0(fStringLiteral),

@@ -5,8 +5,7 @@ import '../ast.dart';
 /// Lexical rules for whitespace, newlines, escapes, and entities.
 mixin MarkdownLexicalGrammar on GrammarDefinition<DocumentNode> {
   /// Matches a single newline sequence (`\n`, `\r\n`, or `\r`).
-  Parser<String> newlineSequence() =>
-      [string('\r\n'), char('\n'), char('\r')].toChoiceParser();
+  Parser<String> newlineSequence() => newline();
 
   /// Matches zero to three spaces (non-indent space).
   Parser<String> nonIndentSpace() =>

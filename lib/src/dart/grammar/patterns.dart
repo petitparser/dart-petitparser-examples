@@ -198,7 +198,8 @@ mixin DartPatternGrammar
   ].toChoiceParser();
 
   /// Wildcard token (`_` not followed by identifier characters).
-  Parser<Token<String>> wildcardToken() => token(
+  Parser<Token<String>> wildcardToken() => ref1(
+    token,
     (char('_') & ref0(identifierPart).not()).flatten(message: '_ expected'),
   );
 

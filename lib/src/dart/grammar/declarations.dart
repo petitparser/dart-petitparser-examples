@@ -175,8 +175,8 @@ mixin DartDeclarationGrammar
         (ref0(extendsToken) & ref0(type))
             .map((l) => l[1] as TypeNode)
             .optional(),
-        _optionalTypeListClause(ref0(withToken)),
-        _optionalTypeListClause(ref0(implementsToken)),
+        ref1(_optionalTypeListClause, ref0(withToken)),
+        ref1(_optionalTypeListClause, ref0(implementsToken)),
         ref0(classBody),
       ).map8(
         (
@@ -236,8 +236,8 @@ mixin DartDeclarationGrammar
         ref0(mixinToken),
         ref0(identifier),
         ref0(typeParameters).optionalWith(const <TypeParameterNode>[]),
-        _optionalTypeListClause(ref0(onToken)),
-        _optionalTypeListClause(ref0(implementsToken)),
+        ref1(_optionalTypeListClause, ref0(onToken)),
+        ref1(_optionalTypeListClause, ref0(implementsToken)),
         ref0(classBody),
       ).map7(
         (base, _, name, typeParams, onTypes, interfaces, members) =>
@@ -294,7 +294,7 @@ mixin DartDeclarationGrammar
           seq2(ref0(type), ref0(identifier)),
           ref1(token, ')'),
         ).map4((_, _, rep, _) => rep),
-        _optionalTypeListClause(ref0(implementsToken)),
+        ref1(_optionalTypeListClause, ref0(implementsToken)),
         ref0(classBody),
         epsilon(),
       ).map8(

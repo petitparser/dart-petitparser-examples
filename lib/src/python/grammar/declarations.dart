@@ -119,7 +119,7 @@ mixin PythonDeclarationGrammar
         ref0(typeParams).optional(),
         seq3(
           ref1(token, '('),
-          ignore(ref0(classArguments).optional()),
+          ref1(ignore, ref0(classArguments).optional()),
           ref1(token, ')'),
         ).map3((_, args, _) => args).optional(),
         seq2(ref1(token, ':'), ref0(suite)).map2((_, s) => s),
@@ -189,7 +189,7 @@ mixin PythonDeclarationGrammar
 
   Parser<ArgumentsNode> parameters() => seq3(
     ref1(token, '('),
-    ignore(ref0(parameterList).optional()),
+    ref1(ignore, ref0(parameterList).optional()),
     ref1(token, ')'),
   ).map3((_, params, _) => params ?? const ArgumentsNode());
 
@@ -304,9 +304,11 @@ mixin PythonDeclarationGrammar
   ].toChoiceParser();
 
   @override
-  Parser<ArgumentsNode> parameterList() => _parameterList(ref0(_paramItem));
+  Parser<ArgumentsNode> parameterList() =>
+      ref1(_parameterList, ref0(_paramItem));
 
-  Parser<_ParamItem> _paramItem() => _buildParamItem(ref0(paramWithAnnotation));
+  Parser<_ParamItem> _paramItem() =>
+      ref1(_buildParamItem, ref0(paramWithAnnotation));
 
   Parser<ArgNode> paramWithAnnotation() => seq2(
     ref0(identifier),
@@ -322,7 +324,7 @@ mixin PythonDeclarationGrammar
 
   Parser<List<TypeParamNode>> typeParams() => seq3(
     ref1(token, '['),
-    ignore(ref0(typeParamList)),
+    ref1(ignore, ref0(typeParamList)),
     ref1(token, ']'),
   ).map3((_, list, _) => list);
 
@@ -357,9 +359,9 @@ mixin PythonDeclarationGrammar
   ].toChoiceParser();
   @override
   Parser<ArgumentsNode> lambdaParameters() =>
-      _parameterList(ref0(_lambdaParamItem));
+      ref1(_parameterList, ref0(_lambdaParamItem));
 
   /// Like [_paramItem] but without type annotations (for lambda params).
   Parser<_ParamItem> _lambdaParamItem() =>
-      _buildParamItem(ref0(paramWithoutAnnotation));
+      ref1(_buildParamItem, ref0(paramWithoutAnnotation));
 }
