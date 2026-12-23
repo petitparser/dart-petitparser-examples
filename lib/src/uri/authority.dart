@@ -38,6 +38,10 @@ final _username = pattern('^:@').plusString(message: 'username');
 
 final _password = pattern('^@').plusString(message: 'password');
 
-final _hostname = pattern('^:').plusString(message: 'hostname');
+final _hostname = [
+  // An IPv6 address contains colons, and is enclosed in brackets.
+  seq3(char('['), pattern('^]').plus(), char(']')).flatten(message: 'hostname'),
+  pattern('^:').plusString(message: 'hostname'),
+].toChoiceParser();
 
 final _port = digit().plusString(message: 'port').skip(before: ':'.toParser());

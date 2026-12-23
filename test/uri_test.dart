@@ -181,6 +181,24 @@ void main() {
       test(input, () => check(parser).isSuccess(input));
     }
   });
+  group('IPv6 hosts', () {
+    test('authority', () {
+      check(authority.end()).isSuccess(
+        'user@[2001:db8::7]:8080',
+        value: (
+          username: 'user',
+          password: null,
+          hostname: '[2001:db8::7]',
+          port: '8080',
+        ),
+      );
+    });
+    test('uri', () {
+      final value = uri.parse('http://[::1]/path').value;
+      check(value.hostname).equals('[::1]');
+      check(value.port).isNull;
+    });
+  });
   group('authority failure edge-cases', () {
     final authParser = authority.end();
 
