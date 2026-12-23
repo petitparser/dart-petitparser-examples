@@ -42,3 +42,14 @@ linter:
     - unnecessary_type_name_in_constructor
     - unreachable_from_main
     - use_declaring_parameters
+
+plugins:
+  petitparser_tools:
+    version: ^0.1.0
+    diagnostics:
+      character_repeater: true
+      unoptimized_flatten: true
+      prefer_typed_ref: true
+      prefer_typed_sequence: true
+      avoid_single_char_string: true
+      missing_end_on_start: true

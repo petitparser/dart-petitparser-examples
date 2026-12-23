@@ -60,7 +60,6 @@ class BibTeXDefinition extends GrammarDefinition<List<BibTeXNode>> {
 
   // Entries
   /// A single BibTeX entry (e.g. `@article{key, ...}`).
-  Parser<BibTeXEntry> entry() => ref0(entryDirective).skip(before: char('@'));
   Parser<BibTeXEntry> entryDirective() =>
       seq5(
         type.where(_isEntryType, message: 'entry type expected'),

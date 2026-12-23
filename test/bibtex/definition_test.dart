@@ -10,12 +10,7 @@ void main() {
   final parser = BibTeXDefinition().build();
 
   test('linter', () {
-    final definition = BibTeXDefinition();
-    for (final p in [
-      parser,
-      bibtexNodeParser,
-      definition.buildFrom(definition.entry()),
-    ]) {
+    for (final p in [parser, bibtexNodeParser]) {
       check(linter(p, excludedRules: {'Duplicate parser'}, excludedTypes: {}))
           .isEmpty;
     }
