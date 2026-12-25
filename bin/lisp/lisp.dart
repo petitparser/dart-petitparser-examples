@@ -53,7 +53,7 @@ void main(List<String> arguments) {
         stdout.writeln(' -n does not load the standard library');
         exit(0);
       } else {
-        stdout.writeln('Unknown option: $option');
+        stderr.writeln('Unknown option: $option');
         exit(1);
       }
     } else {
@@ -61,7 +61,7 @@ void main(List<String> arguments) {
       if (file.existsSync()) {
         files.add(file);
       } else {
-        stdout.writeln('File not found: $option');
+        stderr.writeln('File not found: $option');
         exit(2);
       }
     }

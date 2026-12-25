@@ -31,7 +31,7 @@ String? optionSeparator = '\t';
 var optionHumanReadable = true;
 
 final defaultCharsInput = [
-  // ASCII characters (265 times)
+  // Latin-1 characters (255 times)
   ...List.generate(0xff, String.fromCharCode),
   // Mathematical symbols (32 times, UTF-16 chars)
   ...List.generate(0x20, (i) => String.fromCharCode(0x2200 + i)),
@@ -97,7 +97,7 @@ void run(
             } else {
               stdout.write(optionSeparator);
             }
-            stdout.writeln(numberPrinter(benchmark.standardError));
+            stdout.write(numberPrinter(benchmark.standardError));
           }
           if (optionPrintConfidenceIntervals) {
             if (optionHumanReadable) {

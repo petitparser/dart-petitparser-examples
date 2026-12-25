@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:petitparser/petitparser.dart';
 import 'package:petitparser_examples/prolog.dart';
 
 /// Entry point for the command line interpreter.
@@ -13,7 +14,7 @@ void main(List<String> arguments) {
         stdout.writeln('${Platform.executable} prolog.dart rules...');
         exit(0);
       } else {
-        stdout.writeln('Unknown option: $option');
+        stderr.writeln('Unknown option: $option');
         exit(1);
       }
     } else {
@@ -21,7 +22,7 @@ void main(List<String> arguments) {
       if (file.existsSync()) {
         rules.writeln(file.readAsStringSync());
       } else {
-        stdout.writeln('File not found: $option');
+        stderr.writeln('File not found: $option');
         exit(2);
       }
     }
@@ -35,9 +36,15 @@ void main(List<String> arguments) {
   stdin
       .transform(systemEncoding.decoder)
       .transform(const LineSplitter())
-      .map(Term.parse)
-      .map((goal) {
-        db.query(goal).forEach(stdout.writeln);
-      })
-      .forEach((each) => stdout.write('?- '));
+      .forEach((line) {
+        if (line.trim().isNotEmpty) {
+          try {
+            final goal = Term.parse(line);
+            db.query(goal).forEach(stdout.writeln);
+          } on ParserException catch (exception) {
+            stderr.writeln('Parser error: $exception');
+          }
+        }
+        stdout.write('?- ');
+      });
 }

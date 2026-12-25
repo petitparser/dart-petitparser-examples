@@ -1,16 +1,18 @@
-import 'package:petitparser/petitparser.dart';
 import 'package:petitparser_examples/bibtex.dart' as bibtex_example;
 import 'package:petitparser_examples/dart.dart' as dart_example;
+import 'package:petitparser_examples/gedcom.dart' as gedcom_example;
 import 'package:petitparser_examples/json.dart' as json_example;
 import 'package:petitparser_examples/lisp.dart' as lisp_example;
+import 'package:petitparser_examples/markdown.dart' as markdown_example;
 import 'package:petitparser_examples/math.dart' as math_example;
 import 'package:petitparser_examples/pascal.dart' as pascal_example;
 import 'package:petitparser_examples/prolog.dart' as prolog_example;
+import 'package:petitparser_examples/python.dart' as python_example;
+import 'package:petitparser_examples/regexp.dart' as regexp_example;
 import 'package:petitparser_examples/smalltalk.dart' as smalltalk_example;
 import 'package:petitparser_examples/tabular.dart' as csv_example;
 import 'package:petitparser_examples/uri.dart' as uri_example;
-import 'package:xml/src/xml_events/parser.dart' as xml_example;
-import 'package:xml/xml.dart';
+import 'package:xml/xml_events.dart';
 
 import '../utils/runner.dart';
 
@@ -181,10 +183,48 @@ final uriParser = uri_example.uri;
 const uriInput =
     'https://www.lukas-renggli.ch/blog/petitparser-1?_s=Q5vcT_xEIhxf2Z4Q&_k=4pr02qyT&_n&42';
 
-final xmlParser = xml_example.XmlEventParser(defaultEntityMapping)
-    .build()
-    .star()
-    .end();
+final gedcomParser = gedcom_example.gedcomParser;
+const gedcomInput =
+    '0 HEAD\n'
+    '1 GEDC\n'
+    '2 VERS 5.5.1\n'
+    '0 @I1@ INDI\n'
+    '1 NAME Augusta Ada /Byron/ Countess of Lovelace\n'
+    '1 SEX F\n'
+    '1 BIRT\n'
+    '2 DATE 10 DEC 1815\n'
+    '2 PLAC London, England\n'
+    '1 FAMS @F1@\n'
+    '0 @F1@ FAM\n'
+    '1 WIFE @I1@\n'
+    '0 TRLR\n';
+
+final markdownParser = markdown_example.MarkdownGrammarDefinition.defaultParser;
+const markdownInput =
+    '# PetitParser Markdown\n\n'
+    'A paragraph with **bold**, *italic*, ~~strike~~, `code`, and '
+    '[a link](https://example.com).\n\n'
+    '- First item\n'
+    '- Second item\n\n'
+    '> A quoted line\n\n'
+    '| Key | Value |\n'
+    '| --- | ---: |\n'
+    '| alpha | 1 |\n'
+    '| beta | 2 |\n';
+
+final pythonParser = python_example.PythonGrammarDefinition().build();
+const pythonInput =
+    'def fibonacci(n: int) -> list[int]:\n'
+    '    result: list[int] = []\n'
+    '    a, b = 0, 1\n'
+    '    for _ in range(n):\n'
+    '        result.append(a)\n'
+    '        a, b = b, a + b\n'
+    '    return result\n';
+
+final regexpParser = regexp_example.regexpParser;
+const regexpInput = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$';
+
 const xmlInput =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
     '<!DOCTYPE catalog [ <!ELEMENT catalog (item+)> <!ENTITY copy "©"> ]>\n'
@@ -204,13 +244,43 @@ void main() {
   runString('example - bibtex', bibtexParser, input: bibtexInput);
   runString('example - csv', csvParser, input: csvInput);
   runString('example - dart', dartParser, input: dartInput);
+  runString('example - gedcom', gedcomParser, input: gedcomInput);
   runString('example - json', jsonParser, input: jsonInput);
   runString('example - lisp', lispParser, input: lispInput);
+  runString('example - markdown', markdownParser, input: markdownInput);
   runString('example - math', mathParser, input: mathInput);
   runString('example - pascal', pascalParser, input: pascalInput);
   runString('example - prolog', prologParser, input: prologInput);
+  runString('example - python', pythonParser, input: pythonInput);
+  runString('example - regexp', regexpParser, input: regexpInput);
   runString('example - smalltalk', smalltalkParser, input: smalltalkInput);
   runString('example - tsv', tsvParser, input: tsvInput);
   runString('example - uri', uriParser, input: uriInput);
-  runString('example - xml', xmlParser, input: xmlInput);
+  run(
+    'example - xml',
+    verify: () {
+      final events = parseEvents(xmlInput).toList();
+      if (events.isEmpty) {
+        throw StateError('Expected XML events');
+      }
+    },
+    parse: (count) {
+      var result = 0;
+      for (var c = 0; c < count; c++) {
+        for (final event in parseEvents(xmlInput)) {
+          result ^= event.hashCode;
+        }
+      }
+      return result;
+    },
+    accept: (count) {
+      var result = 0;
+      for (var c = 0; c < count; c++) {
+        for (final event in parseEvents(xmlInput)) {
+          result ^= event.hashCode;
+        }
+      }
+      return result;
+    },
+  );
 }

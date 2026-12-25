@@ -81,7 +81,7 @@ void main() {
         '-invalid',
       ]);
       check(res.exitCode).equals(1);
-      check(res.stdout.toString()).contains('Unknown option: -invalid');
+      check(res.stderr.toString()).contains('Unknown option: -invalid');
     });
 
     test('exits with code 2 on missing file', () async {
@@ -90,7 +90,7 @@ void main() {
         'nonexistent_test_script.lisp',
       ]);
       check(res.exitCode).equals(2);
-      check(res.stdout.toString())
+      check(res.stderr.toString())
           .contains('File not found: nonexistent_test_script.lisp');
     });
 

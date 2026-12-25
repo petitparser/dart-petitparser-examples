@@ -26,7 +26,7 @@ void main() {
         '-xyz',
       ]);
       check(res.exitCode).equals(1);
-      check(res.stdout.toString()).contains('Unknown option: -xyz');
+      check(res.stderr.toString()).contains('Unknown option: -xyz');
     });
 
     test('exits with code 2 on missing file', () async {
@@ -35,7 +35,7 @@ void main() {
         'nonexistent_rules.pl',
       ]);
       check(res.exitCode).equals(2);
-      check(res.stdout.toString())
+      check(res.stderr.toString())
           .contains('File not found: nonexistent_rules.pl');
     });
   });
@@ -56,9 +56,13 @@ sibling(X, Y) :- father(P, X), father(P, Y).
       ]);
 
       final outputBuffer = StringBuffer();
+      final errorBuffer = StringBuffer();
       process.stdout.transform(utf8.decoder).listen(outputBuffer.write);
+      process.stderr.transform(utf8.decoder).listen(errorBuffer.write);
 
-      // Send query and close stdin
+      // Send empty line, invalid query, valid query, and close stdin
+      process.stdin.writeln();
+      process.stdin.writeln('123');
       process.stdin.writeln('father(john, Who)');
       await process.stdin.flush();
       await process.stdin.close();
@@ -70,6 +74,7 @@ sibling(X, Y) :- father(P, X), father(P, Y).
       check(output).contains('?- ');
       check(output).contains('father(john, mary)');
       check(output).contains('father(john, tom)');
+      check(errorBuffer.toString()).contains('Parser error:');
 
       tempDir.deleteSync(recursive: true);
     });
