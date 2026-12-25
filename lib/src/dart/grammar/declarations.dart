@@ -79,9 +79,10 @@ mixin DartDeclarationGrammar
         seq4(
           ref1(token, '('),
           ref0(qualifiedIdentifier),
-          (ref1(token, '==') & ref0(simpleStringLiteral))
-              .map((l) => (l[1] as StringLiteralNode).value)
-              .optional(),
+          seq2(
+            ref1(token, '=='),
+            ref0(simpleStringLiteral),
+          ).map2((_, l1) => l1.value).optional(),
           ref1(token, ')'),
         ).map4((_, name, value, _) => (name: name, value: value)),
         ref0(simpleStringLiteral),
@@ -100,9 +101,7 @@ mixin DartDeclarationGrammar
         ref0(simpleStringLiteral),
         ref0(configurationUri).star(),
         ref0(deferredToken).optional(),
-        (ref0(asToken) & ref0(identifier))
-            .map((l) => l[1] as String)
-            .optional(),
+        seq2(ref0(asToken), ref0(identifier)).map2((_, l1) => l1).optional(),
         ref0(combinator).star(),
         ref1(token, ';'),
       ).map7(
@@ -132,16 +131,14 @@ mixin DartDeclarationGrammar
       );
 
   Parser<CombinatorNode> combinator() => [
-    (ref0(showToken) &
-            ref0(identifier)
-                .plusSeparated(ref1(token, ','))
-                .map((l) => l.elements))
-        .map((l) => ShowCombinatorNode(l[1] as List<String>)),
-    (ref0(hideToken) &
-            ref0(identifier)
-                .plusSeparated(ref1(token, ','))
-                .map((l) => l.elements))
-        .map((l) => HideCombinatorNode(l[1] as List<String>)),
+    seq2(
+      ref0(showToken),
+      ref0(identifier).plusSeparated(ref1(token, ',')).map((l) => l.elements),
+    ).map2((_, l1) => ShowCombinatorNode(l1)),
+    seq2(
+      ref0(hideToken),
+      ref0(identifier).plusSeparated(ref1(token, ',')).map((l) => l.elements),
+    ).map2((_, l1) => HideCombinatorNode(l1)),
   ].toChoiceParser();
 
   // ---------------------------------------------------------------------------
@@ -172,9 +169,7 @@ mixin DartDeclarationGrammar
         ref0(classToken),
         ref0(identifier),
         ref0(typeParameters).optionalWith(const <TypeParameterNode>[]),
-        (ref0(extendsToken) & ref0(type))
-            .map((l) => l[1] as TypeNode)
-            .optional(),
+        seq2(ref0(extendsToken), ref0(type)).map2((_, l1) => l1).optional(),
         ref1(_optionalTypeListClause, ref0(withToken)),
         ref1(_optionalTypeListClause, ref0(implementsToken)),
         ref0(classBody),
@@ -210,9 +205,10 @@ mixin DartDeclarationGrammar
 
   Parser<List<TypeNode>> _optionalTypeListClause(
     Parser<Token<String>> keyword,
-  ) => (keyword & ref0(typeList))
-      .map((l) => l[1] as List<TypeNode>)
-      .optionalWith(const <TypeNode>[]);
+  ) => seq2(
+    keyword,
+    ref0(typeList),
+  ).map2((_, l1) => l1).optionalWith(const <TypeNode>[]);
 
   Parser<List<DeclarationNode>> classBody() => [
     ref1(token, ';').map((_) => const <DeclarationNode>[]),
@@ -281,13 +277,13 @@ mixin DartDeclarationGrammar
         ),
         ref0(identifier),
         ref0(typeParameters).optionalWith(const <TypeParameterNode>[]),
-        (ref1(token, '.') &
-                [
-                  ref0(identifier),
-                  ref0(newToken).map((t) => t.value),
-                ].toChoiceParser())
-            .map((l) => l[1] as String)
-            .optional(),
+        seq2(
+          ref1(token, '.'),
+          [
+            ref0(identifier),
+            ref0(newToken).map((t) => t.value),
+          ].toChoiceParser(),
+        ).map2((_, l1) => l1).optional(),
         seq4(
           ref1(token, '('),
           ref0(metadataList),
@@ -320,12 +316,14 @@ mixin DartDeclarationGrammar
         ref0(enumToken),
         ref0(identifier),
         ref0(typeParameters).optionalWith(const <TypeParameterNode>[]),
-        (ref0(withToken) & ref0(typeList))
-            .map((l) => l[1] as List<TypeNode>)
-            .optionalWith(const <TypeNode>[]),
-        (ref0(implementsToken) & ref0(typeList))
-            .map((l) => l[1] as List<TypeNode>)
-            .optionalWith(const <TypeNode>[]),
+        seq2(
+          ref0(withToken),
+          ref0(typeList),
+        ).map2((_, l1) => l1).optionalWith(const <TypeNode>[]),
+        seq2(
+          ref0(implementsToken),
+          ref0(typeList),
+        ).map2((_, l1) => l1).optionalWith(const <TypeNode>[]),
         ref1(token, '{'),
         ref0(enumBody),
         ref1(token, '}'),
@@ -347,9 +345,10 @@ mixin DartDeclarationGrammar
         .map((l) => l.elements)
         .optionalWith(const <EnumConstantNode>[]),
     ref1(token, ',').optional(),
-    (ref1(token, ';') & ref0(classMemberDefinition).star())
-        .map((l) => l[1] as List<DeclarationNode>)
-        .optionalWith(const <DeclarationNode>[]),
+    seq2(
+      ref1(token, ';'),
+      ref0(classMemberDefinition).star(),
+    ).map2((_, l1) => l1).optionalWith(const <DeclarationNode>[]),
   ).map3((constants, _, members) => (constants, members));
 
   Parser<EnumConstantNode> enumConstant() =>
@@ -440,10 +439,10 @@ mixin DartDeclarationGrammar
       ref0(externalToken).optional(),
       ref0(constToken).optional(),
       ref0(newToken),
-      ([ref1(token, '.'), epsilon()].toChoiceParser() &
-              ref0(constructorIdentifier))
-          .map((l) => l[1] as String)
-          .optional(),
+      seq2(
+        [ref1(token, '.'), epsilon()].toChoiceParser(),
+        ref0(constructorIdentifier),
+      ).map2((_, l1) => l1).optional(),
       ref0(formalParameters),
       ref0(constructorBodyOrInitializers),
     ).map6(
@@ -466,9 +465,10 @@ mixin DartDeclarationGrammar
           ref0(constToken).optional(),
           ref0(factoryToken).optional(),
           ref0(identifier).optional(),
-          (ref1(token, '.') & ref0(constructorIdentifier))
-              .map((l) => l[1] as String)
-              .optional(),
+          seq2(
+            ref1(token, '.'),
+            ref0(constructorIdentifier),
+          ).map2((_, l1) => l1).optional(),
           ref0(formalParameters),
           ref0(constructorBodyOrInitializers),
         )
@@ -506,7 +506,7 @@ mixin DartDeclarationGrammar
       ref1(token, '='),
       seq2(
         ref0(type),
-        (ref1(token, '.') & ref0(constructorIdentifier)).optional(),
+        seq2(ref1(token, '.'), ref0(constructorIdentifier)).optional(),
       ).flatten(),
       ref1(token, ';'),
     ).map3(
@@ -541,9 +541,7 @@ mixin DartDeclarationGrammar
   Parser<SuperConstructorInitializerNode> superConstructorInitializer() =>
       seq3(
         ref0(superToken),
-        (ref1(token, '.') & ref0(identifier))
-            .map((l) => l[1] as String)
-            .optional(),
+        seq2(ref1(token, '.'), ref0(identifier)).map2((_, l1) => l1).optional(),
         ref0(argumentList),
       ).map3(
         (_, name, args) => SuperConstructorInitializerNode(
@@ -556,9 +554,7 @@ mixin DartDeclarationGrammar
   redirectingConstructorInitializer() =>
       seq3(
         ref0(thisToken),
-        (ref1(token, '.') & ref0(identifier))
-            .map((l) => l[1] as String)
-            .optional(),
+        seq2(ref1(token, '.'), ref0(identifier)).map2((_, l1) => l1).optional(),
         ref0(argumentList),
       ).map3(
         (_, name, args) => RedirectingConstructorInitializerNode(
@@ -569,7 +565,7 @@ mixin DartDeclarationGrammar
 
   Parser<FieldInitializerNode> fieldInitializer() =>
       seq4(
-        (ref0(thisToken) & ref1(token, '.')).optional(),
+        seq2(ref0(thisToken), ref1(token, '.')).optional(),
         ref0(identifier),
         ref1(token, '='),
         ref0(expression),
@@ -586,9 +582,7 @@ mixin DartDeclarationGrammar
         ref0(assertToken),
         ref1(token, '('),
         ref0(expression),
-        (ref1(token, ',') & ref0(expression))
-            .map((l) => l[1] as ExpressionNode)
-            .optional(),
+        seq2(ref1(token, ','), ref0(expression)).map2((_, l1) => l1).optional(),
         seq2(ref1(token, ',').optional(), ref1(token, ')')),
       ).map5(
         (_, _, cond, msg, _) =>
@@ -901,9 +895,10 @@ mixin DartDeclarationGrammar
     char('@'),
     ref0(rawIdentifier).plusSeparated(char('.')).flatten(),
     [
-      (seq2(pattern(' \t').star(), char('(')).and() & ref0(argumentList)).map(
-        (l) => l[1] as List<ArgumentNode>,
-      ),
+      seq2(
+        seq2(pattern(' \t').star(), char('(')).and(),
+        ref0(argumentList),
+      ).map2((_, l1) => l1),
       ref0(hiddenStuffWhitespace).star().map((_) => const <ArgumentNode>[]),
     ].toChoiceParser(),
   ).map3((_, name, args) => AnnotationNode(name: name, arguments: args));

@@ -56,9 +56,7 @@ mixin DartPatternGrammar
       seq2(
         ref0(primaryPattern),
         [
-          (ref0(asToken) & ref0(type)).map(
-            (l) => (op: 'as', type: l[1] as TypeNode),
-          ),
+          seq2(ref0(asToken), ref0(type)).map2((_, l1) => (op: 'as', type: l1)),
           ref1(token, '?').map((_) => (op: '?', type: null)),
           ref1(token, '!').map((_) => (op: '!', type: null)),
         ].toChoiceParser().star(),
@@ -180,17 +178,15 @@ mixin DartPatternGrammar
       ref0(dartPattern),
     ).map3((name, _, p) => PatternFieldNode(name: name, pattern: p)),
     // Shorthand name: :var x or :final x
-    (ref1(token, ':') & ref0(variablePattern)).map(
-      (l) => PatternFieldNode(
-        name: (l[1] as VariablePatternNode).name,
-        pattern: l[1] as VariablePatternNode,
-      ),
-    ),
+    seq2(
+      ref1(token, ':'),
+      ref0(variablePattern),
+    ).map2((_, l1) => PatternFieldNode(name: l1.name, pattern: l1)),
     // Shorthand name with just identifier: :x (equivalent to :var x)
-    (ref1(token, ':') & ref0(identifier)).map(
-      (l) => PatternFieldNode(
-        name: l[1] as String,
-        pattern: VariablePatternNode(name: l[1] as String, isVar: true),
+    seq2(ref1(token, ':'), ref0(identifier)).map2(
+      (_, l1) => PatternFieldNode(
+        name: l1,
+        pattern: VariablePatternNode(name: l1, isVar: true),
       ),
     ),
     // Just pattern (in record)
@@ -200,18 +196,19 @@ mixin DartPatternGrammar
   /// Wildcard token (`_` not followed by identifier characters).
   Parser<Token<String>> wildcardToken() => ref1(
     token,
-    (char('_') & ref0(identifierPart).not()).flatten(message: '_ expected'),
+    seq2(char('_'), ref0(identifierPart).not()).flatten(message: '_ expected'),
   );
 
   /// Pattern variable identifier (forbidding `when` keyword).
   Parser<String> patternVariableIdentifier() =>
-      (ref0(whenToken).not() & ref0(identifier)).map((l) => l[1] as String);
+      seq2(ref0(whenToken).not(), ref0(identifier)).map2((_, l1) => l1);
 
   /// Wildcard pattern (`_` or `Type _`).
   Parser<WildcardPatternNode> wildcardPattern() => [
-    (ref0(type) & ref0(wildcardToken)).map(
-      (l) => WildcardPatternNode(l[0] as TypeNode),
-    ),
+    seq2(
+      ref0(type),
+      ref0(wildcardToken),
+    ).map2((l0, _) => WildcardPatternNode(l0)),
     ref0(wildcardToken).map((_) => const WildcardPatternNode()),
   ].toChoiceParser();
 
@@ -247,14 +244,15 @@ mixin DartPatternGrammar
           ConstantPatternNode(UnaryExpressionNode(operator: '-', operand: n)),
     ),
     ref0(literal).map(ConstantPatternNode.new),
-    (ref0(constToken) & ref0(expression)).map(
-      (l) => ConstantPatternNode(l[1] as ExpressionNode),
-    ),
+    seq2(
+      ref0(constToken),
+      ref0(expression),
+    ).map2((_, l1) => ConstantPatternNode(l1)),
     ref0(qualifiedIdentifier)
         .map((name) => ConstantPatternNode(IdentifierNode(name))),
   ].toChoiceParser();
 
   /// Pattern guard `when expression`.
   Parser<ExpressionNode> patternGuard() =>
-      (ref0(whenToken) & ref0(expression)).map((l) => l[1] as ExpressionNode);
+      seq2(ref0(whenToken), ref0(expression)).map2((_, l1) => l1);
 }

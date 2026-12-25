@@ -61,7 +61,7 @@ mixin DartExpressionGrammar
       ..postfix(
         ref1(
           token,
-          (char('!') & char('=').not()).flatten(message: '! expected'),
+          seq2(char('!'), char('=').not()).flatten(message: '! expected'),
         ),
         (val, _) =>
             UnaryExpressionNode(operator: '!', operand: val, isPrefix: false),
@@ -218,17 +218,17 @@ mixin DartExpressionGrammar
       )
       ..postfix(
         seq2(
-          [ref0(isToken) & ref1(token, '!'), ref0(isToken)].toChoiceParser(),
+          [
+            seq2(ref0(isToken), ref1(token, '!')).map((_) => true),
+            ref0(isToken).map((_) => false),
+          ].toChoiceParser(),
           ref0(typeTestType),
         ),
-        (expr, isTest) {
-          final isNegated = isTest.$1 is List;
-          return TypeTestExpressionNode(
-            expression: expr,
-            type: isTest.$2,
-            isNegated: isNegated,
-          );
-        },
+        (expr, isTest) => TypeTestExpressionNode(
+          expression: expr,
+          type: isTest.$2,
+          isNegated: isTest.$1,
+        ),
       )
       ..postfix(
         seq2(ref0(asToken), ref0(typeTestType)),
@@ -400,9 +400,7 @@ mixin DartExpressionGrammar
       seq4(
         [ref0(newToken), ref0(constToken)].toChoiceParser(),
         ref0(namedType),
-        (ref1(token, '.') & ref0(identifier))
-            .map((l) => l[1] as String)
-            .optional(),
+        seq2(ref1(token, '.'), ref0(identifier)).map2((_, l1) => l1).optional(),
         ref0(argumentList),
       ).map4((_, type, ctorName, args) {
         ExpressionNode target = IdentifierNode(type.name);
@@ -422,9 +420,7 @@ mixin DartExpressionGrammar
       seq4(
         ref0(qualifiedIdentifier),
         ref0(typeArguments),
-        (ref1(token, '.') & ref0(identifier))
-            .map((l) => l[1] as String)
-            .optional(),
+        seq2(ref1(token, '.'), ref0(identifier)).map2((_, l1) => l1).optional(),
         ref0(argumentList),
       ).map4((name, typeArgs, ctorName, args) {
         ExpressionNode target = IdentifierNode(name);
@@ -553,9 +549,10 @@ mixin DartExpressionGrammar
         ref0(ifCondition),
         ref1(token, ')'),
         ref0(collectionElement),
-        (ref0(elseToken) & ref0(collectionElement))
-            .map((l) => l[1] as CollectionElementNode)
-            .optional(),
+        seq2(
+          ref0(elseToken),
+          ref0(collectionElement),
+        ).map2((_, l1) => l1).optional(),
       ).map6(
         (_, _, cond, _, thenElem, elseElem) => IfElementNode(
           condition: cond.$1,
@@ -666,9 +663,9 @@ mixin DartExpressionGrammar
       );
 
   Parser<String> asyncOrSyncModifier() => [
-    ref0(asyncToken) & ref1(token, '*'),
+    seq2(ref0(asyncToken), ref1(token, '*')),
     ref0(asyncToken),
-    ref0(syncToken) & ref1(token, '*'),
+    seq2(ref0(syncToken), ref1(token, '*')),
   ].toChoiceParser().flatten();
 
   Parser<FunctionBodyNode> functionBody() => [

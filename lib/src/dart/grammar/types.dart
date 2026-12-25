@@ -114,22 +114,22 @@ mixin DartTypeGrammar
   ].toChoiceParser();
 
   /// Lookahead for trailing `?` in `typeTestType` that is NOT part of a ternary `? :`.
-  Parser<Token<dynamic>> typeTestNullableSuffix() =>
-      (ref1(token, '?') &
-              [
-                ref1(token, ';'),
-                ref1(token, ')'),
-                ref1(token, ']'),
-                ref1(token, '}'),
-                ref1(token, ','),
-                ref1(token, '=='),
-                ref1(token, '!='),
-                ref1(token, '&&'),
-                ref1(token, '||'),
-                ref1(token, '??'),
-                ref1(token, '='),
-              ].toChoiceParser().and())
-          .map((l) => l[0] as Token<dynamic>);
+  Parser<Token<dynamic>> typeTestNullableSuffix() => seq2(
+    ref1(token, '?'),
+    [
+      ref1(token, ';'),
+      ref1(token, ')'),
+      ref1(token, ']'),
+      ref1(token, '}'),
+      ref1(token, ','),
+      ref1(token, '=='),
+      ref1(token, '!='),
+      ref1(token, '&&'),
+      ref1(token, '||'),
+      ref1(token, '??'),
+      ref1(token, '='),
+    ].toChoiceParser().and(),
+  ).map2((l0, _) => l0);
 
   /// A type that is not an unparenthesized function type.
   Parser<TypeNode> nonFunctionType() =>
@@ -184,9 +184,7 @@ mixin DartTypeGrammar
   /// A single type parameter (`T extends S`).
   Parser<TypeParameterNode> typeParameter() => seq2(
     ref0(identifier),
-    (ref0(extendsToken) & ref0(type))
-        .map((list) => list[1] as TypeNode)
-        .optional(),
+    seq2(ref0(extendsToken), ref0(type)).map2((_, list1) => list1).optional(),
   ).map2((name, bound) => TypeParameterNode(name: name, bound: bound));
 
   // ---------------------------------------------------------------------------
@@ -228,9 +226,10 @@ mixin DartTypeGrammar
       ref0(recordTypePositionalField)
           .plusSeparated(ref1(token, ','))
           .map((l) => l.elements),
-      (ref1(token, ',') & ref0(recordTypeNamedFields))
-          .map((list) => list[1] as List<RecordTypeFieldNode>)
-          .optionalWith(const <RecordTypeFieldNode>[]),
+      seq2(
+        ref1(token, ','),
+        ref0(recordTypeNamedFields),
+      ).map2((_, list1) => list1).optionalWith(const <RecordTypeFieldNode>[]),
       ref1(token, ',').optional(),
     ).map3((pos, named, _) => (pos, named)),
     // Only named fields: {int a, String b}
@@ -276,19 +275,23 @@ mixin DartTypeGrammar
       ref0(normalFormalParameter)
           .plusSeparated(ref1(token, ','))
           .map((l) => l.elements),
-      ref1(token, ',') & ref0(optionalNamedFormalParameters),
+      seq2(
+        ref1(token, ','),
+        ref0(optionalNamedFormalParameters),
+      ).map2((_, named) => named),
       ref1(token, ',').optional(),
-    ).map3(
-      (normal, named, _) => [...normal, ...named[1] as List<ParameterNode>],
-    ),
+    ).map3((normal, named, _) => [...normal, ...named]),
     // 2. Positional + optional positional: a, b, [c, d]
     seq3(
       ref0(normalFormalParameter)
           .plusSeparated(ref1(token, ','))
           .map((l) => l.elements),
-      ref1(token, ',') & ref0(optionalPositionalFormalParameters),
+      seq2(
+        ref1(token, ','),
+        ref0(optionalPositionalFormalParameters),
+      ).map2((_, named) => named),
       ref1(token, ',').optional(),
-    ).map3((normal, opt, _) => [...normal, ...opt[1] as List<ParameterNode>]),
+    ).map3((normal, opt, _) => [...normal, ...opt]),
     // 3. Only named: {a, b}
     seq2(
       ref0(optionalNamedFormalParameters),
@@ -385,9 +388,7 @@ mixin DartTypeGrammar
       [ref0(finalToken), ref0(varToken)].toChoiceParser().optional(),
       ref0(type),
       ref0(identifier),
-      (ref1(token, '=') & ref0(expression))
-          .map((l) => l[1] as ExpressionNode)
-          .optional(),
+      seq2(ref1(token, '='), ref0(expression)).map2((_, l1) => l1).optional(),
     ).map5(
       (cov, finalOrVar, type, name, defaultVal) => SimpleParameterNode(
         name: name,
@@ -403,9 +404,7 @@ mixin DartTypeGrammar
       [ref0(finalToken), ref0(varToken)].toChoiceParser().optional(),
       epsilon(),
       ref0(type),
-      (ref1(token, '=') & ref0(expression))
-          .map((l) => l[1] as ExpressionNode)
-          .optional(),
+      seq2(ref1(token, '='), ref0(expression)).map2((_, l1) => l1).optional(),
     ).map5((cov, finalOrVar, _, type, defaultVal) {
       if (type is NamedTypeNode &&
           !type.isNullable &&
@@ -432,15 +431,13 @@ mixin DartTypeGrammar
         [ref0(finalToken), ref0(varToken)].toChoiceParser().optional(),
         ref0(type).optional(),
         [
-          ref0(thisToken) & ref1(token, '.'),
-          ref0(superToken) & ref1(token, '.'),
-        ].toChoiceParser(),
+          seq2(ref0(thisToken), ref1(token, '.')),
+          seq2(ref0(superToken), ref1(token, '.')),
+        ].toChoiceParser().map2((l0, _) => l0),
         ref0(identifier),
-        (ref1(token, '=') & ref0(expression))
-            .map((l) => l[1] as ExpressionNode)
-            .optional(),
+        seq2(ref1(token, '='), ref0(expression)).map2((_, l1) => l1).optional(),
       ).map5((finalOrVar, type, prefix, name, defaultVal) {
-        final isThis = prefix[0].value == 'this';
+        final isThis = prefix.value == 'this';
         return SimpleParameterNode(
           name: name,
           type: type,
@@ -469,9 +466,7 @@ mixin DartTypeGrammar
   Parser<ParameterNode> defaultFormalParameter() =>
       seq2(
         ref0(normalFormalParameter),
-        (ref1(token, '=') & ref0(expression))
-            .map((l) => l[1] as ExpressionNode)
-            .optional(),
+        seq2(ref1(token, '='), ref0(expression)).map2((_, l1) => l1).optional(),
       ).map2(
         (param, defaultVal) => defaultVal == null
             ? param
@@ -483,10 +478,10 @@ mixin DartTypeGrammar
         ref0(metadataList),
         ref0(requiredToken).optional(),
         ref0(normalFormalParameter),
-        ([ref1(token, '='), ref1(token, ':')].toChoiceParser() &
-                ref0(expression))
-            .map((l) => l[1] as ExpressionNode)
-            .optional(),
+        seq2(
+          [ref1(token, '='), ref1(token, ':')].toChoiceParser(),
+          ref0(expression),
+        ).map2((_, l1) => l1).optional(),
       ).map4(
         (meta, req, param, defaultVal) => _updateParameter(
           param,

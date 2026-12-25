@@ -23,33 +23,39 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
   /// Helper for keywords that must not be followed by an identifier character.
   Parser<Token<String>> keyword(String name) => ref1(
     token,
-    (string(name) & ref0(identifierPart).not()).flatten(
-      message: '$name expected',
-    ),
+    seq2(
+      string(name),
+      ref0(identifierPart).not(),
+    ).flatten(message: '$name expected'),
   );
 
   Parser<void> hiddenWhitespace() => ref0(hiddenStuffWhitespace).plus();
 
-  Parser<void> hiddenStuffWhitespace() =>
-      ref0(visibleWhitespace) |
-      ref0(singleLineComment) |
-      ref0(multiLineComment);
+  Parser<void> hiddenStuffWhitespace() => [
+    ref0(visibleWhitespace),
+    ref0(singleLineComment),
+    ref0(multiLineComment),
+  ].toChoiceParser();
 
   Parser<String> visibleWhitespace() => whitespace();
 
-  Parser<String> singleLineComment() =>
-      (string('//') & pattern('^\r\n').star() & pattern('\r\n').optional())
-          .flatten();
+  Parser<String> singleLineComment() => seq3(
+    string('//'),
+    pattern('^\r\n').star(),
+    pattern('\r\n').optional(),
+  ).flatten();
 
-  Parser<String> multiLineComment() =>
-      (string('/*') &
-              (ref0(multiLineComment) | string('*/').neg()).star() &
-              string('*/'))
-          .flatten();
+  Parser<String> multiLineComment() => seq3(
+    string('/*'),
+    [ref0(multiLineComment), string('*/').neg()].toChoiceParser().star(),
+    string('*/'),
+  ).flatten();
 
-  Parser<String> hashbang() =>
-      (string('#!') & pattern('^\r\n').star() & pattern('\r\n').optional())
-          .flatten();
+  Parser<String> hashbang() => seq3(
+    string('#!'),
+    pattern('^\r\n').star(),
+    pattern('\r\n').optional(),
+  ).flatten();
 
   // ---------------------------------------------------------------------------
   // Keywords
@@ -170,7 +176,7 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
   };
 
   Parser<String> rawIdentifier() =>
-      (ref0(identifierStart) & ref0(identifierPart).star())
+      seq2(ref0(identifierStart), ref0(identifierPart).star())
           .flatten(message: 'identifier expected')
           .where(
             (id) => !_reservedWords.contains(id),
@@ -209,43 +215,53 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
 
   // Numeric literals
   Parser<String> decimalDigits() =>
-      (digit() & (char('_').optional() & digit()).star()).flatten();
+      seq2(digit(), seq2(char('_').optional(), digit()).star()).flatten();
 
-  Parser<String> hexDigits() =>
-      (pattern('0-9a-fA-F') &
-              (char('_').optional() & pattern('0-9a-fA-F')).star())
-          .flatten();
+  Parser<String> hexDigits() => seq2(
+    pattern('0-9a-fA-F'),
+    seq2(char('_').optional(), pattern('0-9a-fA-F')).star(),
+  ).flatten();
 
-  Parser<String> exponent() =>
-      (pattern('eE') & pattern('+-').optional() & ref0(decimalDigits))
-          .flatten();
+  Parser<String> exponent() => seq3(
+    pattern('eE'),
+    pattern('+-').optional(),
+    ref0(decimalDigits),
+  ).flatten();
 
-  Parser<IntegerLiteralNode> hexNumber() => (string('0x') | string('0X'))
+  Parser<IntegerLiteralNode> hexNumber() => [string('0x'), string('0X')]
+      .toChoiceParser()
       .seq(ref0(hexDigits))
       .flatten()
       .map((str) => IntegerLiteralNode(int.parse(str.replaceAll('_', ''))));
 
-  Parser<LiteralNode<num>>
-  decimalOrDoubleNumber() => <Parser<LiteralNode<num>>>[
-    // Number with fractional part and optional exponent: 1.2, 1.2e3
-    (ref0(decimalDigits) &
-            char('.') &
-            ref0(decimalDigits) &
-            ref0(exponent).optional())
-        .flatten()
-        .map((str) => DoubleLiteralNode(double.parse(str.replaceAll('_', '')))),
-    // Number starting with dot: .5, .5e3
-    (char('.') & ref0(decimalDigits) & ref0(exponent).optional()).flatten().map(
-      (str) => DoubleLiteralNode(double.parse(str.replaceAll('_', ''))),
-    ),
-    // Integer with exponent: 1e3
-    (ref0(decimalDigits) & ref0(exponent)).flatten().map(
-      (str) => DoubleLiteralNode(double.parse(str.replaceAll('_', ''))),
-    ),
-    // Pure integer: 42
-    ref0(decimalDigits)
-        .map((str) => IntegerLiteralNode(int.parse(str.replaceAll('_', '')))),
-  ].toChoiceParser();
+  Parser<LiteralNode<num>> decimalOrDoubleNumber() =>
+      <Parser<LiteralNode<num>>>[
+        // Number with fractional part and optional exponent: 1.2, 1.2e3
+        seq4(
+          ref0(decimalDigits),
+          char('.'),
+          ref0(decimalDigits),
+          ref0(exponent).optional(),
+        ).flatten().map(
+          (str) => DoubleLiteralNode(double.parse(str.replaceAll('_', ''))),
+        ),
+        // Number starting with dot: .5, .5e3
+        seq3(
+          char('.'),
+          ref0(decimalDigits),
+          ref0(exponent).optional(),
+        ).flatten().map(
+          (str) => DoubleLiteralNode(double.parse(str.replaceAll('_', ''))),
+        ),
+        // Integer with exponent: 1e3
+        seq2(ref0(decimalDigits), ref0(exponent)).flatten().map(
+          (str) => DoubleLiteralNode(double.parse(str.replaceAll('_', ''))),
+        ),
+        // Pure integer: 42
+        ref0(
+          decimalDigits,
+        ).map((str) => IntegerLiteralNode(int.parse(str.replaceAll('_', '')))),
+      ].toChoiceParser();
 
   Parser<LiteralNode<num>> numericLiteral() => ref1(
     token,
@@ -255,31 +271,34 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
   // Symbol literals
   Parser<SymbolLiteralNode> symbolLiteral() => ref1(
     token,
-    (char('#') &
-            [
-              ref0(rawIdentifier),
-              string('=='),
-              string('[]='),
-              string('[]'),
-              char('+'),
-              char('-'),
-              char('*'),
-              char('/'),
-              string('~/'),
-              char('%'),
-              string('<<'),
-              string('>>>'),
-              string('>>'),
-              string('<='),
-              string('>='),
-              char('<'),
-              char('>'),
-              char('&'),
-              char('^'),
-              char('|'),
-              char('~'),
-            ].toChoiceParser())
-        .flatten(),
+    seq2(
+      char('#'),
+      [
+        ref0(rawIdentifier),
+        string('=='),
+        string('[]='),
+        string('[]'),
+        // ignore: petitparser_tools/unmerged_character_choice
+        char('+'),
+        char('-'),
+        char('*'),
+        char('/'),
+        string('~/'),
+        char('%'),
+        string('<<'),
+        string('>>>'),
+        string('>>'),
+        string('<='),
+        string('>='),
+        // ignore: petitparser_tools/unmerged_character_choice
+        char('<'),
+        char('>'),
+        char('&'),
+        char('^'),
+        char('|'),
+        char('~'),
+      ].toChoiceParser(),
+    ).flatten(),
   ).map((token) => SymbolLiteralNode(token.value.substring(1)));
 
   // String literals
@@ -288,11 +307,11 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
         token,
         [
           // Triple-quoted raw strings
-          string('r"""') & any().starLazy(string('"""')) & string('"""'),
-          string("r'''") & any().starLazy(string("'''")) & string("'''"),
+          seq3(string('r"""'), any().starLazy(string('"""')), string('"""')),
+          seq3(string("r'''"), any().starLazy(string("'''")), string("'''")),
           // Single-quoted raw strings
-          string('r"') & pattern('^"\r\n').star() & char('"'),
-          string("r'") & pattern("^'\r\n").star() & char("'"),
+          seq3(string('r"'), pattern('^"\r\n').star(), char('"')),
+          seq3(string("r'"), pattern("^'\r\n").star(), char("'")),
         ].toChoiceParser().flatten(),
       ).map((token) {
         final val = token.value;
@@ -340,37 +359,49 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
         token,
         [
           // Multi-line
-          string('"""') &
-              (string(r'\"') |
-                      string(r'\\') |
-                      string(r'\$') |
-                      pattern('^"\$').plus() |
-                      string('"""').neg())
-                  .star() &
-              string('"""'),
-          string("'''") &
-              (string(r"\'") |
-                      string(r'\\') |
-                      string(r'\$') |
-                      pattern("^'\$").plus() |
-                      string("'''").neg())
-                  .star() &
-              string("'''"),
+          seq3(
+            string('"""'),
+            [
+              string(r'\"'),
+              string(r'\\'),
+              string(r'\$'),
+              pattern('^"\$').plus(),
+              string('"""').neg(),
+            ].toChoiceParser().star(),
+            string('"""'),
+          ),
+          seq3(
+            string("'''"),
+            [
+              string(r"\'"),
+              string(r'\\'),
+              string(r'\$'),
+              pattern("^'\$").plus(),
+              string("'''").neg(),
+            ].toChoiceParser().star(),
+            string("'''"),
+          ),
           // Single-line
-          char('"') &
-              (string(r'\"') |
-                      string(r'\\') |
-                      string(r'\$') |
-                      pattern('^"\$\r\n'))
-                  .star() &
-              char('"'),
-          char("'") &
-              (string(r"\'") |
-                      string(r'\\') |
-                      string(r'\$') |
-                      pattern("^'\$\r\n"))
-                  .star() &
-              char("'"),
+          seq3(
+            char('"'),
+            [
+              string(r'\"'),
+              string(r'\\'),
+              string(r'\$'),
+              pattern('^"\$\r\n'),
+            ].toChoiceParser().star(),
+            char('"'),
+          ),
+          seq3(
+            char("'"),
+            [
+              string(r"\'"),
+              string(r'\\'),
+              string(r'\$'),
+              pattern("^'\$\r\n"),
+            ].toChoiceParser().star(),
+            char("'"),
+          ),
         ].toChoiceParser().flatten(),
       ).map((token) {
         final val = token.value;
@@ -406,8 +437,8 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
         return InterpolatedStringNode(nodes);
       });
 
-  Parser<String> interpolationIdentifier() => (letter() | char('_'))
-      .seq((letter() | digit() | char('_')).star())
+  Parser<String> interpolationIdentifier() => pattern('A-Za-z_')
+      .seq(word().star())
       .flatten(message: 'identifier expected')
       .where(
         (id) => !_reservedWords.contains(id),
@@ -415,70 +446,90 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
       );
 
   Parser<DartNode> stringInterpolationContentMultiDouble() => [
-    (string(r'${') & ref0(expression) & char('}')).map(
-      (list) => list[1] as ExpressionNode,
-    ),
-    (char(r'$') & ref0(interpolationIdentifier)).map(
-      (list) => IdentifierNode(list[1] as String),
-    ),
-    (string(r'\"') |
-            string(r'\\') |
-            string(r'\$') |
-            (char(r'$') & (char('{') | ref0(interpolationIdentifier)).not()) |
-            (string('"""').not() & pattern(r'^$')))
-        .plus()
-        .flatten()
-        .map(StringLiteralNode.new),
+    seq3(
+      string(r'${'),
+      ref0(expression),
+      char('}'),
+    ).map3((_, list1, _) => list1),
+    seq2(
+      char(r'$'),
+      ref0(interpolationIdentifier),
+    ).map2((_, list1) => IdentifierNode(list1)),
+    [
+      string(r'\"'),
+      string(r'\\'),
+      string(r'\$'),
+      seq2(
+        char(r'$'),
+        [char('{'), ref0(interpolationIdentifier)].toChoiceParser().not(),
+      ),
+      seq2(string('"""').not(), pattern(r'^$')),
+    ].toChoiceParser().plus().flatten().map(StringLiteralNode.new),
   ].toChoiceParser();
 
   Parser<DartNode> stringInterpolationContentMultiSingle() => [
-    (string(r'${') & ref0(expression) & char('}')).map(
-      (list) => list[1] as ExpressionNode,
-    ),
-    (char(r'$') & ref0(interpolationIdentifier)).map(
-      (list) => IdentifierNode(list[1] as String),
-    ),
-    (string(r"\'") |
-            string(r'\\') |
-            string(r'\$') |
-            (char(r'$') & (char('{') | ref0(interpolationIdentifier)).not()) |
-            (string("'''").not() & pattern(r'^$')))
-        .plus()
-        .flatten()
-        .map(StringLiteralNode.new),
+    seq3(
+      string(r'${'),
+      ref0(expression),
+      char('}'),
+    ).map3((_, list1, _) => list1),
+    seq2(
+      char(r'$'),
+      ref0(interpolationIdentifier),
+    ).map2((_, list1) => IdentifierNode(list1)),
+    [
+      string(r"\'"),
+      string(r'\\'),
+      string(r'\$'),
+      seq2(
+        char(r'$'),
+        [char('{'), ref0(interpolationIdentifier)].toChoiceParser().not(),
+      ),
+      seq2(string("'''").not(), pattern(r'^$')),
+    ].toChoiceParser().plus().flatten().map(StringLiteralNode.new),
   ].toChoiceParser();
 
   Parser<DartNode> stringInterpolationContentDouble() => [
-    (string(r'${') & ref0(expression) & char('}')).map(
-      (list) => list[1] as ExpressionNode,
-    ),
-    (char(r'$') & ref0(interpolationIdentifier)).map(
-      (list) => IdentifierNode(list[1] as String),
-    ),
-    (string(r'\"') |
-            string(r'\\') |
-            string(r'\$') |
-            (char(r'$') & (char('{') | ref0(interpolationIdentifier)).not()) |
-            pattern('^"\$\r\n'))
-        .plus()
-        .flatten()
-        .map(StringLiteralNode.new),
+    seq3(
+      string(r'${'),
+      ref0(expression),
+      char('}'),
+    ).map3((_, list1, _) => list1),
+    seq2(
+      char(r'$'),
+      ref0(interpolationIdentifier),
+    ).map2((_, list1) => IdentifierNode(list1)),
+    [
+      string(r'\"'),
+      string(r'\\'),
+      string(r'\$'),
+      seq2(
+        char(r'$'),
+        [char('{'), ref0(interpolationIdentifier)].toChoiceParser().not(),
+      ),
+      pattern('^"\$\r\n'),
+    ].toChoiceParser().plus().flatten().map(StringLiteralNode.new),
   ].toChoiceParser();
 
   Parser<DartNode> stringInterpolationContentSingle() => [
-    (string(r'${') & ref0(expression) & char('}')).map(
-      (list) => list[1] as ExpressionNode,
-    ),
-    (char(r'$') & ref0(interpolationIdentifier)).map(
-      (list) => IdentifierNode(list[1] as String),
-    ),
-    (string(r"\'") |
-            string(r'\\') |
-            string(r'\$') |
-            (char(r'$') & (char('{') | ref0(interpolationIdentifier)).not()) |
-            pattern("^'\$\r\n"))
-        .plus()
-        .flatten()
-        .map(StringLiteralNode.new),
+    seq3(
+      string(r'${'),
+      ref0(expression),
+      char('}'),
+    ).map3((_, list1, _) => list1),
+    seq2(
+      char(r'$'),
+      ref0(interpolationIdentifier),
+    ).map2((_, list1) => IdentifierNode(list1)),
+    [
+      string(r"\'"),
+      string(r'\\'),
+      string(r'\$'),
+      seq2(
+        char(r'$'),
+        [char('{'), ref0(interpolationIdentifier)].toChoiceParser().not(),
+      ),
+      pattern("^'\$\r\n"),
+    ].toChoiceParser().plus().flatten().map(StringLiteralNode.new),
   ].toChoiceParser();
 }

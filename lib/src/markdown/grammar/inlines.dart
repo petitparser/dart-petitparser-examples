@@ -83,7 +83,7 @@ mixin MarkdownInlineGrammar
         seq3(
           letter(),
           pattern('a-zA-Z0-9+.-').repeatString(1, 31),
-          seq2(char(':'), pattern('^<>\r\n \t').plusString()).flatten(),
+          seq2(char(':'), pattern('^<>\r\n \t').plusString()),
         ).flatten(),
         char('>'),
         position(),
@@ -371,7 +371,7 @@ mixin MarkdownInlineGrammar
           char('/').optional(),
           pattern('a-zA-Z').plus(),
           any().starLazy(char('>')),
-        ).flatten().then(char('>')).map((res) => '${res.$1}>'),
+        ).flatten().then(char('>')).map2((res1, _) => '$res1>'),
         position(),
       ).map3(
         (start, html, stop) =>

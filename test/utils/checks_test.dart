@@ -6,7 +6,7 @@ import 'checks.dart';
 void main() {
   group('ParserChecks', () {
     final parser = char('a').token();
-    final pairParser = char('a') & char('b');
+    final pairParser = seq2(char('a'), char('b'));
 
     test('isSuccess matches token unwrapped value', () {
       check(parser).isSuccess('a', value: 'a');
@@ -30,8 +30,13 @@ void main() {
       check(pairParser).isSuccess('ab', position: 2);
     });
 
+    test('isSuccess record value', () {
+      check(pairParser).isSuccess('ab', value: ('a', 'b'));
+    });
+
     test('isSuccess deep collection', () {
-      check(pairParser).isSuccess('ab', value: ['a', 'b']);
+      check(pairParser.map2((a, b) => [a, b]))
+          .isSuccess('ab', value: ['a', 'b']);
     });
 
     test('isFailure matches failure', () {

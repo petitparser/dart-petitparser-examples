@@ -31,9 +31,10 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   /// Helper for keywords that must not be followed by an identifier character.
   Parser<Token<String>> keyword(String name) => ref1(
     token,
-    (string(name) & ref0(identifierPart).not()).flatten(
-      message: '$name expected',
-    ),
+    seq2(
+      string(name),
+      ref0(identifierPart).not(),
+    ).flatten(message: '$name expected'),
   );
 
   Parser<void> hiddenWhitespace() => ref0(hiddenStuffWhitespace).plus();
@@ -47,10 +48,11 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
 
   Parser<String> inlineWhitespace() => pattern(' \t').plusString();
 
-  Parser<String> comment() => (char('#') & pattern('^\r\n').star()).flatten();
+  Parser<String> comment() =>
+      seq2(char('#'), pattern('^\r\n').star()).flatten();
 
   Parser<String> explicitLineContinuation() =>
-      (char(r'\') & newline()).flatten();
+      seq2(char(r'\'), newline()).flatten();
 
   /// Physical newline token or semicolon separating statements.
   Parser<String> newlineToken() =>
@@ -83,8 +85,10 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   // ---------------------------------------------------------------------------
 
   /// Token for the assignment operator `=`, distinct from `==`, `:=`, `+=` etc.
-  Parser<Token<String>> assignToken() =>
-      ref1(token, (char('=') & char('=').not()).flatten(message: '= expected'));
+  Parser<Token<String>> assignToken() => ref1(
+    token,
+    seq2(char('='), char('=').not()).flatten(message: '= expected'),
+  );
 
   Parser<Token<String>> andToken() => ref1(keyword, 'and');
   Parser<Token<String>> asToken() => ref1(keyword, 'as');
@@ -133,7 +137,7 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
 
   Parser<String> identifier() => ref1(
     token,
-    (ref0(identifierStart) & ref0(identifierPart).star())
+    seq2(ref0(identifierStart), ref0(identifierPart).star())
         .flatten(message: 'identifier expected')
         .where((id) => !keywords.contains(id), message: 'identifier expected'),
   ).map((t) => t.value);
@@ -196,60 +200,66 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
     ].toChoiceParser(),
   ).map((t) => t.value);
 
-  Parser<ConstantNode> decimalLiteral() =>
-      (digit() & (digit() | char('_')).star()).flatten().map(
-        (s) => ConstantNode(int.parse(s.replaceAll('_', ''))),
-      );
+  Parser<ConstantNode> decimalLiteral() => seq2(
+    digit(),
+    pattern('0-9_').star(),
+  ).flatten().map((s) => ConstantNode(int.parse(s.replaceAll('_', ''))));
 
   Parser<ConstantNode> hexLiteral() =>
-      ((string('0x') | string('0X')) &
-              (pattern('0-9a-fA-F') | char('_')).plus().flatten())
-          .flatten()
-          .map(
-            (s) => ConstantNode(
-              int.parse(s.substring(2).replaceAll('_', ''), radix: 16),
-            ),
-          );
+      seq2(
+        [string('0x'), string('0X')].toChoiceParser(),
+        pattern('0-9A-Fa-f_').plus(),
+      ).flatten().map(
+        (s) => ConstantNode(
+          int.parse(s.substring(2).replaceAll('_', ''), radix: 16),
+        ),
+      );
 
   Parser<ConstantNode> octalLiteral() =>
-      ((string('0o') | string('0O')) &
-              (pattern('0-7') | char('_')).plus().flatten())
-          .flatten()
-          .map(
-            (s) => ConstantNode(
-              int.parse(s.substring(2).replaceAll('_', ''), radix: 8),
-            ),
-          );
+      seq2(
+        [string('0o'), string('0O')].toChoiceParser(),
+        pattern('0-7_').plus(),
+      ).flatten().map(
+        (s) => ConstantNode(
+          int.parse(s.substring(2).replaceAll('_', ''), radix: 8),
+        ),
+      );
 
   Parser<ConstantNode> binaryLiteral() =>
-      ((string('0b') | string('0B')) &
-              (pattern('01') | char('_')).plus().flatten())
-          .flatten()
-          .map(
-            (s) => ConstantNode(
-              int.parse(s.substring(2).replaceAll('_', ''), radix: 2),
-            ),
-          );
+      seq2(
+        [string('0b'), string('0B')].toChoiceParser(),
+        anyOf('01_').plus(),
+      ).flatten().map(
+        (s) => ConstantNode(
+          int.parse(s.substring(2).replaceAll('_', ''), radix: 2),
+        ),
+      );
 
   Parser<ConstantNode> floatLiteral() =>
       [
         // Point followed by digits
-        char('.') &
-            (digit() | char('_')).plus() &
-            ref0(exponentPart).optional(),
+        seq3(char('.'), pattern('0-9_').plus(), ref0(exponentPart).optional()),
         // Digits with fraction and optional exponent
-        (digit() | char('_')).plus() &
-            ((char('.') &
-                    (digit() | char('_')).star() &
-                    ref0(exponentPart).optional()) |
-                ref0(exponentPart)),
+        seq2(
+          pattern('0-9_').plus(),
+          [
+            seq3(
+              char('.'),
+              pattern('0-9_').star(),
+              ref0(exponentPart).optional(),
+            ),
+            ref0(exponentPart),
+          ].toChoiceParser(),
+        ),
       ].toChoiceParser().flatten().map(
         (s) => ConstantNode(double.parse(s.replaceAll('_', ''))),
       );
 
-  Parser<String> exponentPart() =>
-      (pattern('eE') & pattern('+-').optional() & (digit() | char('_')).plus())
-          .flatten();
+  Parser<String> exponentPart() => seq3(
+    pattern('eE'),
+    pattern('+-').optional(),
+    pattern('0-9_').plus(),
+  ).flatten();
 
   Parser<ConstantNode> complexLiteral() => [
     ref0(floatLiteral),
@@ -328,17 +338,21 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
 
   Parser<String> delimitedString(String quote) => seq3(
     char(quote),
-    (string(r'\' + quote) | char(r'\').seq(any()) | pattern('^$quote\r\n\\'))
-        .star()
-        .flatten(),
+    [
+      string(r'\' + quote),
+      char(r'\').seq(any()),
+      pattern('^$quote\r\n\\'),
+    ].toChoiceParser().star().flatten(),
     char(quote),
   ).map3((_, content, _) => _unescape(content));
 
   Parser<String> tripleDelimitedString(String delimiter) => seq3(
     string(delimiter),
-    (string(r'\' + delimiter) | char(r'\').seq(any()) | string(delimiter).neg())
-        .star()
-        .flatten(),
+    [
+      string(r'\' + delimiter),
+      char(r'\').seq(any()),
+      string(delimiter).neg(),
+    ].toChoiceParser().star().flatten(),
     string(delimiter),
   ).map3((_, content, _) => content);
 
@@ -381,9 +395,8 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
       string('{{').map((_) => const ConstantNode('{')),
       string('}}').map((_) => const ConstantNode('}')),
       ref0(fStringReplacementField),
-      (string(r'\' + quote) |
-              char(r'\').seq(any()) |
-              pattern('^$quote\r\n\\{}'))
+      [string(r'\' + quote), char(r'\').seq(any()), pattern('^$quote\r\n\\{}')]
+          .toChoiceParser()
           .plus()
           .flatten()
           .map((s) => ConstantNode(_unescape(s))),

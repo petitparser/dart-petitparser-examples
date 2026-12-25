@@ -47,7 +47,7 @@ void main() {
 
     test('ignore rolls back bracket nesting on failure', () {
       final failingIgnore = grammar.buildFrom(
-        grammar.ignore(grammar.hiddenWhitespace() & char('!')),
+        grammar.ignore(seq2(grammar.hiddenWhitespace(), char('!'))),
       );
       check(failingIgnore).isFailure('\n?');
       check(whitespaceParser).isFailure('\n');

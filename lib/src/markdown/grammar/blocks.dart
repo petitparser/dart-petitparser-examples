@@ -233,7 +233,7 @@ mixin MarkdownBlockGrammar
               [ref0(newlineSequence), endOfInput()].toChoiceParser().flatten(),
             ),
           )
-          .map((res) => '${res.$2.$1}${res.$2.$2}');
+          .map2((_, res2) => '${res2.$1}${res2.$2}');
 
   /// GFM Table (`| col 1 | col 2 |` with delimiter and data rows).
   Parser<TableNode> table() =>

@@ -9,3 +9,4 @@
 coverage/
 doc/
 pubspec.lock
+pubspec_overrides.yaml

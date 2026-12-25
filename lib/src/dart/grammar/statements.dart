@@ -155,9 +155,7 @@ mixin DartStatementGrammar
 
   Parser<VariableDeclaratorNode> variableDeclarator() => seq2(
     ref0(identifier),
-    (ref1(token, '=') & ref0(expression))
-        .map((l) => l[1] as ExpressionNode)
-        .optional(),
+    seq2(ref1(token, '='), ref0(expression)).map2((_, l1) => l1).optional(),
   ).map2((name, init) => VariableDeclaratorNode(name: name, initializer: init));
 
   // ---------------------------------------------------------------------------
@@ -171,9 +169,7 @@ mixin DartStatementGrammar
         ref0(ifCondition),
         ref1(token, ')'),
         ref0(statement),
-        (ref0(elseToken) & ref0(statement))
-            .map((l) => l[1] as StatementNode)
-            .optional(),
+        seq2(ref0(elseToken), ref0(statement)).map2((_, l1) => l1).optional(),
       ).map6(
         (_, _, cond, _, thenBranch, elseBranch) => IfStatementNode(
           condition: cond.$1,
@@ -207,7 +203,7 @@ mixin DartStatementGrammar
   Parser<SwitchPatternCaseNode> switchCase() => [
     // Standard case pattern [when guard]: statements
     seq3(
-      (ref0(identifier) & ref1(token, ':')).map((l) => l[0] as String).star(),
+      seq2(ref0(identifier), ref1(token, ':')).map2((l0, _) => l0).star(),
       seq3(
         ref0(caseToken),
         ref0(dartPattern),
@@ -224,7 +220,7 @@ mixin DartStatementGrammar
     ),
     // Default: statements
     seq3(
-      (ref0(identifier) & ref1(token, ':')).map((l) => l[0] as String).star(),
+      seq2(ref0(identifier), ref1(token, ':')).map2((l0, _) => l0).star(),
       seq2(ref0(defaultToken), ref1(token, ':')),
       ref0(statement).star(),
     ).map3(
@@ -283,13 +279,13 @@ mixin DartStatementGrammar
   forInParts() => [
     // Pattern for-in: for (var (a, b) in iterable)
     seq3(
-      (ref0(varToken) | ref0(finalToken)) & ref0(outerPattern),
+      seq2(
+        [ref0(varToken), ref0(finalToken)].toChoiceParser(),
+        ref0(outerPattern),
+      ),
       ref0(inToken),
       ref0(expression),
-    ).map3(
-      (p, _, iter) =>
-          (variable: null, pattern: p[1] as PatternNode, iterable: iter),
-    ),
+    ).map3((p, _, iter) => (variable: null, pattern: p.$2, iterable: iter)),
     // Variable for-in: for (var x in iterable)
     seq3(
       ref0(variableDeclaration),
@@ -320,11 +316,10 @@ mixin DartStatementGrammar
       seq5(
         [
           ref0(variableDeclarationStatement),
-          (ref0(expression).optional() & ref1(token, ';')).map(
-            (l) => l[0] != null
-                ? ExpressionStatementNode(l[0] as ExpressionNode)
-                : null,
-          ),
+          seq2(
+            ref0(expression).optional(),
+            ref1(token, ';'),
+          ).map2((l0, _) => l0 != null ? ExpressionStatementNode(l0) : null),
         ].toChoiceParser(),
         ref0(expression).optional(),
         ref1(token, ';'),
@@ -418,12 +413,12 @@ mixin DartStatementGrammar
     ref0(catchToken),
     ref1(token, '('),
     ref0(identifier),
-    (ref1(token, ',') & ref0(identifier)).map((l) => l[1] as String).optional(),
+    seq2(ref1(token, ','), ref0(identifier)).map2((_, l1) => l1).optional(),
     ref1(token, ')'),
   ).map5((_, _, e, s, _) => (e, s));
 
   Parser<BlockStatementNode> finallyClause() =>
-      (ref0(finallyToken) & ref0(block)).map((l) => l[1] as BlockStatementNode);
+      seq2(ref0(finallyToken), ref0(block)).map2((_, l1) => l1);
 
   // ---------------------------------------------------------------------------
   // Control Flow (return, break, continue, rethrow, yield, assert)
@@ -447,10 +442,10 @@ mixin DartStatementGrammar
     ref1(token, ';'),
   ).map3((_, label, _) => ContinueStatementNode(label));
 
-  Parser<RethrowStatementNode> rethrowStatement() =>
-      (ref0(rethrowToken) & ref1(token, ';')).map(
-        (_) => const RethrowStatementNode(),
-      );
+  Parser<RethrowStatementNode> rethrowStatement() => seq2(
+    ref0(rethrowToken),
+    ref1(token, ';'),
+  ).map((_) => const RethrowStatementNode());
 
   Parser<YieldStatementNode> yieldStatement() => seq4(
     ref0(yieldToken),
@@ -463,9 +458,7 @@ mixin DartStatementGrammar
     ref0(assertToken),
     ref1(token, '('),
     ref0(expression),
-    (ref1(token, ',') & ref0(expression))
-        .map((l) => l[1] as ExpressionNode)
-        .optional(),
+    seq2(ref1(token, ','), ref0(expression)).map2((_, l1) => l1).optional(),
     ref1(token, ',').optional(),
     seq2(ref1(token, ')'), ref1(token, ';')),
   ).map6((_, _, cond, msg, _, _) => AssertStatementNode(cond, msg));

@@ -108,8 +108,16 @@ void main() {
       check(expr).isSuccess('a > b');
       check(expr).isSuccess('a >= b');
       check(expr).isSuccess('a is int');
+      check(expr.parse('a is int').value)
+          .isA<TypeTestExpressionNode>()
+          .has('isNegated', (n) => n.isNegated)
+          .isFalse;
       check(expr).isSuccess('a is List<int?>');
       check(expr).isSuccess('a is! String');
+      check(expr.parse('a is! String').value)
+          .isA<TypeTestExpressionNode>()
+          .has('isNegated', (n) => n.isNegated)
+          .isTrue;
       check(expr).isSuccess('a is! List<String?>');
       check(expr).isSuccess('a as double');
       check(expr).isSuccess('a as List<double?>');
