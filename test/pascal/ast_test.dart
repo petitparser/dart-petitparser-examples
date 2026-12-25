@@ -490,6 +490,17 @@ void main() {
       const setExpr = SetExpressionNode([elem1, elem2]);
       check(setExpr.accept(visitor, ctx)).equals('SetExpressionNode:test');
       check(setExpr.children).deepEquals([elem1, elem2]);
+      check(setExpr.children)
+          .not(Condition.it()..identicalTo(setExpr.elements));
+    });
+
+    test('ProgramNode toString', () {
+      const prog = ProgramNode(
+        name: 'Demo',
+        parameters: [],
+        block: BlockNode(statement: CompoundStatementNode(statements: [])),
+      );
+      check(prog.toString()).equals('ProgramNode(Demo)');
     });
   });
 }

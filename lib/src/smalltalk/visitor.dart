@@ -1,6 +1,6 @@
 import 'ast.dart';
 
-/// Visitor interface for traversing and processing Smalltalk AST [Node] hierarchies.
+/// Visitor base class for traversing and processing Smalltalk AST [Node] hierarchies.
 ///
 /// Implements default recursive traversal across all AST nodes. Subclasses
 /// can override specific `visit*` methods to perform custom analysis or transformations.

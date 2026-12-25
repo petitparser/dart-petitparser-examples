@@ -19,15 +19,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
           .toParser(message: 'Expected ${message ?? string}')
           .token()
           .trim(ref0(spacer)),
-    final Parser<String> parser =>
-      parser
-          .flatten(
-            message:
-                'Expected ${message ?? (throw ArgumentError('Message cannot be null'))}',
-          )
-          .token()
-          .trim(ref0(spacer)),
-    final Parser parser =>
+    final Parser<Object?> parser =>
       parser
           .flatten(
             message:
@@ -88,20 +80,20 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
         return result;
       });
 
-  Parser<LiteralNode<dynamic>> arrayItem() => <Parser<LiteralNode<dynamic>>>[
+  Parser<LiteralNode<Object?>> arrayItem() => <Parser<LiteralNode<Object?>>>[
     ref0(literal),
     ref0(symbolLiteralArray),
     ref0(arrayLiteralArray),
     ref0(byteLiteralArray),
   ].toChoiceParser();
 
-  Parser<LiteralArrayNode<dynamic>> arrayLiteral() =>
+  Parser<LiteralArrayNode<Object?>> arrayLiteral() =>
       seq3(ref1(token, '#('), ref0(arrayItem).star(), ref1(token, ')')).map3(
         (open, items, close) =>
             LiteralArrayNode(items)..surroundWith(open, close),
       );
 
-  Parser<LiteralArrayNode<dynamic>> arrayLiteralArray() =>
+  Parser<LiteralArrayNode<Object?>> arrayLiteralArray() =>
       seq3(ref1(token, '('), ref0(arrayItem).star(), ref1(token, ')')).map3(
         (open, items, close) =>
             LiteralArrayNode(items)..surroundWith(open, close),
@@ -137,7 +129,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
   Parser<(List<Token<String>>, List<VariableNode>)> binaryMethod() =>
       seq2(ref0(binaryToken), ref0(variable)).map2((t, v) => ([t], [v]));
 
-  Parser<(List<Token<String>>, List<LiteralNode<dynamic>>)> binaryPragma() =>
+  Parser<(List<Token<String>>, List<LiteralNode<Object?>>)> binaryPragma() =>
       seq2(ref0(binaryToken), ref0(arrayItem)).map2((t, item) => ([t], [item]));
 
   Parser<Token<String>> binaryToken() =>
@@ -274,7 +266,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
             (pairs.map((p) => p.$1).toList(), pairs.map((p) => p.$2).toList()),
       );
 
-  Parser<(List<Token<String>>, List<LiteralNode<dynamic>>)> keywordPragma() =>
+  Parser<(List<Token<String>>, List<LiteralNode<Object?>>)> keywordPragma() =>
       seq2(ref0(keywordToken), ref0(arrayItem)).plus().map(
         (pairs) =>
             (pairs.map((p) => p.$1).toList(), pairs.map((p) => p.$2).toList()),
@@ -283,7 +275,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
   Parser<Token<String>> keywordToken() =>
       ref2(token, ref0(keyword), 'keyword selector');
 
-  Parser<LiteralNode<dynamic>> literal() => <Parser<LiteralNode<dynamic>>>[
+  Parser<LiteralNode<Object?>> literal() => <Parser<LiteralNode<Object?>>>[
     ref0(numberLiteral),
     ref0(stringLiteral),
     ref0(characterLiteral),
@@ -385,7 +377,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
         return result;
       });
 
-  Parser<(List<Token<String>>, List<LiteralNode<dynamic>>)> pragmaMessage() => [
+  Parser<(List<Token<String>>, List<LiteralNode<Object?>>)> pragmaMessage() => [
     ref0(keywordPragma),
     ref0(unaryPragma),
     ref0(binaryPragma),
@@ -443,7 +435,7 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
   Parser<LiteralValueNode<String>> symbolLiteral() =>
       seq2(ref1(token, '#').plus(), ref2(token, ref0(symbol), 'symbol')).map2(
         (hashes, sym) => LiteralValueNode<String>(
-          Token.join<dynamic>([...hashes, sym]),
+          Token.join<String>([...hashes, sym]),
           _buildString(sym.value),
         ),
       );
@@ -486,8 +478,8 @@ class SmalltalkParserDefinition extends GrammarDefinition<MethodNode> {
   Parser<(List<Token<String>>, List<VariableNode>)> unaryMethod() =>
       ref0(identifierToken).map((t) => ([t], const <VariableNode>[]));
 
-  Parser<(List<Token<String>>, List<LiteralNode<dynamic>>)> unaryPragma() =>
-      ref0(identifierToken).map((t) => ([t], const <LiteralNode<dynamic>>[]));
+  Parser<(List<Token<String>>, List<LiteralNode<Object?>>)> unaryPragma() =>
+      ref0(identifierToken).map((t) => ([t], const <LiteralNode<Object?>>[]));
 
   Parser<Token<String>> unaryToken() =>
       ref2(token, ref0(unary), 'unary selector');

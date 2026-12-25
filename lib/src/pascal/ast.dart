@@ -160,6 +160,9 @@ final class ProgramNode extends PascalNode {
 
   @override
   List<PascalNode> get children => [block];
+
+  @override
+  String toString() => 'ProgramNode($name)';
 }
 
 /// A Pascal block containing declarations and a compound statement.
@@ -185,7 +188,10 @@ final class BlockNode extends PascalNode {
 
   /// The variables.
   final List<VariableDeclarationNode> variables;
-  final List<PascalNode> subroutines; // ProcedureNode or FunctionNode
+
+  /// The nested procedure and function declarations.
+  final List<SubroutineNode> subroutines;
+
   /// The statement.
   final CompoundStatementNode statement;
 
@@ -277,13 +283,13 @@ final class FormalParameterNode extends PascalNode {
   /// The type.
   final TypeNode? type;
 
-  /// Whether this node is var.
+  /// Whether this parameter is passed by reference (`var`).
   final bool isVar;
 
-  /// Whether this node is function.
+  /// Whether this parameter is a function parameter.
   final bool isFunction;
 
-  /// Whether this node is procedure.
+  /// Whether this parameter is a procedure parameter.
   final bool isProcedure;
 
   @override
@@ -294,8 +300,14 @@ final class FormalParameterNode extends PascalNode {
   List<PascalNode> get children => [?type];
 }
 
+/// Base class for procedure and function declarations.
+sealed class SubroutineNode extends PascalNode {
+  /// Const constructor for subclasses.
+  const new();
+}
+
 /// A procedure declaration.
-final class ProcedureNode extends PascalNode {
+final class ProcedureNode extends SubroutineNode {
   /// Creates a [ProcedureNode].
   const new({
     required this.name,
@@ -321,7 +333,7 @@ final class ProcedureNode extends PascalNode {
 }
 
 /// A function declaration.
-final class FunctionNode extends PascalNode {
+final class FunctionNode extends SubroutineNode {
   /// Creates a [FunctionNode].
   const new({
     required this.name,
@@ -453,7 +465,7 @@ final class RecordTypeNode extends TypeNode {
       visitor.visitRecordType(this, context);
 
   @override
-  List<PascalNode> get children => fields;
+  List<PascalNode> get children => [...fields];
 }
 
 /// A set type, e.g. `set of Char`.
@@ -514,7 +526,7 @@ final class CompoundStatementNode extends StatementNode {
       visitor.visitCompoundStatement(this, context);
 
   @override
-  List<PascalNode> get children => statements;
+  List<PascalNode> get children => [...statements];
 }
 
 /// An assignment statement: `variable := expression`.
@@ -552,7 +564,7 @@ final class ProcedureStatementNode extends StatementNode {
       visitor.visitProcedureStatement(this, context);
 
   @override
-  List<PascalNode> get children => arguments;
+  List<PascalNode> get children => [...arguments];
 }
 
 /// An `if` statement: `if condition then thenStatement [else elseStatement]`.
@@ -869,7 +881,7 @@ final class FunctionCallExpressionNode extends ExpressionNode {
       visitor.visitFunctionCallExpression(this, context);
 
   @override
-  List<PascalNode> get children => arguments;
+  List<PascalNode> get children => [...arguments];
 }
 
 /// A literal value (number, string, char, nil, boolean).
@@ -877,7 +889,7 @@ final class LiteralExpressionNode extends ExpressionNode {
   /// Creates a [LiteralExpressionNode].
   const new({required this.raw, required this.value});
 
-  /// The raw.
+  /// The raw literal source text.
   final String raw;
 
   /// The value.
@@ -901,7 +913,7 @@ final class SetExpressionNode extends ExpressionNode {
       visitor.visitSetExpression(this, context);
 
   @override
-  List<PascalNode> get children => elements;
+  List<PascalNode> get children => [...elements];
 }
 
 /// A single element or range in a set literal: `e` or `e1..e2`.

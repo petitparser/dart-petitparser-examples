@@ -5,7 +5,7 @@ import 'ast.dart';
 /// Pascal parser definition producing strongly typed [PascalNode] AST nodes.
 ///
 /// Based on the Apple Pascal Standard:
-/// http://www.danamania.com/print/Apple%20Pascal%20Poster/PascalPosterV3%20A1.pdf
+/// <http://www.danamania.com/print/Apple%20Pascal%20Poster/PascalPosterV3%20A1.pdf>
 class PascalParserDefinition extends GrammarDefinition<ProgramNode> {
   @override
   Parser<ProgramNode> start() => ref0(program).end();

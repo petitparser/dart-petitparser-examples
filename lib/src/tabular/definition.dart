@@ -27,7 +27,7 @@ class TabularDefinition extends GrammarDefinition<List<List<String>>> {
   );
 
   /// Generic constructor for tabular text files.
-  new({
+  const new({
     required this.quote,
     required this.escape,
     required this.delimiter,

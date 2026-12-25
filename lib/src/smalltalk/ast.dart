@@ -14,7 +14,7 @@ base mixin HasStatements on Node {
   final List<IsStatement> statements = [];
 
   /// The period tokens separating statements.
-  final List<Token> periods = [];
+  final List<Token<String>> periods = [];
 }
 
 /// Marker mixin for AST nodes that can appear as statements.
@@ -23,13 +23,13 @@ base mixin IsStatement on Node;
 /// Mixin for AST nodes delimited by enclosing opening and closing tokens.
 base mixin IsSurrounded on Node {
   /// Opening boundary tokens.
-  final List<Token> beforeToken = [];
+  final List<Token<String>> beforeToken = [];
 
   /// Closing boundary tokens.
-  final List<Token> afterToken = [];
+  final List<Token<String>> afterToken = [];
 
   /// Records enclosing [before] and [after] tokens.
-  void surroundWith(Token before, Token after) {
+  void surroundWith(Token<String> before, Token<String> after) {
     beforeToken.add(before);
     afterToken.add(after);
   }
@@ -50,7 +50,7 @@ enum SelectorType {
 /// Mixin for AST nodes that have a message or method selector.
 base mixin HasSelector on Node {
   /// Tokens comprising the selector name.
-  final List<Token> selectorToken = [];
+  final List<Token<String>> selectorToken = [];
 
   /// The arguments associated with this selector.
   List<Node> get arguments;
@@ -92,6 +92,9 @@ final class MethodNode extends Node with HasSelector {
 
   @override
   void accept(Visitor visitor) => visitor.visitMethodNode(this);
+
+  @override
+  String toString() => 'MethodNode($selector)';
 }
 
 /// An AST node representing a method annotation or compiler pragma (`<primitive: 123>`).
@@ -100,7 +103,7 @@ final class PragmaNode extends Node with HasSelector, IsSurrounded {
   new();
 
   @override
-  final List<LiteralNode> arguments = [];
+  final List<LiteralNode<Object?>> arguments = [];
 
   @override
   void accept(Visitor visitor) => visitor.visitPragmaNode(this);
@@ -124,7 +127,7 @@ final class ReturnNode extends Node with IsStatement {
   new(this.caret, this.value);
 
   /// The caret (`^`) token.
-  final Token caret;
+  final Token<String> caret;
 
   /// The expression being returned.
   final ValueNode value;
@@ -156,8 +159,8 @@ final class AssignmentNode extends ValueNode {
   /// The target variable node.
   final VariableNode variable;
 
-  /// The assignment operator token (`:=` or `_`).
-  final Token assignment;
+  /// The assignment operator token (`:=`).
+  final Token<String> assignment;
 
   /// The expression evaluated and assigned.
   final ValueNode value;
@@ -175,7 +178,7 @@ final class BlockNode extends ValueNode {
   final List<VariableNode> arguments = [];
 
   /// Vertical bar separators (`|`) following block arguments.
-  final List<Token> separators = [];
+  final List<Token<String>> separators = [];
 
   /// The statements sequence inside the block.
   final SequenceNode body;
@@ -193,7 +196,7 @@ final class CascadeNode extends ValueNode {
   final List<MessageNode> messages = [];
 
   /// Semicolon tokens separating cascaded messages.
-  final List<Token> semicolons = [];
+  final List<Token<String>> semicolons = [];
 
   /// The common receiver of all messages in the cascade.
   ValueNode get receiver => messages.first.receiver;
@@ -229,7 +232,7 @@ final class LiteralValueNode<T> extends LiteralNode<T> {
   new(this.token, T value) : super(value);
 
   /// The source token representing this literal.
-  final Token token;
+  final Token<Object?> token;
 
   @override
   void accept(Visitor visitor) => visitor.visitLiteralValueNode(this);
@@ -259,7 +262,7 @@ final class VariableNode extends ValueNode {
   new(this.token);
 
   /// The token representing the variable identifier.
-  final Token token;
+  final Token<String> token;
 
   /// The identifier name of the variable.
   String get name => token.input;

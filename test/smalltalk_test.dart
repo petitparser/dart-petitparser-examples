@@ -74,6 +74,10 @@ exampleWithNumber: x
     test('token', () {
       check(() => grammar.token(123)).throws<ArgumentError>();
     });
+    test('MethodNode toString', () {
+      final method = grammar.build().parse('example ^ 1 + 2').value;
+      check(method.toString()).equals('MethodNode(example)');
+    });
     test('linter', () {
       check(linter(grammar.build())).isEmpty;
     });

@@ -1,4 +1,4 @@
-/// A simple CSV (comma separated text) parser.
+/// A configurable parser definition for CSV, TSV, and other delimited text formats.
 ///
 /// For example:
 ///
