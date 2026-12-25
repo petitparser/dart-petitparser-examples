@@ -24,6 +24,9 @@ var optionPrintConfidenceIntervals = false;
 /// Whether to filter to a specific benchmark.
 String? optionFilter;
 
+/// Whether [optionFilter] must match the full benchmark name exactly.
+var optionExact = false;
+
 /// Separator character for output.
 String? optionSeparator = '\t';
 
@@ -45,7 +48,10 @@ final List<({String name, void Function() benchmark})> _benchmarkEntries = (() {
     await Future<void>.delayed(const Duration(milliseconds: 1));
     final filter = optionFilter;
     for (final (:name, :benchmark) in _benchmarkEntries) {
-      if (filter == null || name.contains(filter)) benchmark();
+      if (filter == null ||
+          (optionExact ? name == filter : name.contains(filter))) {
+        benchmark();
+      }
     }
   }());
   return SortedList<({String name, void Function() benchmark})>(

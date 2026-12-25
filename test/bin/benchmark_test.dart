@@ -21,6 +21,7 @@ void main() {
       check(parser.options.containsKey('stderr')).isTrue;
       check(parser.options.containsKey('confidence')).isTrue;
       check(parser.options.containsKey('filter')).isTrue;
+      check(parser.options.containsKey('exact')).isTrue;
       check(parser.options.containsKey('separator')).isTrue;
       check(parser.options.containsKey('human')).isTrue;
     });
@@ -32,6 +33,7 @@ void main() {
         '--stderr',
         '--confidence',
         '--filter=json',
+        '--exact',
         '--separator=,',
         '--no-human',
       ]);
@@ -41,6 +43,7 @@ void main() {
       check(runner.optionPrintStandardError).isTrue;
       check(runner.optionPrintConfidenceIntervals).isTrue;
       check(runner.optionFilter).equals('json');
+      check(runner.optionExact).isTrue;
       check(runner.optionSeparator).equals(',');
       check(runner.optionHumanReadable).isFalse;
 
@@ -50,6 +53,7 @@ void main() {
       runner.optionPrintStandardError = false;
       runner.optionPrintConfidenceIntervals = false;
       runner.optionFilter = null;
+      runner.optionExact = false;
       runner.optionSeparator = '\t';
       runner.optionHumanReadable = true;
     });
@@ -123,6 +127,25 @@ void main() {
         for (final line in lines) {
           check(line).endsWith('\tOK');
         }
+      },
+    );
+    test(
+      'runs exact match with --no-benchmark --exact --filter "action - cast"',
+      () async {
+        final res = await Process.run(dartExecutable, [
+          'bin/benchmark/benchmark.dart',
+          '--no-benchmark',
+          '--exact',
+          '--filter',
+          'action - cast',
+        ]);
+        check(res.exitCode).equals(0);
+        final lines = res.stdout
+            .toString()
+            .split('\n')
+            .where((line) => line.trim().isNotEmpty)
+            .toList();
+        check(lines).deepEquals(['action - cast\tOK']);
       },
     );
   });

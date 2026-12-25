@@ -50,6 +50,12 @@ final arguments = ArgParser()
     defaultsTo: runner.optionFilter,
     callback: (value) => runner.optionFilter = value,
   )
+  ..addFlag(
+    'exact',
+    help: 'match the filter against the full benchmark name',
+    defaultsTo: runner.optionExact,
+    callback: (value) => runner.optionExact = value,
+  )
   ..addOption(
     'separator',
     abbr: 's',
