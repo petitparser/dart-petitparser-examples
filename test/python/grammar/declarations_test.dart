@@ -6,7 +6,14 @@ import '../../utils/checks.dart';
 
 void main() {
   final grammar = PythonGrammarDefinition();
-  final decl = grammar.buildFrom(grammar.declaration()).end();
+  final decl = grammar
+      .buildFrom(
+        [
+          grammar.functionDefinition(),
+          grammar.classDefinition(),
+        ].toChoiceParser(),
+      )
+      .end();
 
   group('function definitions', () {
     test('simple function', () {

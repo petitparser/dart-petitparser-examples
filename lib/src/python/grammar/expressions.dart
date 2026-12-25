@@ -470,8 +470,7 @@ mixin PythonExpressionGrammar
     ref0(forIfClauses),
   ).map2((elt, clauses) => (element: elt, generators: clauses));
 
-  Parser<List<ComprehensionNode>> forIfClauses() =>
-      ref0(forIfClause).plus().map((list) => list);
+  Parser<List<ComprehensionNode>> forIfClauses() => ref0(forIfClause).plus();
 
   Parser<ExpressionNode> starTargets() =>
       seq2(

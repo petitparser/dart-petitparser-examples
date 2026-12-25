@@ -96,6 +96,22 @@ void main() {
         'try:\n  pass\nexcept (TypeError, ValueError) as err:\n  pass\n',
       );
       check(stmt).isSuccess('try:\n  pass\nexcept* ExceptionGroup:\n  pass\n');
+      final unnamedStar = stmt
+          .parse('try:\n  pass\nexcept* ExceptionGroup:\n  pass\n')
+          .value
+          .single;
+      check(unnamedStar)
+          .isA<TryStarNode>()
+          .has('handler name', (n) => n.handlers.single.name)
+          .isNull;
+      final namedStar = stmt
+          .parse('try:\n  pass\nexcept* ValueError as eg:\n  pass\n')
+          .value
+          .single;
+      check(namedStar)
+          .isA<TryStarNode>()
+          .has('handler name', (n) => n.handlers.single.name)
+          .equals('eg');
       check(stmt).isSuccess('try:\n  pass\nfinally:\n  clean_up()\n');
     });
 

@@ -179,27 +179,27 @@ mixin PythonStatementGrammar
         ref0(tryToken),
         seq2(ref1(token, ':'), ref0(suite)).map2((_, s) => s),
         [
-          ref0(exceptStarHandler).plus(),
-          ref0(exceptHandler).star(),
+          ref0(exceptStarHandler)
+              .plus()
+              .map((handlers) => (isStar: true, handlers: handlers)),
+          ref0(exceptHandler)
+              .star()
+              .map((handlers) => (isStar: false, handlers: handlers)),
         ].toChoiceParser(),
         ref0(elseClause).optional(),
         ref0(finallyClause).optional(),
-      ).map5((_, body, handlers, orelse, finalbody) {
-        final parsedHandlers = handlers;
-        final isTryStar =
-            parsedHandlers.isNotEmpty &&
-            parsedHandlers.first.name?.startsWith('*') == true;
-        if (isTryStar) {
+      ).map5((_, body, handlerGroup, orelse, finalbody) {
+        if (handlerGroup.isStar) {
           return TryStarNode(
             body: body,
-            handlers: parsedHandlers,
+            handlers: handlerGroup.handlers,
             orelse: orelse ?? const [],
             finalbody: finalbody ?? const [],
           );
         }
         return TryNode(
           body: body,
-          handlers: parsedHandlers,
+          handlers: handlerGroup.handlers,
           orelse: orelse ?? const [],
           finalbody: finalbody ?? const [],
         );
@@ -237,7 +237,7 @@ mixin PythonStatementGrammar
       ).map3(
         (_, _, clause) => ExceptHandlerNode(
           type: clause.$3,
-          name: '*${clause.$4 ?? ''}',
+          name: clause.$4,
           body: clause.$5,
         ),
       );

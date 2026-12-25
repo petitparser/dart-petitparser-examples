@@ -730,7 +730,7 @@ final class ListCompNode extends ExpressionNode {
   String toString() => 'ListCompNode($element, $generators)';
 }
 
-/// Set comprehension (`{x for x in data if cond]`).
+/// Set comprehension (`{x for x in data if cond}`).
 final class SetCompNode extends ExpressionNode {
   /// Creates a [SetCompNode].
   const new({required this.element, required this.generators});

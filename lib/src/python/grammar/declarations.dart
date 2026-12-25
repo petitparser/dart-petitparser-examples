@@ -19,12 +19,8 @@ mixin PythonDeclarationGrammar
         GrammarDefinition<ModuleNode>,
         PythonLexicalGrammar,
         PythonExpressionGrammar {
-  /// Abstract suite production defined in PythonStatementGrammar.
+  /// Abstract suite production defined in `PythonStatementGrammar`.
   Parser<List<StatementNode>> suite();
-
-  /// Main declaration parser (function or class definition).
-  Parser<StatementNode> declaration() =>
-      [ref0(functionDefinition), ref0(classDefinition)].toChoiceParser();
 
   // ---------------------------------------------------------------------------
   // Function Definitions

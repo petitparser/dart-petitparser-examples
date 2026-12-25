@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart';
 import 'package:petitparser/indent.dart';
 import 'package:petitparser/petitparser.dart';
 
@@ -17,6 +18,7 @@ class PythonGrammarDefinition extends GrammarDefinition<ModuleNode>
         PythonDeclarationGrammar,
         PythonStatementGrammar {
   @override
+  @protected
   final Indent indent = Indent();
 
   @override

@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart';
 import 'package:petitparser/indent.dart';
 import 'package:petitparser/petitparser.dart';
 
@@ -7,6 +8,7 @@ import '../ast.dart';
 /// keywords, identifiers, and token helpers.
 mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   /// The indentation manager instance.
+  @protected
   Indent get indent;
 
   /// Abstract reference to expression parser needed for f-string interpolation.
@@ -54,12 +56,14 @@ mixin PythonLexicalGrammar on GrammarDefinition<ModuleNode> {
   Parser<String> explicitLineContinuation() =>
       seq2(char(r'\'), newline()).flatten();
 
-  /// Physical newline token or semicolon separating statements.
+  /// Physical newline token separating statements.
   Parser<String> newlineToken() =>
       seq2(ref0(hiddenStuffWhitespace).star(), newline()).flatten();
 
   /// Suppresses newline sensitivity within [parser] by incrementing the
   /// bracket nesting depth, allowing physical newlines as whitespace.
+  @protected
+  @visibleForTesting
   Parser<R> ignore<R>(Parser<R> parser) =>
       parser.callCC((continuation, context) {
         _bracketNesting++;
