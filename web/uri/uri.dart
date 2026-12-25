@@ -73,10 +73,12 @@ void update() {
 void main() {
   initShared();
 
-  final presetHttp =
-      document.querySelector('#preset-http') as HTMLButtonElement?;
+  final presetCurrent =
+      document.querySelector('#preset-current') as HTMLButtonElement?;
   final presetAuth =
       document.querySelector('#preset-auth') as HTMLButtonElement?;
+  final presetIpv6 =
+      document.querySelector('#preset-ipv6') as HTMLButtonElement?;
   final presetUrn = document.querySelector('#preset-urn') as HTMLButtonElement?;
   final presetMail =
       document.querySelector('#preset-mail') as HTMLButtonElement?;
@@ -86,15 +88,14 @@ void main() {
     update();
   }
 
-  presetHttp?.onClick.listen(
-    (_) => setUri(
-      'https://petitparser.github.io/examples/dart/dart.html?mode=ast&debug&view=full#records',
-    ),
-  );
+  presetCurrent?.onClick.listen((_) => setUri(window.location.href));
   presetAuth?.onClick.listen(
     (_) => setUri(
       'https://admin:secret123@api.example.com:8443/v2/users?page=1&sort=desc#profile',
     ),
+  );
+  presetIpv6?.onClick.listen(
+    (_) => setUri('http://[2001:db8::7]:8080/api/status?format=json'),
   );
   presetUrn?.onClick.listen((_) => setUri('urn:isbn:0-486-27557-4'));
   presetMail?.onClick.listen(
@@ -104,6 +105,5 @@ void main() {
   );
 
   input.onInput.listen((event) => update());
-  input.value = window.location.href;
-  update();
+  setUri(window.location.href);
 }
