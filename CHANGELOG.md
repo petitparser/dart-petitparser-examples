@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.4.0
+
+- Update to PetitParser 7.4.
+- Add a GEDCOM (5.5 / 5.5.1 / 7.0) parser, editable genealogy object model, kinship analysis, family tree graph layouts, syntax highlighter, and interactive web editor.
+- Refactor BibTeX into a typed `BibTeXNode` AST with `#` string concatenation, LaTeX/HTML-entity normalization, streaming via `package:petitparser/stream.dart`, and an interactive streaming browser app.
+- Improve parsers and evaluators across URI (adding IPv6 host support—thanks to Saiyam Verma—and stricter authority validation), RegExp, Prolog, Math, Dart, Smalltalk, and Python.
+- Tighten public APIs, static typing, immutability, class modifiers, documentation, and CLI/benchmark tooling across examples.
+- Refresh web demos with shared UI styles, improved XML/XPath handling, and interactive math plotter enhancements, and migrate the test suite to `package:checks` with 100% coverage across VM, Chrome JS, and Chrome Wasm.
+
 ## 7.3.0
 
 - Update to Dart 3.14 and PetitParser 7.3.
