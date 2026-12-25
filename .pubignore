@@ -7,8 +7,12 @@
 .opencode/
 .pub/
 .vscode/
+*.dart.js*
 *.iml
 AGENTS.md
 analysis_options.yaml
+build/
 coverage/
 doc/
+IDEAS.md
+pubspec_overrides.yaml
