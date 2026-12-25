@@ -1,14 +1,12 @@
-/// Parses an RFC-3986 URI query string.
-///
-/// Accepts input of the form `{key[=value]}&...`.
-library;
-
 import 'package:petitparser/petitparser.dart';
+
+/// A key-value query parameter parsed from a URI query string.
+typedef UriQueryParam = (String, String?);
 
 /// A parser that decomposes a URI query string into a list of key-value pairs.
 ///
 /// Accepts input formatted as `{key[=value]}&...` and returns a list of
-/// records with positional fields `($1: key, $2: value?)`.
+/// [UriQueryParam] records (`($1: key, $2: value?)`).
 ///
 /// For example:
 ///
@@ -16,7 +14,7 @@ import 'package:petitparser/petitparser.dart';
 /// final result = query.parse('foo=1&bar=&baz');
 /// print(result.value); // [(foo, 1), (bar, ), (baz, null)]
 /// ```
-final query = _param
+final Parser<List<UriQueryParam>> query = _param
     .plusSeparated('&'.toParser())
     .map(
       (list) => list.elements

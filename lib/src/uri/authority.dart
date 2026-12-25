@@ -1,14 +1,17 @@
-/// Further parse the URI authority into username, password, hostname and port.
-///
-/// Accepts input of the form "[username[:password]@]hostname[:port]".
-library;
-
 import 'package:petitparser/petitparser.dart';
+
+/// Parsed components of a URI authority (`[username[:password]@]hostname[:port]`).
+typedef UriAuthority = ({
+  String? username,
+  String? password,
+  String? hostname,
+  String? port,
+});
 
 /// A parser that decomposes a URI authority into user credentials, host, and port.
 ///
 /// Accepts input formatted as `[username[:password]@]hostname[:port]` and
-/// returns a record containing named fields `username`, `password`,
+/// returns a [UriAuthority] record containing `username`, `password`,
 /// `hostname`, and `port`.
 ///
 /// For example:
@@ -19,7 +22,7 @@ import 'package:petitparser/petitparser.dart';
 /// print(result.value.hostname); // 'example.com'
 /// print(result.value.port);     // '8080'
 /// ```
-final authority =
+final Parser<UriAuthority> authority =
     seq3(_credentials.optional(), _hostname.optional(), _port.optional()).map3(
       (credentials, hostname, port) => (
         username: credentials?.$1,

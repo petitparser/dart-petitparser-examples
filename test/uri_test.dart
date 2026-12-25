@@ -8,19 +8,6 @@ import 'utils/checks.dart';
 
 final parser = uri.end();
 
-typedef ParsedUri = ({
-  String? authority,
-  String? fragment,
-  String? hostname,
-  List<(String, String?)> params,
-  String? password,
-  String path,
-  String? port,
-  String? query,
-  String? scheme,
-  String? username,
-});
-
 extension ParsedUriChecks on Subject<ParsedUri> {
   void matchesUri({
     String? scheme,
@@ -197,6 +184,17 @@ void main() {
       final value = uri.parse('http://[::1]/path').value;
       check(value.hostname).equals('[::1]');
       check(value.port).isNull;
+    });
+    test('rejects malformed authority inside uri', () {
+      check(parser).isFailure('http://example.com:notaport/path');
+      check(parser).isFailure('http://[::1]:bad/path');
+    });
+    test('allows empty authority inside uri', () {
+      final value = parser.parse('http:///path').value;
+      check(value.scheme).equals('http');
+      check(value.authority).equals('');
+      check(value.hostname).isNull;
+      check(value.path).equals('/path');
     });
   });
   group('authority failure edge-cases', () {

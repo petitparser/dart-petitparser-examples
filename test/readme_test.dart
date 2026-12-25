@@ -180,21 +180,7 @@ example
 
     test('URI', () {
       final uriCondition = Condition.it<Object?>();
-      final val = uriCondition
-          .isA<
-            ({
-              String? authority,
-              String? fragment,
-              String? hostname,
-              List<(String, String?)> params,
-              String? password,
-              String path,
-              String? port,
-              String? query,
-              String? scheme,
-              String? username,
-            })
-          >();
+      final val = uriCondition.isA<ParsedUri>();
       val.has('scheme', (v) => v.scheme).equals('https');
       val.has('hostname', (v) => v.hostname).equals('example.com');
       val.has('port', (v) => v.port).equals('8080');
