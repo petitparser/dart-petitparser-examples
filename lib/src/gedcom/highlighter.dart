@@ -1,8 +1,11 @@
+import 'package:meta/meta.dart';
+
 import 'document.dart';
 import 'record.dart';
 
 /// A pointer token span (e.g. `@I1@` or `@F2@`) located inside GEDCOM source
 /// text, useful for editor click navigation.
+@immutable
 final class GedcomPointerSpan {
   /// Creates a [GedcomPointerSpan].
   const new({
@@ -53,6 +56,11 @@ const Set<String> _recordTags = {
 /// emit syntax-highlighted HTML spans without regular expressions, and also
 /// extracts clickable `@XREF@` pointer spans for click navigation in text
 /// editors.
+///
+/// Emitted span classes are `hl-level-0`, `hl-level`, `hl-xref`,
+/// `hl-tag-record`, `hl-tag-custom`, `hl-tag`, `hl-pointer`, `hl-date`,
+/// `hl-value`, `hl-surname`, and `hl-active-record`, with `data-xref`
+/// attributes on cross-reference and pointer spans.
 final class GedcomHighlighter {
   /// Creates a [GedcomHighlighter].
   const new();

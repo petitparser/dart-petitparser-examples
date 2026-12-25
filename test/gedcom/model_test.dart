@@ -782,6 +782,9 @@ void main() {
       check(note.hashCode).equals(note.record.hashCode);
 
       final repo = doc.repositories.single;
+      check(doc.repositoryById('R1')).equals(repo);
+      check(doc.repositoryById('@R1@')).equals(repo);
+      check(doc.repositoryById('MISSING')).isNull;
       check(repo.id).equals('R1');
       repo
         ..name = 'British Library, London'
@@ -795,6 +798,9 @@ void main() {
       check(repo.hashCode).equals(repo.record.hashCode);
 
       final media = doc.media.single;
+      check(doc.mediaById('M1')).equals(media);
+      check(doc.mediaById('@M1@')).equals(media);
+      check(doc.mediaById('MISSING')).isNull;
       check(media.id).equals('M1');
       media.file = 'ada.png';
       check(media.file).equals('ada.png');
@@ -804,7 +810,21 @@ void main() {
       check(media).equals(GedcomMedia(media.record));
       check(media.hashCode).equals(media.record.hashCode);
 
-      // Document linkSpouses reuse, addChildTo creating family, maxGenerations, toString/hashCode.
+      final submitter = doc.submitters.single;
+      check(doc.submitterById(submitter.id)).equals(submitter);
+      check(doc.submitterById('MISSING')).isNull;
+
+      // Diagnostics list is unmodifiable.
+      check(
+        () => doc.diagnostics.add(
+          const GedcomDiagnostic(
+            severity: GedcomDiagnosticSeverity.warning,
+            message: 'test',
+          ),
+        ),
+      ).throws<UnsupportedError>();
+
+      // Document linkSpouses reuse, family removeEvent, addChildTo creating family, maxGenerations, toString/hashCode.
       final existingFam = doc.linkSpouses(
         doc.individualById('I1')!,
         doc.individualById('I2')!,
@@ -812,6 +832,9 @@ void main() {
         marriagePlace: 'Seaham',
       );
       check(existingFam.id).equals('F1');
+      final famEvent = existingFam.marriage!;
+      check(existingFam.removeEvent(famEvent)).isTrue;
+      check(existingFam.removeEvent(famEvent)).isFalse;
       check(doc.ancestorsOf(doc.individualById('I6')!, maxGenerations: 1))
           .length
           .equals(2);

@@ -32,6 +32,9 @@
 /// ```
 library;
 
+export 'package:more/graph.dart'
+    show Graph, LayoutOrientation, LayoutResult, LayoutSize;
+
 export 'src/gedcom/date.dart';
 export 'src/gedcom/document.dart';
 export 'src/gedcom/grammar.dart';

@@ -15,6 +15,9 @@ enum GedcomDiagnosticSeverity {
 
 /// A structural or semantic diagnostic reported while parsing or validating a
 /// GEDCOM document.
+///
+/// Equality and [hashCode] compare only [severity] and [message], ignoring
+/// [start], [stop], and [record].
 @immutable
 final class GedcomDiagnostic {
   /// Creates a [GedcomDiagnostic].
@@ -74,8 +77,10 @@ final class GedcomRecord {
     List<GedcomRecord>? children,
     this.start,
     this.lineStop,
-    this.stop,
-  }) : children = children != null ? List<GedcomRecord>.of(children) : [];
+    int? stop,
+  }) : children = children != null ? List<GedcomRecord>.of(children) : [],
+       // ignore: prefer_initializing_formals
+       _stop = stop;
 
   /// Assembles a flat list of [GedcomLine]s into top-level [GedcomRecord]
   /// trees, collecting non-fatal structural warnings into [diagnostics].
@@ -97,7 +102,7 @@ final class GedcomRecord {
           final parentStop = parent.stop;
           if (poppedStop != null &&
               (parentStop == null || poppedStop > parentStop)) {
-            parent.stop = poppedStop;
+            parent._stop = poppedStop;
           }
         }
       }
@@ -182,7 +187,8 @@ final class GedcomRecord {
 
   /// Optional exclusive stop offset of this entire record including all nested
   /// descendants in the source text (excluded from equality).
-  int? stop;
+  int? get stop => _stop;
+  int? _stop;
 
   /// Whether this record's payload is a cross-reference pointer.
   bool get isPointer => pointer != null;
@@ -317,7 +323,8 @@ final class GedcomRecord {
     children.removeWhere((c) => c.tag.toUpperCase() == upper);
   }
 
-  /// Whether this record's tracked source span contains [offset].
+  /// Whether this record's tracked source span contains [offset] (inclusive on
+  /// both [start] and [stop]).
   bool containsOffset(int offset) {
     final s = start;
     final e = stop;

@@ -275,6 +275,7 @@ void main() {
         strategy: GedcomLayoutStrategy.stress,
       );
       check(result.layout.positions.length).equals(1);
+      check(() => result.generations[solo] = 99).throws<UnsupportedError>();
       final pos = result.layout.positions[solo]!;
       check(pos.x.isFinite).isTrue;
       check(pos.y.isFinite).isTrue;

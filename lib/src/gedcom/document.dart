@@ -13,8 +13,8 @@ final class GedcomDocument {
   new({List<GedcomRecord>? records, List<GedcomDiagnostic>? diagnostics})
     : records = records != null ? List<GedcomRecord>.of(records) : [],
       diagnostics = diagnostics != null
-          ? List<GedcomDiagnostic>.of(diagnostics)
-          : [];
+          ? List<GedcomDiagnostic>.unmodifiable(diagnostics)
+          : const [];
 
   /// Creates a minimal valid GEDCOM 5.5.1 document containing `HEAD` and
   /// `TRLR` records.
@@ -151,6 +151,33 @@ final class GedcomDocument {
     final record = recordByXref(id);
     if (record != null && record.tag.toUpperCase() == 'NOTE') {
       return GedcomNote(record);
+    }
+    return null;
+  }
+
+  /// Finds a repository by [id] (accepting `'R1'` or `'@R1@'`).
+  GedcomRepository? repositoryById(String id) {
+    final record = recordByXref(id);
+    if (record != null && record.tag.toUpperCase() == 'REPO') {
+      return GedcomRepository(record);
+    }
+    return null;
+  }
+
+  /// Finds a top-level media object by [id] (accepting `'M1'` or `'@M1@'`).
+  GedcomMedia? mediaById(String id) {
+    final record = recordByXref(id);
+    if (record != null && record.tag.toUpperCase() == 'OBJE') {
+      return GedcomMedia(record);
+    }
+    return null;
+  }
+
+  /// Finds a submitter by [id] (accepting `'SUBM1'` or `'@SUBM1@'`).
+  GedcomSubmitter? submitterById(String id) {
+    final record = recordByXref(id);
+    if (record != null && record.tag.toUpperCase() == 'SUBM') {
+      return GedcomSubmitter(record);
     }
     return null;
   }
@@ -436,7 +463,8 @@ final class GedcomDocument {
   /// Creates and attaches a new parent to [child].
   ///
   /// Reuses an existing `FAMC` family of [child] if it has an open parent slot;
-  /// otherwise creates a new family.
+  /// otherwise creates a new family. When [givenName] or [surname] is omitted,
+  /// defaults to `'New'` and [child]'s surname (or `'Parent'`).
   GedcomIndividual addParentTo(
     GedcomIndividual child, {
     String? givenName,
@@ -473,6 +501,9 @@ final class GedcomDocument {
   }
 
   /// Creates a new spouse and links them with [person] in a new family.
+  ///
+  /// When [givenName] or [surname] is omitted, defaults to `'New'` and
+  /// `'Spouse'`.
   GedcomIndividual addSpouseTo(
     GedcomIndividual person, {
     String? givenName,
@@ -504,6 +535,9 @@ final class GedcomDocument {
 
   /// Creates a new child and links them to [parent] (using [family], or
   /// [parent]'s first spouse family, or a newly created family).
+  ///
+  /// When [givenName] or [surname] is omitted, defaults to `'New'` and
+  /// [parent]'s surname (or `'Child'`).
   GedcomIndividual addChildTo(
     GedcomIndividual parent, {
     GedcomFamily? family,

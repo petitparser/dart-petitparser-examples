@@ -192,14 +192,12 @@ final class GedcomEvent {
     );
   }
 
-  /// Sets or clears the `DATE` child from a [GedcomDate].
   set date(GedcomDate? newDate) =>
       record.setChildText('DATE', newDate?.toGedcom());
 
   /// Raw `DATE` string, if present.
   String? get dateRaw => record.childText('DATE');
 
-  /// Sets or clears the raw `DATE` child text.
   set dateRaw(String? raw) => record.setChildText('DATE', raw?.trim());
 
   /// Event place (`PLAC` child), if present.
@@ -426,7 +424,6 @@ final class GedcomIndividual extends GedcomNode {
     return null;
   }
 
-  /// Sets or clears the primary inline `NOTE` child.
   set note(String? newNote) {
     final existing = record
         .childrenWithTag('NOTE')
@@ -621,6 +618,9 @@ final class GedcomFamily extends GedcomNode {
 
   /// Source cross-reference IDs (`SOUR` pointers).
   List<String> get sourceIds => record.childPointers('SOUR');
+
+  /// Removes an event sub-record from this family.
+  bool removeEvent(GedcomEvent event) => record.children.remove(event.record);
 
   GedcomEvent? _firstEvent(String tag) {
     final child = record.firstChild(tag);

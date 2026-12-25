@@ -1,6 +1,5 @@
 import 'dart:collection';
 
-import 'package:meta/meta.dart';
 import 'package:more/graph.dart';
 
 import 'document.dart';
@@ -54,7 +53,6 @@ enum GedcomLayoutStrategy {
 
 /// Computed graph and 2D layout for a genealogy view produced with
 /// `package:more/graph.dart`.
-@immutable
 final class GedcomGraphLayout {
   /// Creates a [GedcomGraphLayout].
   const new({
@@ -294,7 +292,7 @@ final class GedcomGraphLayout {
         includeSiblings: includeSiblings,
       );
       graph = focused.graph;
-      generations = focused.generations;
+      generations = Map<GedcomNode, int>.unmodifiable(focused.generations);
       focusId = focus.id;
     } else {
       graph = buildFullGraph(document);

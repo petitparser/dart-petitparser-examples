@@ -313,6 +313,7 @@ final class GedcomDate implements Comparable<GedcomDate> {
   @override
   String toString() => toGedcom();
 
+  /// Compares semantic date fields (ignoring [raw] for non-phrase modifiers).
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
