@@ -188,6 +188,8 @@ void main() {
       check(() => Node.fromString('a{3,2}')).throws<RangeError>();
       check(() => QuantificationNode(la, -1)).throws<RangeError>();
       check(() => QuantificationNode(la, 5, 2)).throws<RangeError>();
+      check(QuantificationNode(la, 1, 2).toString())
+          .equals('QuantificationNode(LiteralNode(a), 1, 2)');
     });
     test('concat and or', () {
       expectedEqual(

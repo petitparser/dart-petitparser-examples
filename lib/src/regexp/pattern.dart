@@ -34,9 +34,10 @@ abstract base class RegexpPattern implements Pattern {
 }
 
 /// A [Match] produced by a [RegexpPattern].
+@immutable
 final class RegexpMatch implements Match {
   /// Creates a match for [pattern] against [input] spanning from [start] to [end].
-  new(this.pattern, this.input, this.start, this.end);
+  const new(this.pattern, this.input, this.start, this.end);
 
   @override
   final Pattern pattern;

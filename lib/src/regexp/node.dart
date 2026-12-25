@@ -1,7 +1,10 @@
+import 'package:meta/meta.dart';
+
 import 'nfa.dart';
 import 'parser.dart';
 
 /// Base class for all regular expression Abstract Syntax Tree (AST) nodes.
+@immutable
 sealed class Node {
   /// Const constructor for subclasses.
   const new();
@@ -66,12 +69,15 @@ final class DotNode extends Node {
   int get hashCode => runtimeType.hashCode;
 }
 
-/// An AST node matching a single literal character by its Unicode code point.
+/// An AST node matching a single literal character by its UTF-16 code unit.
+///
+/// Only Basic Multilingual Plane (BMP) characters (single UTF-16 code units)
+/// are supported.
 final class LiteralNode extends Node {
-  /// Creates a literal node matching the single character [literal].
+  /// Creates a literal node matching the single BMP character [literal].
   new(String literal) : codePoint = literal.codeUnits.single;
 
-  /// The Unicode code point to match.
+  /// The UTF-16 code unit to match.
   final int codePoint;
 
   @override
@@ -93,11 +99,13 @@ final class LiteralNode extends Node {
   int get hashCode => Object.hash(runtimeType, codePoint);
 }
 
-/// An AST node matching any character within the inclusive range between [startCodePoint] and [endCodePoint].
+/// An AST node matching any character within the inclusive range between
+/// [startCodePoint] and [endCodePoint] (UTF-16 code units / BMP characters).
 final class RangeNode extends Node {
   /// Creates a character range node from [start] to [end].
   ///
-  /// Throws an [ArgumentError] if [start] has a higher code point than [end].
+  /// Throws an [ArgumentError] if [start] has a higher UTF-16 code unit than
+  /// [end].
   new(String start, String end)
     : startCodePoint = start.codeUnits.single,
       endCodePoint = end.codeUnits.single {
@@ -110,10 +118,10 @@ final class RangeNode extends Node {
     }
   }
 
-  /// The inclusive lower-bound Unicode code point.
+  /// The inclusive lower-bound UTF-16 code unit.
   final int startCodePoint;
 
-  /// The inclusive upper-bound Unicode code point.
+  /// The inclusive upper-bound UTF-16 code unit.
   final int endCodePoint;
 
   @override
@@ -143,7 +151,7 @@ final class RangeNode extends Node {
 /// An AST node matching [left] followed immediately by [right].
 final class ConcatenationNode extends Node {
   /// Creates a concatenation of [left] and [right] nodes.
-  new(this.left, this.right);
+  const new(this.left, this.right);
 
   /// The first node in the sequence.
   final Node left;
@@ -174,7 +182,7 @@ final class ConcatenationNode extends Node {
 /// An AST node matching either [left] or [right] (the `|` operator).
 final class AlternationNode extends Node {
   /// Creates an alternation between [left] and [right].
-  new(this.left, this.right);
+  const new(this.left, this.right);
 
   /// The alternative branch on the left.
   final Node left;
@@ -216,7 +224,7 @@ final class AlternationNode extends Node {
 /// Note: Compilation to an [Nfa] is currently unsupported for intersection nodes.
 final class IntersectionNode extends Node {
   /// Creates an intersection of [left] and [right].
-  new(this.left, this.right);
+  const new(this.left, this.right);
 
   /// The first intersecting expression.
   final Node left;
@@ -316,7 +324,7 @@ final class QuantificationNode extends Node {
   }
 
   @override
-  String toString() => 'QuantifierNode($child, $min, $max)';
+  String toString() => 'QuantificationNode($child, $min, $max)';
 
   @override
   bool operator ==(Object other) =>
@@ -332,7 +340,7 @@ final class QuantificationNode extends Node {
 /// An AST node matching the complement of [child] (inverting matches).
 final class ComplementNode extends Node {
   /// Creates a complement node inverting matches of [child].
-  new(this.child);
+  const new(this.child);
 
   /// The child node whose matches are complemented.
   final Node child;

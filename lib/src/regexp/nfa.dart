@@ -75,6 +75,9 @@ final class Nfa extends RegexpPattern {
 }
 
 /// A state within a nondeterministic finite automaton ([Nfa]).
+///
+/// Transition collections and [isEnd] are mutable so automata can be wired up
+/// during Thompson construction; avoid mutating compiled [Nfa] states.
 final class NfaState {
   /// Creates an NFA state, marked as accepting when [isEnd] is `true`.
   new({required this.isEnd});
