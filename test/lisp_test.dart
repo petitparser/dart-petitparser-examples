@@ -49,6 +49,10 @@ void main() {
       const quote = Quote('datum_value');
       check(quote).isA<Quote>();
       check(quote.datum).equals('datum_value');
+      check(quote).equals(const Quote('datum_value'));
+      check(quote.hashCode).equals(const Quote('datum_value').hashCode);
+      check(quote).not(Condition.it()..equals(const Quote('other')));
+      check(quote.toString()).equals("'datum_value");
 
       const intQuote = Quote(42);
       check(intQuote.datum).equals(42);
@@ -58,7 +62,7 @@ void main() {
 
       const listQuote = Quote(['nested', 'list']);
       check(listQuote.datum)
-          .isA<List<dynamic>>()
+          .isA<List<Object?>>()
           .deepEquals(['nested', 'list']);
 
       const innerQuote = Quote('inner');

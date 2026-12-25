@@ -6,7 +6,7 @@ import 'package:petitparser_examples/lisp.dart';
 
 /// Read, evaluate, print loop.
 void evalInteractive(
-  Parser<List<dynamic>> parser,
+  Parser<List<Object?>> parser,
   Environment env,
   Stream<String> input,
   IOSink output,
@@ -73,11 +73,12 @@ void main(List<String> arguments) {
   // add additional primitives
   environment.define(
     Name('exit'),
-    (Environment env, dynamic args) => exit(args == null ? 0 : args.head),
+    (Environment env, Cons? args) => exit(args == null ? 0 : args.head as int),
   );
   environment.define(
     Name('sleep'),
-    (Environment env, dynamic args) => sleep(Duration(milliseconds: args.head)),
+    (Environment env, Cons? args) =>
+        sleep(Duration(milliseconds: (args as Cons).head as int)),
   );
 
   // process standard library

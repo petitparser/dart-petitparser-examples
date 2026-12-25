@@ -1,27 +1,23 @@
-/// The basic data structure of LISP.
+/// The basic data structure of Lisp.
 final class Cons {
   /// Constructs a cons.
   new([this.car, this.cdr]);
 
   /// The first object.
-  dynamic car;
+  Object? car;
 
   /// The second object.
-  dynamic cdr;
+  Object? cdr;
 
   /// The head of the cons.
-  dynamic get head => car;
+  Object? get head => car;
 
   /// The tail of the cons, if applicable.
-  Cons? get tail {
-    if (cdr is Cons) {
-      return cdr;
-    } else if (cdr == null) {
-      return null;
-    } else {
-      throw StateError('${toString()} does not have a tail.');
-    }
-  }
+  Cons? get tail => switch (cdr) {
+    final Cons tail => tail,
+    null => null,
+    _ => throw StateError('${toString()} does not have a tail.'),
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -37,8 +33,8 @@ final class Cons {
     var current = this;
     for (;;) {
       buffer.write(current.car);
-      if (current.cdr is Cons) {
-        current = current.cdr;
+      if (current.cdr case final Cons next) {
+        current = next;
         buffer.write(' ');
       } else if (current.cdr == null) {
         buffer.write(')');

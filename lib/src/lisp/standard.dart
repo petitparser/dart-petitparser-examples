@@ -4,12 +4,15 @@ import 'parser.dart';
 
 /// The standard library.
 final class StandardEnvironment extends Environment {
-  /// Imports the standard library into the [Environment].
-  new(super.owner) {
+  /// Imports the standard library into [owner].
+  ///
+  /// The [owner] environment must provide the native Lisp primitives (for
+  /// example, a `NativeEnvironment`). Passing an environment without them
+  /// throws an [ArgumentError].
+  new(Environment super.owner) {
     evalString(lispParser, this, _standardLibrary);
   }
 
-  /// A simple standard library, should be moved to external file.
   static const String _standardLibrary = """
 ; null functions
 (define null '())

@@ -51,60 +51,68 @@ final class NativeEnvironment extends Environment {
   /// Callback invoked by the Lisp `print` primitive.
   final Printer printer;
 
-  static dynamic _define(Environment env, dynamic args) {
-    if (args.head is Name) {
-      return env.define(args.head, evalList(env, args.tail));
-    } else if (args.head is Cons) {
-      final Cons head = args.head;
-      if (head.head is Name) {
-        return env.define(head.head, _lambda(env, Cons(head.tail, args.tail)));
+  static Object? _define(Environment env, Cons? args) {
+    final pair = args as Cons;
+    final head = pair.head;
+    if (head is Name) {
+      return env.define(head, evalList(env, pair.tail));
+    } else if (head is Cons) {
+      final name = head.head;
+      if (name is Name) {
+        return env.define(name, _lambda(env, Cons(head.tail, pair.tail)));
       }
     }
     throw ArgumentError('Invalid define: $args');
   }
 
-  static Lambda _lambda(Environment lambdaEnv, dynamic lambdaArgs) =>
-      (evalEnv, evalArgs) {
-        final inner = lambdaEnv.create();
-        var names = lambdaArgs.head;
-        var values = evalArguments(evalEnv, evalArgs);
-        while (names != null && values != null) {
-          inner.define(names.head, values.head);
-          names = names.tail;
-          values = values.tail;
-        }
-        return evalList(inner, lambdaArgs.tail);
-      };
-
-  static dynamic _quote(Environment env, dynamic args) => args.head;
-
-  static dynamic _eval(Environment env, dynamic args) =>
-      eval(env.create(), eval(env, args.head));
-
-  static dynamic _apply(Environment env, dynamic args) {
-    final Function function = eval(env, args.head);
-    return function(env.create(), args.tail);
+  static Lambda _lambda(Environment lambdaEnv, Cons? lambdaArgs) {
+    final body = lambdaArgs as Cons;
+    return (evalEnv, evalArgs) {
+      final inner = lambdaEnv.create();
+      var names = body.head as Cons?;
+      var values = evalArguments(evalEnv, evalArgs);
+      while (names != null && values != null) {
+        inner.define(names.head as Name, values.head);
+        names = names.tail;
+        values = values.tail;
+      }
+      return evalList(inner, body.tail);
+    };
   }
 
-  static dynamic _let(Environment env, dynamic args) {
+  static Object? _quote(Environment env, Cons? args) => (args as Cons).head;
+
+  static Object? _eval(Environment env, Cons? args) =>
+      eval(env.create(), eval(env, (args as Cons).head));
+
+  static Object? _apply(Environment env, Cons? args) {
+    final pair = args as Cons;
+    final function = eval(env, pair.head) as Lambda;
+    return function(env.create(), pair.tail);
+  }
+
+  static Object? _let(Environment env, Cons? args) {
+    final pair = args as Cons;
     final inner = env.create();
-    var binding = args.head;
+    var binding = pair.head;
     while (binding is Cons) {
       final definition = binding.head;
       if (definition is Cons) {
-        inner.define(definition.head, eval(env, definition.tail?.head));
+        inner.define(definition.head as Name, eval(env, definition.tail?.head));
       } else {
         throw ArgumentError('Invalid let: $args');
       }
       binding = binding.tail;
     }
-    return evalList(inner, args.tail);
+    return evalList(inner, pair.tail);
   }
 
-  static dynamic _set(Environment env, dynamic args) =>
-      env[args.head] = eval(env, args.tail.head);
+  static Object? _set(Environment env, Cons? args) {
+    final pair = args as Cons;
+    return env[pair.head as Name] = eval(env, (pair.tail as Cons).head);
+  }
 
-  dynamic _print(Environment env, dynamic args) {
+  Object? _print(Environment env, Cons? args) {
     final buffer = StringBuffer();
     while (args != null) {
       buffer.write(eval(env, args.head));
@@ -114,31 +122,35 @@ final class NativeEnvironment extends Environment {
     return null;
   }
 
-  static dynamic _if(Environment env, dynamic args) {
-    final condition = eval(env, args.head);
+  static Object? _if(Environment env, Cons? args) {
+    final pair = args as Cons;
+    final condition = eval(env, pair.head) as bool;
+    final branch = pair.tail;
     if (condition) {
-      if (args.tail != null) {
-        return eval(env, args.tail.head);
+      if (branch != null) {
+        return eval(env, branch.head);
       }
     } else {
-      if (args.tail != null && args.tail.tail != null) {
-        return eval(env, args.tail.tail.head);
+      final elseBranch = branch?.tail;
+      if (elseBranch != null) {
+        return eval(env, elseBranch.head);
       }
     }
     return null;
   }
 
-  static dynamic _while(Environment env, dynamic args) {
-    dynamic result;
-    while (eval(env, args.head)) {
-      result = evalList(env, args.tail);
+  static Object? _while(Environment env, Cons? args) {
+    final pair = args as Cons;
+    Object? result;
+    while (eval(env, pair.head) as bool) {
+      result = evalList(env, pair.tail);
     }
     return result;
   }
 
-  static dynamic _and(Environment env, dynamic args) {
+  static bool _and(Environment env, Cons? args) {
     while (args != null) {
-      if (!eval(env, args.head)) {
+      if (!(eval(env, args.head) as bool)) {
         return false;
       }
       args = args.tail;
@@ -146,9 +158,9 @@ final class NativeEnvironment extends Environment {
     return true;
   }
 
-  static dynamic _or(Environment env, dynamic args) {
+  static bool _or(Environment env, Cons? args) {
     while (args != null) {
-      if (eval(env, args.head)) {
+      if (eval(env, args.head) as bool) {
         return true;
       }
       args = args.tail;
@@ -156,115 +168,130 @@ final class NativeEnvironment extends Environment {
     return false;
   }
 
-  static dynamic _not(Environment env, dynamic args) => !eval(env, args.head);
+  static bool _not(Environment env, Cons? args) =>
+      !(eval(env, (args as Cons).head) as bool);
 
-  static dynamic _plus(Environment env, dynamic args) {
-    num value = eval(env, args.head);
-    for (args = args.tail; args != null; args = args.tail) {
-      value += eval(env, args.head);
+  static num _plus(Environment env, Cons? args) {
+    final first = args as Cons;
+    var value = eval(env, first.head) as num;
+    for (var next = first.tail; next != null; next = next.tail) {
+      value += eval(env, next.head) as num;
     }
     return value;
   }
 
-  static dynamic _minus(Environment env, dynamic args) {
-    num value = eval(env, args.head);
-    if (args.tail == null) {
+  static num _minus(Environment env, Cons? args) {
+    final first = args as Cons;
+    var value = eval(env, first.head) as num;
+    if (first.tail == null) {
       return -value;
     }
-    for (args = args.tail; args != null; args = args.tail) {
-      value -= eval(env, args.head);
+    for (var next = first.tail; next != null; next = next.tail) {
+      value -= eval(env, next.head) as num;
     }
     return value;
   }
 
-  static dynamic _multiply(Environment env, dynamic args) {
-    num value = eval(env, args.head);
-    for (args = args.tail; args != null; args = args.tail) {
-      value *= eval(env, args.head);
+  static num _multiply(Environment env, Cons? args) {
+    final first = args as Cons;
+    var value = eval(env, first.head) as num;
+    for (var next = first.tail; next != null; next = next.tail) {
+      value *= eval(env, next.head) as num;
     }
     return value;
   }
 
-  static dynamic _divide(Environment env, dynamic args) {
-    num value = eval(env, args.head);
-    for (args = args.tail; args != null; args = args.tail) {
-      value /= eval(env, args.head);
+  static num _divide(Environment env, Cons? args) {
+    final first = args as Cons;
+    var value = eval(env, first.head) as num;
+    for (var next = first.tail; next != null; next = next.tail) {
+      value /= eval(env, next.head) as num;
     }
     return value;
   }
 
-  static dynamic _modulo(Environment env, dynamic args) {
-    num value = eval(env, args.head);
-    for (args = args.tail; args != null; args = args.tail) {
-      value %= eval(env, args.head);
+  static num _modulo(Environment env, Cons? args) {
+    final first = args as Cons;
+    var value = eval(env, first.head) as num;
+    for (var next = first.tail; next != null; next = next.tail) {
+      value %= eval(env, next.head) as num;
     }
     return value;
   }
 
-  static dynamic _smaller(Environment env, dynamic args) {
-    final Comparable a = eval(env, args.head);
-    final Comparable b = eval(env, args.tail.head);
+  static bool _smaller(Environment env, Cons? args) {
+    final first = args as Cons;
+    final a = eval(env, first.head) as Comparable<Object?>;
+    final b = eval(env, (first.tail as Cons).head);
     return a.compareTo(b) < 0;
   }
 
-  static dynamic _smallerOrEqual(Environment env, dynamic args) {
-    final Comparable a = eval(env, args.head);
-    final Comparable b = eval(env, args.tail.head);
+  static bool _smallerOrEqual(Environment env, Cons? args) {
+    final first = args as Cons;
+    final a = eval(env, first.head) as Comparable<Object?>;
+    final b = eval(env, (first.tail as Cons).head);
     return a.compareTo(b) <= 0;
   }
 
-  static dynamic _equal(Environment env, dynamic args) {
-    final a = eval(env, args.head);
-    final b = eval(env, args.tail.head);
+  static bool _equal(Environment env, Cons? args) {
+    final first = args as Cons;
+    final a = eval(env, first.head);
+    final b = eval(env, (first.tail as Cons).head);
     return a == b;
   }
 
-  static dynamic _notEqual(Environment env, dynamic args) {
-    final a = eval(env, args.head);
-    final b = eval(env, args.tail.head);
+  static bool _notEqual(Environment env, Cons? args) {
+    final first = args as Cons;
+    final a = eval(env, first.head);
+    final b = eval(env, (first.tail as Cons).head);
     return a != b;
   }
 
-  static dynamic _larger(Environment env, dynamic args) {
-    final Comparable a = eval(env, args.head);
-    final Comparable b = eval(env, args.tail.head);
+  static bool _larger(Environment env, Cons? args) {
+    final first = args as Cons;
+    final a = eval(env, first.head) as Comparable<Object?>;
+    final b = eval(env, (first.tail as Cons).head);
     return a.compareTo(b) > 0;
   }
 
-  static dynamic _largerOrEqual(Environment env, dynamic args) {
-    final Comparable a = eval(env, args.head);
-    final Comparable b = eval(env, args.tail.head);
+  static bool _largerOrEqual(Environment env, Cons? args) {
+    final first = args as Cons;
+    final a = eval(env, first.head) as Comparable<Object?>;
+    final b = eval(env, (first.tail as Cons).head);
     return a.compareTo(b) >= 0;
   }
 
-  static dynamic _cons(Environment env, dynamic args) {
-    final head = eval(env, args.head);
-    final tail = eval(env, args.tail.head);
+  static Cons _cons(Environment env, Cons? args) {
+    final first = args as Cons;
+    final head = eval(env, first.head);
+    final tail = eval(env, (first.tail as Cons).head);
     return Cons(head, tail);
   }
 
-  static dynamic _car(Environment env, dynamic args) {
-    final cons = eval(env, args.head);
+  static Object? _car(Environment env, Cons? args) {
+    final cons = eval(env, (args as Cons).head);
     return cons is Cons ? cons.head : null;
   }
 
-  static dynamic _carSet(Environment env, dynamic args) {
-    final cons = eval(env, args.head);
+  static Object? _carSet(Environment env, Cons? args) {
+    final first = args as Cons;
+    final cons = eval(env, first.head);
     if (cons is Cons) {
-      cons.car = eval(env, args.tail.head);
+      cons.car = eval(env, (first.tail as Cons).head);
     }
     return cons;
   }
 
-  static dynamic _cdr(Environment env, dynamic args) {
-    final cons = eval(env, args.head);
+  static Object? _cdr(Environment env, Cons? args) {
+    final cons = eval(env, (args as Cons).head);
     return cons is Cons ? cons.cdr : null;
   }
 
-  static dynamic _cdrSet(Environment env, dynamic args) {
-    final cons = eval(env, args.head);
+  static Object? _cdrSet(Environment env, Cons? args) {
+    final first = args as Cons;
+    final cons = eval(env, first.head);
     if (cons is Cons) {
-      cons.cdr = eval(env, args.tail.head);
+      cons.cdr = eval(env, (first.tail as Cons).head);
     }
     return cons;
   }
