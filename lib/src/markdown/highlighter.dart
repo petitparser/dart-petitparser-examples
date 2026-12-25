@@ -136,7 +136,7 @@ final class MarkdownHighlighter {
   }
 }
 
-class _SpanCollector implements MarkdownVisitor<void> {
+final class _SpanCollector implements MarkdownVisitor<void> {
   new(this.source);
 
   final String source;

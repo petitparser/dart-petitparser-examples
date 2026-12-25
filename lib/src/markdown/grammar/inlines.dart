@@ -71,7 +71,7 @@ mixin MarkdownInlineGrammar
     return s;
   }
 
-  /// Autolink in angle brackets (`<http:...>` or `<email:...>`).
+  /// Autolink in angle brackets (`<http:...>` or `<user@domain>`).
   Parser<AutolinkNode> autolink() =>
       [ref0(uriAutolink), ref0(emailAutolink)].toChoiceParser();
 

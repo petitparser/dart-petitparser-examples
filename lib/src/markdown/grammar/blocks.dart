@@ -1,7 +1,6 @@
 import 'package:petitparser/petitparser.dart';
 
 import '../ast.dart';
-import '../grammar.dart';
 import 'inlines.dart';
 import 'lexical.dart';
 
@@ -11,6 +10,10 @@ mixin MarkdownBlockGrammar
         GrammarDefinition<DocumentNode>,
         MarkdownLexicalGrammar,
         MarkdownInlineGrammar {
+  late final Parser<DocumentNode> _blockquoteDocumentParser = buildFrom(
+    ref0(document),
+  ).end();
+
   /// The root document consisting of zero or more blocks.
   Parser<DocumentNode> document() =>
       seq4(
@@ -144,7 +147,7 @@ mixin MarkdownBlockGrammar
             ThematicBreakNode(start: start, stop: stop),
       );
 
-  /// Fenced code block (``` or ~~~).
+  /// Fenced code block (triple backticks or `~~~`).
   Parser<FencedCodeBlockNode> fencedCodeBlock() => [
     ref0(fencedCodeBlockBacktick),
     ref0(fencedCodeBlockTilde),
@@ -220,9 +223,7 @@ mixin MarkdownBlockGrammar
         stop,
       ) {
         final innerText = lines.join();
-        final innerDoc = MarkdownGrammarDefinition.defaultParser
-            .parse(innerText)
-            .value;
+        final innerDoc = _blockquoteDocumentParser.parse(innerText).value;
         return BlockquoteNode(innerDoc.blocks, start: start, stop: stop);
       });
 

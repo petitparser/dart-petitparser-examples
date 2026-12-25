@@ -12,7 +12,8 @@ import 'grammar/lexical.dart';
 class MarkdownGrammarDefinition extends GrammarDefinition<DocumentNode>
     with MarkdownLexicalGrammar, MarkdownInlineGrammar, MarkdownBlockGrammar {
   /// Default compiled Markdown document parser.
-  static final defaultParser = MarkdownGrammarDefinition().build();
+  static final Parser<DocumentNode> defaultParser = MarkdownGrammarDefinition()
+      .build();
 
   @override
   Parser<DocumentNode> start() => ref0(document).end();

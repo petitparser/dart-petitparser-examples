@@ -1,6 +1,10 @@
 import 'package:collection/collection.dart';
+import 'package:meta/meta.dart';
 
 /// Base class for all Abstract Syntax Tree (AST) nodes in Markdown.
+///
+/// Equality and [hashCode] ignore [start] and [stop] source offsets.
+@immutable
 sealed class MarkdownNode {
   /// Const constructor for subclasses.
   const new({this.start, this.stop});
@@ -45,7 +49,7 @@ sealed class BlockNode extends MarkdownNode {
   const new({super.start, super.stop});
 }
 
-/// An ATX or Setext heading with a [level] (1-6) and [content].
+/// An ATX heading with a [level] (1-6) and [content].
 final class HeadingNode extends BlockNode {
   /// Creates a [HeadingNode].
   const new(this.level, this.content, {super.start, super.stop});
@@ -118,7 +122,7 @@ final class BlockquoteNode extends BlockNode {
   String toString() => 'BlockquoteNode($children)';
 }
 
-/// A code block delimited by fences (``` or ~~~), with optional language [info].
+/// A code block delimited by fences (triple backticks or `~~~`), with optional language [info].
 final class FencedCodeBlockNode extends BlockNode {
   /// Creates a [FencedCodeBlockNode].
   const new(this.code, {this.info, super.start, super.stop});
@@ -302,7 +306,20 @@ final class ListItemNode extends BlockNode {
 }
 
 /// Column text alignment in a Markdown table.
-enum TableAlignment { none, left, center, right }
+/// Horizontal alignment of a GFM table column.
+enum TableAlignment {
+  /// No explicit alignment specified.
+  none,
+
+  /// Left-aligned (`:---`).
+  left,
+
+  /// Center-aligned (`:---:`).
+  center,
+
+  /// Right-aligned (`---:`).
+  right,
+}
 
 /// A GFM table with rows and column alignments.
 final class TableNode extends BlockNode {
@@ -391,6 +408,9 @@ final class TableCellNode extends BlockNode {
 }
 
 /// Raw block-level HTML.
+///
+/// Provided for AST completeness and rendering; not currently emitted by
+/// `MarkdownBlockGrammar`.
 final class HtmlBlockNode extends BlockNode {
   /// Creates a [HtmlBlockNode].
   const new(this.rawHtml, {super.start, super.stop});
