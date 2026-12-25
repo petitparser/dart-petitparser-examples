@@ -89,10 +89,8 @@ final class Database {
 /// For example:
 ///
 /// ```dart
-/// final rule = Rule(
-///   Term('mortal', [Variable('X')]),
-///   Term('human', [Variable('X')]),
-/// );
+/// final x = Variable('X');
+/// final rule = Rule(Term('mortal', [x]), Term('human', [x]));
 /// ```
 @immutable
 final class Rule {
@@ -137,7 +135,10 @@ sealed class Node {
 
 /// A named Prolog variable capable of binding during unification.
 ///
-/// Variable names begin with an uppercase letter or an underscore.
+/// Variable names begin with an uppercase letter or an underscore. During
+/// unification and substitution, variables are scoped by object identity
+/// ([identical]), so shared variables within a rule or conjunction must reuse
+/// the same [Variable] instance.
 ///
 /// For example:
 ///
@@ -182,7 +183,7 @@ final class Variable extends Node {
   String toString() => name;
 }
 
-/// A compound Prolog term consisting of a functor [name] and argument [arguments].
+/// A compound Prolog term consisting of a functor [name] and [arguments].
 ///
 /// When [arguments] is empty, represents an atomic term.
 ///
@@ -196,11 +197,11 @@ final class Variable extends Node {
 @immutable
 base class Term extends Node {
   /// Parses a string into a [Term].
-  factory parse(String rules) => termParser.parse(rules).value;
+  factory parse(String input) => termParser.parse(input).value;
 
   /// Creates a compound term with [name] and [list] of arguments.
   factory(String name, Iterable<Node> list) =>
-      Term._(name, list.toList(growable: false));
+      Term._(name, List<Node>.unmodifiable(list));
 
   const new _(this.name, this.arguments);
 
@@ -236,9 +237,11 @@ base class Term extends Node {
 
   @override
   bool operator ==(Object other) =>
-      other is Term &&
-      name == other.name &&
-      _argumentEquality.equals(arguments, other.arguments);
+      identical(this, other) ||
+      other.runtimeType == runtimeType &&
+          other is Term &&
+          name == other.name &&
+          _argumentEquality.equals(arguments, other.arguments);
 
   @override
   int get hashCode => name.hashCode ^ _argumentEquality.hash(arguments);
@@ -294,15 +297,18 @@ final class Value extends Term {
 /// For example:
 ///
 /// ```dart
+/// final x = Variable('X');
+/// final y = Variable('Y');
+/// final z = Variable('Z');
 /// final conj = Conjunction([
-///   Term('parent', [Variable('X'), Variable('Y')]),
-///   Term('parent', [Variable('Y'), Variable('Z')]),
+///   Term('parent', [x, y]),
+///   Term('parent', [y, z]),
 /// ]);
 /// ```
 @immutable
 final class Conjunction extends Term {
   /// Creates a conjunction from an iterable [list] of goal nodes.
-  factory(Iterable<Node> list) => Conjunction._(list.toList(growable: false));
+  factory(Iterable<Node> list) => Conjunction._(List<Node>.unmodifiable(list));
 
   const new _(List<Node> args) : super._(',', args);
 

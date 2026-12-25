@@ -264,6 +264,33 @@ void main() {
       check(c1.toString()).equals('a, b');
     });
 
+    test('equality is symmetric across Term, Value, True, and Conjunction', () {
+      final termAtom = Term('a', const []);
+      const valueAtom = Value('a');
+      check(termAtom == valueAtom).isFalse;
+      check(valueAtom == termAtom).isFalse;
+
+      final termConj = Term(',', const [Value('a'), Value('b')]);
+      final conj = Conjunction(const [Value('a'), Value('b')]);
+      check(termConj == conj).isFalse;
+      check(conj == termConj).isFalse;
+
+      final termTrue = Term('true', const []);
+      const trueNode = True();
+      check(termTrue == trueNode).isFalse;
+      check(trueNode == termTrue).isFalse;
+    });
+
+    test('Term and Conjunction arguments are unmodifiable', () {
+      final term = Term('parent', const [Value('a'), Value('b')]);
+      check(() => term.arguments[0] = const Value('c'))
+          .throws<UnsupportedError>();
+
+      final conj = Conjunction(const [Value('a'), Value('b')]);
+      check(() => conj.arguments[0] = const Value('c'))
+          .throws<UnsupportedError>();
+    });
+
     test('token helper rejects invalid parser type', () {
       check(() => PrologParserDefinition().token(123)).throws<ArgumentError>();
     });
