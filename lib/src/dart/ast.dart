@@ -434,13 +434,13 @@ final class FunctionDeclarationNode extends DeclarationNode {
   /// Whether this node is external.
   final bool isExternal;
 
-  /// Whether this node is getter.
+  /// Whether this node is a getter.
   final bool isGetter;
 
-  /// Whether this node is setter.
+  /// Whether this node is a setter.
   final bool isSetter;
 
-  /// Whether this node is operator.
+  /// Whether this node is an operator.
   final bool isOperator;
 
   @override
@@ -480,7 +480,7 @@ final class ConstructorDeclarationNode extends DeclarationNode {
   /// Whether this node is const.
   final bool isConst;
 
-  /// Whether this node is factory.
+  /// Whether this node is a factory constructor.
   final bool isFactory;
 
   /// Whether this node is external.
@@ -547,7 +547,7 @@ final class FieldInitializerNode extends ConstructorInitializerNode {
   /// The value.
   final ExpressionNode value;
 
-  /// Whether this node has this.
+  /// Whether this initializer uses `this.`.
   final bool hasThis;
 
   @override
@@ -689,7 +689,7 @@ sealed class ParameterNode extends DartNode {
   /// Whether this node is this.
   final bool isThis;
 
-  /// Whether this node is super.
+  /// Whether this parameter is a `super` parameter.
   final bool isSuper;
 
   @override
@@ -741,7 +741,7 @@ sealed class FunctionBodyNode extends DartNode {
   /// Whether this node is async.
   final bool isAsync;
 
-  /// Whether this node is generator.
+  /// Whether this function body is a generator (`sync*` or `async*`).
   final bool isGenerator;
 }
 
@@ -769,7 +769,7 @@ final class ExpressionFunctionBodyNode extends FunctionBodyNode {
   String toString() => 'ExpressionFunctionBodyNode($expression)';
 }
 
-/// An empty / native / abstract function body (`;`).
+/// An empty / abstract function body (`;`).
 final class EmptyFunctionBodyNode extends FunctionBodyNode {
   /// Creates an [EmptyFunctionBodyNode].
   const new();
@@ -1606,8 +1606,8 @@ final class InterpolatedStringNode extends ExpressionNode {
   /// Creates an [InterpolatedStringNode].
   const new(this.parts);
 
-  /// The parts.
-  final List<DartNode> parts;
+  /// The interpolated expression and literal parts.
+  final List<ExpressionNode> parts;
 
   @override
   String toString() => 'InterpolatedStringNode($parts)';
@@ -2012,10 +2012,10 @@ final class MapEntryElementNode extends CollectionElementNode {
   /// The value.
   final ExpressionNode value;
 
-  /// Whether this node is key null aware.
+  /// Whether the map entry key is null-aware (`?key`).
   final bool isKeyNullAware;
 
-  /// Whether this node is value null aware.
+  /// Whether the map entry value is null-aware (`?value`).
   final bool isValueNullAware;
 
   @override

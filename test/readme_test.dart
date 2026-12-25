@@ -56,8 +56,9 @@ void main() {
     });
 
     test('Dart', () {
-      final parser = DartGrammarDefinition().build();
-      check(parser).isSuccess('void main() => print("Hello, Dart!");');
+      final unit = parseDart('void main() => print("Hello, Dart!");');
+      check(unit.declarations.first.toString())
+          .equals('FunctionDeclarationNode(main)');
     });
 
     test('GEDCOM', () {

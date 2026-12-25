@@ -37,7 +37,7 @@ mixin DartStatementGrammar
     ref0(expressionStatement),
   ].toChoiceParser();
 
-  /// Abstract declaration for function declarations defined in DartDeclarationGrammar.
+  /// Abstract declaration for function declarations defined in `DartDeclarationGrammar`.
   Parser<FunctionDeclarationNode> functionDeclaration();
 
   /// A function declaration used as a statement.

@@ -341,7 +341,7 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
           }
           return StringLiteralNode(buffer.toString());
         }
-        final parts = <DartNode>[];
+        final parts = <ExpressionNode>[];
         for (final node in list) {
           if (node is StringLiteralNode) {
             parts.add(node);
@@ -430,9 +430,9 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
               .seq(char("'")),
         ].toChoiceParser(),
       ).map((token) {
-        final nodes = ((token.value as List)[1] as List).cast<DartNode>();
-        if (nodes.length == 1 && nodes.first is ExpressionNode) {
-          return nodes.first as ExpressionNode;
+        final nodes = ((token.value as List)[1] as List).cast<ExpressionNode>();
+        if (nodes.length == 1) {
+          return nodes.first;
         }
         return InterpolatedStringNode(nodes);
       });
@@ -445,7 +445,7 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
         message: 'identifier expected',
       );
 
-  Parser<DartNode> stringInterpolationContentMultiDouble() => [
+  Parser<ExpressionNode> stringInterpolationContentMultiDouble() => [
     seq3(
       string(r'${'),
       ref0(expression),
@@ -467,7 +467,7 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
     ].toChoiceParser().plus().flatten().map(StringLiteralNode.new),
   ].toChoiceParser();
 
-  Parser<DartNode> stringInterpolationContentMultiSingle() => [
+  Parser<ExpressionNode> stringInterpolationContentMultiSingle() => [
     seq3(
       string(r'${'),
       ref0(expression),
@@ -489,7 +489,7 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
     ].toChoiceParser().plus().flatten().map(StringLiteralNode.new),
   ].toChoiceParser();
 
-  Parser<DartNode> stringInterpolationContentDouble() => [
+  Parser<ExpressionNode> stringInterpolationContentDouble() => [
     seq3(
       string(r'${'),
       ref0(expression),
@@ -511,7 +511,7 @@ mixin DartLexicalGrammar on GrammarDefinition<CompilationUnitNode> {
     ].toChoiceParser().plus().flatten().map(StringLiteralNode.new),
   ].toChoiceParser();
 
-  Parser<DartNode> stringInterpolationContentSingle() => [
+  Parser<ExpressionNode> stringInterpolationContentSingle() => [
     seq3(
       string(r'${'),
       ref0(expression),

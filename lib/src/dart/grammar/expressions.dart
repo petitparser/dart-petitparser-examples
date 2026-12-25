@@ -37,10 +37,10 @@ mixin DartExpressionGrammar
 
   /// The main expression production.
   @override
-  Parser<ExpressionNode> expression() => ref0(expressionBuilderParser);
+  Parser<ExpressionNode> expression() => ref0(_expressionBuilderParser);
 
   /// Expression builder setup.
-  Parser<ExpressionNode> expressionBuilderParser() {
+  Parser<ExpressionNode> _expressionBuilderParser() {
     final builder = ExpressionBuilder<ExpressionNode>();
 
     // Primitives

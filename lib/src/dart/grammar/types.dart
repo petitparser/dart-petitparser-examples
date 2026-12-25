@@ -114,8 +114,8 @@ mixin DartTypeGrammar
   ].toChoiceParser();
 
   /// Lookahead for trailing `?` in `typeTestType` that is NOT part of a ternary `? :`.
-  Parser<Token<dynamic>> typeTestNullableSuffix() => seq2(
-    ref1(token, '?'),
+  Parser<Token<String>> typeTestNullableSuffix() => seq2(
+    char('?').token().trim(ref0(hiddenStuffWhitespace)),
     [
       ref1(token, ';'),
       ref1(token, ')'),
@@ -265,11 +265,11 @@ mixin DartTypeGrammar
   /// Parameter list `(...)`.
   Parser<List<ParameterNode>> formalParameters() => seq3(
     ref1(token, '('),
-    ref0(formalParameterListInternal).optionalWith(const <ParameterNode>[]),
+    ref0(_formalParameterList).optionalWith(const <ParameterNode>[]),
     ref1(token, ')'),
   ).map3((_, params, _) => params);
 
-  Parser<List<ParameterNode>> formalParameterListInternal() => [
+  Parser<List<ParameterNode>> _formalParameterList() => [
     // 1. Positional + named: a, b, {c, d}
     seq3(
       ref0(normalFormalParameter)
