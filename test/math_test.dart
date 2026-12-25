@@ -31,7 +31,10 @@ void main() {
   test('variable', () {
     verify('x', 42, variables: {'x': 42});
     verify('x / y', 0.5, variables: {'x': 1, 'y': 2});
-    check(() => verify('x', double.nan, variables: {})).throws<ArgumentError>();
+    final error = check(() => verify('x', double.nan, variables: {}))
+        .throws<ArgumentError>();
+    error.has('name', (e) => e.name).equals('name');
+    error.has('message', (e) => e.message).equals('Unknown variable');
   });
   test('constants', () {
     verify('pi', pi);
@@ -61,9 +64,16 @@ void main() {
     verify('pow(2, 3)', pow(2, 3));
   });
   test('unknown functions throw ArgumentError', () {
-    check(() => mathParser.parse('unknown(1)')).throws<ArgumentError>();
-    check(() => mathParser.parse('unknown(1, 2)')).throws<ArgumentError>();
-    check(() => mathParser.parse('foo(1, 2, 3)')).throws<ArgumentError>();
+    for (final input in const ['unknown(1)', 'unknown(1, 2)', 'foo(1, 2, 3)']) {
+      final error = check(() => mathParser.parse(input))
+          .throws<ArgumentError>();
+      error.has('name', (e) => e.name).equals('name');
+      error.has('message', (e) => e.message).equals('Unknown function');
+    }
+  });
+  test('parsed application arguments are unmodifiable', () {
+    final ast = mathParser.parse('pow(2, 3)').value as Application;
+    check(() => ast.arguments.add(const Value(1))).throws<UnsupportedError>();
   });
   test('prefix', () {
     verify('+2', 2);

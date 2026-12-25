@@ -1,7 +1,7 @@
 import 'dart:math';
 
 /// Mathematical constants mapped to their [num] values.
-const constants = {'e': e, 'pi': pi};
+const Map<String, num> constants = {'e': e, 'pi': pi};
 
 /// Single-argument mathematical functions mapped to unary evaluation closures.
 const Map<String, num Function(num)> functions1 = {
