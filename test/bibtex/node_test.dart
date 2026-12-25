@@ -116,6 +116,14 @@ void main() {
       check(e1).not(Condition.it()..equals(e4));
       check(e1).not(Condition.it()..equals(e5));
     });
+
+    test('parsed entry fields list is unmodifiable', () {
+      final entry =
+          documentParser.parse('@article{k, title = "T"}').value.single
+              as BibTeXEntry;
+      check(() => entry.fields.add(BibTeXField('year', '2026')))
+          .throws<UnsupportedError>();
+    });
   });
 
   group('BibTeXString', () {
