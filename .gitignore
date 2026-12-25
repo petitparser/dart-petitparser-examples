@@ -4,9 +4,11 @@
 .DS_Store
 .idea/
 .opencode/
-.pub/
+.vscode/
+*.dart.js*
 *.iml
+build/
 coverage/
-doc/
+doc/api/
 pubspec.lock
 pubspec_overrides.yaml
