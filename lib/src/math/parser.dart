@@ -20,7 +20,9 @@ import 'common.dart';
 /// final expression = result.value;
 /// print(expression.eval({'x': 4})); // 108
 /// ```
-final Parser<Expression> mathParser = () {
+final Parser<Expression> mathParser = _buildParser();
+
+Parser<Expression> _buildParser() {
   final builder = ExpressionBuilder<Expression>();
   builder
     // Numbers
@@ -84,7 +86,7 @@ final Parser<Expression> mathParser = () {
       (a, op, b) => Application('-', List.unmodifiable([a, b]), _subtract),
     );
   return builder.build().end();
-}();
+}
 
 num _negate(List<num> args) => -args[0];
 num _pow(List<num> args) => math.pow(args[0], args[1]);
